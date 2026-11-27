@@ -1,0 +1,40 @@
+{
+  "name": "lumino-syntax",
+  "displayName": "Lumino Syntax Highlighting",
+  "description": "Support Lumino 2.0 (.lmno)",
+  "version": "2.0.0",
+  "publisher": "toi",
+  "engines": {
+    "vscode": "^1.50.0"
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "lumino",
+        "aliases": [
+          "Lumino",
+          "lumino"
+        ],
+        "extensions": [
+          ".lmno"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/logo.png",
+          "dark": "./images/logo.png"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "lumino",
+        "scopeName": "source.lumino",
+        "path": "./syntaxes/lumino.tmLanguage.json"
+      }
+    ]
+  },
+  "icon": "images/logo.png",
+  "categories": [
+    "Programming Languages"
+  ]
+}

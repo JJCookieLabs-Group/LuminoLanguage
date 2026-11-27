@@ -1,0 +1,77 @@
+{
+  "name": "Lumino 2.0",
+  "scopeName": "source.lumino",
+  "patterns": [
+    {
+      "name": "comment.block.lum",
+      "begin": "\\^",
+      "end": "\\^"
+    },
+    {
+      "name": "string.quoted.double.lum",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.lum",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "name": "string.quoted.single.lum",
+      "begin": "'",
+      "end": "'",
+      "patterns": [
+        {
+          "name": "constant.character.escape.lum",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "name": "entity.name.namespace.lum",
+      "match": "//[A-Za-z_]\\w*//|#[A-Za-z_]\\w*#"
+    },
+    {
+      "name": "keyword.control.lum",
+      "match": "\\b(addm|as|from|use|var|if|else|while|for|in|break|continue|pass|return|try|except|finally|default)\\b"
+    },
+    {
+      "name": "keyword.operator.logical.lum",
+      "match": "\\b(AND|OR|NOT|XOR)\\b"
+    },
+    {
+      "name": "constant.language.lum",
+      "match": "\\b(TRUE|FALSE|VOID|NULL)\\b"
+    },
+    {
+      "name": "storage.type.lum",
+      "match": "\\b(int|float|string|str|bool|lst|list|dct|void|any|tmp|global)\\b"
+    },
+    {
+      "name": "constant.numeric.lum",
+      "match": "\\b\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\b"
+    },
+    {
+      "name": "entity.name.function.lum",
+      "match": "\\b[A-Za-z_]\\w*(?=\\s*\\()"
+    },
+    {
+      "name": "keyword.operator.bitwise.lum",
+      "match": "<<|>>"
+    },
+    {
+      "name": "keyword.operator.comparison.lum",
+      "match": "<=|>=|==|!=|<|>"
+    },
+    {
+      "name": "keyword.operator.arithmetic.lum",
+      "match": "\\*\\*|//|[+*/%=-]"
+    },
+    {
+      "name": "keyword.operator.bitwise.lum",
+      "match": "[&|~]"
+    }
+  ]
+}

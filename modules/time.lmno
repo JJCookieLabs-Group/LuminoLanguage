@@ -1,0 +1,10 @@
+^ Standard library: time. Native bindings. ^
+addm //_native_time// as //_native//
+_native.init()
+var time:(any)=from #_native# use {time}
+var wait:(any)=from #_native# use {wait}
+var sleep:(any)=from #_native# use {sleep}
+var start:(any)=from #_native# use {start}
+var end:(any)=from #_native# use {end}
+var date:(any)=from #_native# use {date}
+var datetime:(any)=from #_native# use {datetime}

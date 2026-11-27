@@ -1,0 +1,11 @@
+addm //lumcode//
+addm //math//
+addm //random//
+addm //time//
+lumcode.init()
+math.init()
+random.init()
+time.init()
+lumcode.cprint(from #math# use {function("sqrt",[25])},"\n")
+lumcode.cprint(from #random# use {function("randint",[1,1])},"\n")
+lumcode.cprint(from #time# use {function("date",[])},"\n")

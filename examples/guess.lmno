@@ -1,0 +1,16 @@
+addm //lumcode//
+addm //random//
+lumcode.init()
+random.init()
+lumcode.defin(name:(string)="main",[],return:(void)):{
+ while (guess!=answer):{
+  lumcode.cprint("Enter a number: ")
+  lumcode.cscan(guess)
+  if (guess==answer):{lumcode.cprint("You win!\n")}
+  else (if (guess<answer)):{lumcode.cprint("Bigger\n")}
+  else ():{lumcode.cprint("Smaller\n")}
+ }
+}
+var answer:(int)=from #random# use {function("randint",[0,100])}
+var guess:(int)=-1
+function("main",[])

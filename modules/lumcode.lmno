@@ -1,0 +1,5 @@
+^ Standard library: lumcode. Native bindings. ^
+addm //_native_lumcode// as //_native//
+_native.init()
+var cprint:(any)=from #_native# use {cprint}
+var function:(any)=from #_native# use {function}

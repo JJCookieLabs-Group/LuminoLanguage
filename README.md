@@ -48,19 +48,21 @@ Lumino 2.0 introduces:
 
 ## Running Lumino
 
-The experimental runtime is written in Python. Once the runtime and modules are available locally, run:
+The experimental runtime is written in Python. Use Python 3.13 or later (the current math module uses functions introduced in Python 3.13). From the repository root, run an existing example:
 
 ```powershell
-python lumino.py main.lmno
+python lumino.py examples/test.lmno
 ```
 
 To check syntax without executing:
 
 ```powershell
-python lumino.py main.lmno --check
+python lumino.py examples/guess.lmno --check
 ```
 
-The Windows development pack also includes a PyInstaller build script and VS Code extension configuration. These files are not yet published in this repository.
+On Windows, run `compile.bat` to build `dist/lumino.exe` using PyInstaller, or `test.bat` to run the example tests. To develop the VS Code extension, open the `vscode/` folder in VS Code and press F5.
+
+The repository includes the experimental interpreter, four standard library modules, examples, build scripts and VS Code configuration. Windows executable compilation and VS Code integration have not yet been validated.
 
 ## Development roadmap
 

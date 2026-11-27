@@ -1,0 +1,11 @@
+^ Standard library: random. Native bindings. ^
+addm //_native_random// as //_native//
+_native.init()
+var random:(any)=from #_native# use {random}
+var randint:(any)=from #_native# use {randint}
+var choice:(any)=from #_native# use {choice}
+var choices:(any)=from #_native# use {choices}
+var uniform:(any)=from #_native# use {uniform}
+var shuffle:(any)=from #_native# use {shuffle}
+var sample:(any)=from #_native# use {sample}
+var seed:(any)=from #_native# use {seed}
