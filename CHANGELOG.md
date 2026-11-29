@@ -1,60 +1,49 @@
 # Changelog
 
-This file records notable changes to Lumino. Development entries describe the experimental language and local development builds; they do not imply that a GitHub release has been published.
+## [2.1-dev] — Experimental
 
-## [Unreleased]
+### Syntax revision
 
-### Added
+- Removed `list` (use `lst`), ternary expressions, `range()`, `repeat` and `do while`.
+- Floor division is now `/%`; bitwise operators are `BAND`, `BOR`, `XOR`, `BNOT`, `LSHIFT`, `RSHIFT`.
+- `break` and `continue` require a quoted loop-kind target in angle brackets.
+- Functions use `return:(VOID)` or bare `return` in the header for no result, plain `return` in the body and `function("name",[arguments])` for named calls.
+- Updated examples, tests, language reference and VS Code grammar.
 
-- String interpolation with `\f{expression}`, including variables, arithmetic and indexing.
-- Example program and VS Code interpolation highlighting.
+### Earlier 2.1 development
 
-### Changed
+- Removed the redundant `long` type; `int` supports arbitrary-precision integers.
+- Added regression tests for large integer arithmetic and removal of the old type.
 
-- Renamed the core module from `lumcode` to `lumlan` throughout the interpreter, standard library and examples.
-- Updated documentation and the example test script.
+- Added `const`, `tmp`, `global` modifiers and inferred declarations.
+- Added class instances, constructors, `self`, single inheritance and user modules.
+- Added extra data types, enum, lambda, collection and string methods.
+- Added increment/decrement, compound and parallel assignment, short functions and return.
+- Added switch, assert, raise and exit.
+- Added run/check/new/docs commands, language reference, examples and regression tests.
+- Updated VS Code grammar and Windows build script.
 
-### Planned
+## [2.0 terminal] — Experimental
 
-- Complete class constructors and independent instances.
-- Support user-defined `.lmno` modules and named loop targets.
-- Develop `filemgr`, `graphics`, `graphics3d`, `lumGame` and `lumWebsite`.
-- Expand regression testing and validate Windows builds and VS Code integration.
-- Investigate a native C++ interpreter and C# 3D graphics backend.
+- Added a persistent interactive console, multiline input, `exit()` and `quit()` shell commands.
+- Added `--version` and explicit console-mode Windows packaging.
+- File execution returns directly to the calling terminal without a pause.
+
+- Renamed `lumcode` to `lumlan` throughout the runtime, standard library and examples.
+- Added string interpolation with `\f{expression}`, including variables, arithmetic and indexing.
+- Added an interpolation example, VS Code highlighting and an updated test script.
 
 ## [2.0-dev] — Experimental
 
-### Added
-
-- New `.lmno` source file extension.
-- Lexer, parser and Python-based execution engine.
-- Explicit variable declarations, typed function parameters and default arguments.
-- Lists, dictionaries, conversions, indexing and slicing.
-- Logical and bitwise operations, including the `XOR` keyword.
-- Exception handling and experimental class support.
-- Initial standard modules: `lumlan`, `math`, `random` and `time`.
-- Local Windows development pack with build scripts, icon and VS Code language configuration.
-
-### Changed
-
-- Reworked function declarations, calls and module initialization.
-- Replaced the original main-code interface with `lumlan`.
-- Simplified loop and control-flow syntax.
-- Reserved `^` for comments and used `XOR` for bitwise exclusive OR.
-- Consolidated date and time functionality into `time`, with text functionality intended to be part of `lumlan`.
-
-### Known limitations
-
-- Class support is incomplete.
-- Custom module loading and named loop targets are not fully implemented.
-- Standard module files currently rely on a native Python bridge.
-- Windows executable and VS Code integration have not been fully validated.
+- New `.lmno` extension, lexer, parser and Python runtime.
+- Typed variables, functions, default arguments, control flow, lists and dictionaries.
+- Logical operators and bitwise `XOR`.
+- Initial exception handling and partial class support.
+- Standard modules, Windows build scripts and VS Code support.
 
 ## [1.0] — Prototype
 
-- Initial custom syntax and Python interpreter prototype.
-- Core console operations, variables, conditions and loops.
-- Initial VS Code language support.
-- Windows executable packaging experiments.
+- Initial syntax, Python interpreter, console, variables, conditions and loops.
+- Initial VS Code support and Windows executable packaging.
 
-Historical release dates are not specified because they have not been verified.
+Planned: advanced class features, named loops, generators, async, expanded standard library, package manager, debugger, formatter, C++ runtime and C# 3D graphics. No release dates are asserted.

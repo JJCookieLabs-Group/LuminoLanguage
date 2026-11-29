@@ -1,0 +1,20 @@
+addm //lumlan//
+lumlan.init()
+lumlan.class(name:(string)="Counter"):{
+    var value:(int)=0
+    var history:(lst)=[]
+    lumlan.defin("init",[start:(int)],VOID):{self.value=start}
+    lumlan.defin("increment",[],VOID):{self.value++ self.history.append(self.value)}
+    lumlan.defin("get",[],int):{return self.value}
+}
+lumlan.class(name:(string)="DoubleCounter",extends=Counter):{
+    lumlan.defin("increment",[],VOID):{self.value+=2}
+}
+var first:(Counter)=Counter(10)
+var second:(Counter)=Counter(20)
+var third:(Counter)=DoubleCounter(30)
+first.increment()
+third.increment()
+assert(first.get()==11 AND second.get()==20 AND third.get()==32)
+assert(first.history.len()==1 AND second.history.len()==0)
+lumlan.cprint("first: \f{first.value}, second: \f{second.value}, third: \f{third.value}\n")

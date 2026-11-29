@@ -1,8 +1,8 @@
 {
   "name": "lumino-syntax",
   "displayName": "Lumino Syntax Highlighting",
-  "description": "Support Lumino 2.0 (.lmno)",
-  "version": "2.0.0",
+  "description": "Support Lumino 2.1 (.lmno)",
+  "version": "2.1.0",
   "publisher": "toi",
   "engines": {
     "vscode": "^1.50.0"

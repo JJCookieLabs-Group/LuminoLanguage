@@ -1,0 +1,5 @@
+addm //lumlan//
+lumlan.init()
+var count:(global int)=0
+lumlan.defin("double",[n:(int)],int):{count++ return n*2}
+lumlan.defin("callDouble",[n:(int)],int):{return function("double",[n])}

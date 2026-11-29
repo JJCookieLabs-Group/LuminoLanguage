@@ -2,7 +2,7 @@ addm //lumlan//
 addm //random//
 lumlan.init()
 random.init()
-lumlan.defin(name:(string)="main",[],return:(void)):{
+lumlan.defin(name:(string)="main",[],return:(VOID)):{
  while (guess!=answer):{
   lumlan.cprint("Enter a number: ")
   lumlan.cscan(guess)

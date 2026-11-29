@@ -1,41 +1,31 @@
-# Lumino
+# Lumino 2.1 — Experimental
 
-**A general-purpose, modular programming language with its own syntax and runtime.**
+A general-purpose modular programming language by JJCookieLabs.
 
-![Version](https://img.shields.io/badge/version-2.0--dev-blue)
-![Status](https://img.shields.io/badge/status-experimental-orange)
-![File extension](https://img.shields.io/badge/extension-.lmno-blueviolet)
+## Run (Python 3.13 or later)
 
-Lumino is developed by JJCookieLabs. It aims to provide an expressive syntax and an extensible ecosystem for general programming, web applications, video games and graphics.
-
-## Language example
-
-```lmno
-addm //lumlan//
-
-lumlan.init()
-
-var message:(string)="Hello World!"
-lumlan.cprint("Message: \f{message}")
+```powershell
+python lumino.py examples/test.lmno
+python lumino.py examples/guess.lmno --check
+python lumino.py examples/interpolation.lmno
 ```
 
-## Language features
+On Windows, run `compile.bat` to build `dist/lumino.exe` using PyInstaller. Run `test.bat` to execute the examples. Open the `vscode` directory in VS Code and press F5 to launch the extension development host.
 
-Lumino 2.0 introduces:
+## Command-line interface and interactive console
 
-- Explicitly typed variables and the flexible `any` type.
-- Functions with default parameters and return types.
-- Conditions, loops, lists and dictionaries.
-- Logical operators (`AND`, `OR`, `NOT`) and bitwise `XOR`.
-- Module imports, aliases and initialization.
-- Block comments delimited by `^`.
-- String interpolation using `\f{expression}`.
-- Experimental exception handling and class support.
-- VS Code syntax highlighting for `.lmno` files.
+After building on Windows, use PowerShell from the project directory:
 
-## String interpolation
+```powershell
+& ".\dist\lumino.exe"
+& ".\dist\lumino.exe" "examples\test.lmno"
+& ".\dist\lumino.exe" "examples\guess.lmno" --check
+& ".\dist\lumino.exe" --version
+```
 
-Use `\f{expression}` inside a string to insert a value. The expression is evaluated in the current Lumino scope when the string is constructed. No Python-style `f` prefix is needed.
+Without a filename, Lumino opens a persistent interactive shell (`>>>`). Incomplete blocks continue at `...`. Enter `exit()` or `quit()` to exit; Ctrl+C cancels the current input. A blank line cancels an incomplete statement. On Windows, Ctrl+Z followed by Enter sends EOF. With a filename, Lumino executes the file and exits without pausing. The same interface is available via `python lumino.py`.
+
+## Example
 
 ```lmno
 addm //lumlan//
@@ -45,54 +35,30 @@ lumlan.cprint("var: \f{value}\n")
 lumlan.cprint("double: \f{value*2}\n")
 ```
 
-Use `\\f{value}` inside a string to print the marker literally. Format specifiers are not currently supported. The core module is now named `lumlan`, replacing the earlier experimental name `lumcode`.
+The core module is now `lumlan`, not `lumcode`. Interpolation evaluates Lumino expressions in the current scope when the string is constructed. Use `\\f{value}` for a literal marker. Advanced format specifiers are not supported.
 
-## Standard library and roadmap
+## New in 2.1
 
-| Module | Purpose | Status |
-| --- | --- | --- |
-| `lumlan` | Core functions, console and text manipulation | Experimental |
-| `math` | Mathematical operations | Experimental |
-| `random` | Random values | Experimental |
-| `time` | Time, dates and timing | Experimental |
-| `filemgr` | File and directory management | Planned |
-| `graphics` | 2D drawing and graphics | Planned |
-| `graphics3d` | 3D rendering | Planned |
-| `lumGame` | Game development | Planned |
-| `lumWebsite` | Website and web application development | Planned |
+The `int` type supports arbitrary-precision integers, like Python, without a fixed 32-bit or 64-bit limit. No separate large-integer type is needed. Python's decimal integer-string conversion safeguards still apply.
 
-## Running Lumino
-
-The experimental runtime is written in Python. Use Python 3.13 or later (the current math module uses functions introduced in Python 3.13). From the repository root, run an existing example:
-
-```powershell
-python lumino.py examples/test.lmno
+```lmno
+var MAX:(const int)=100
+var x(tmp int)=0
+x++
+for (i:(int)=0,i<3,i++):{x+=2}
 ```
 
-To check syntax without executing:
+Use `python lumino.py docs` for the reference, `python lumino.py new myproject` to scaffold a project, and `python -m unittest discover -s tests -v` for regression tests.
 
-```powershell
-python lumino.py examples/guess.lmno --check
-```
+Use `lst` (not `list`), `/%` for floor division, uppercase bitwise operators (`BAND`, `BOR`, `XOR`, `BNOT`, `LSHIFT`, `RSHIFT`), and targeted loop controls such as `break:<"while">`. Named functions are called with `function("name",[arguments])`; functions returning no value declare `return:(VOID)`. Ternary expressions, `range()`, `repeat` and `do while` have been removed.
 
-On Windows, run `compile.bat` to build `dist/lumino.exe` using PyInstaller, or `test.bat` to run the example tests. To develop the VS Code extension, open the `vscode/` folder in VS Code and press F5.
+## Standard library
 
-The repository includes the experimental interpreter, four standard library modules, examples, build scripts and VS Code configuration. Windows executable compilation and VS Code integration have not yet been validated.
+- `lumlan`: core language and console
+- `math`: mathematical functions
+- `random`: random numbers and choices
+- `time`: time, dates and timing
 
-## Development roadmap
+Lumino 2.1 adds experimental classes with independent instances, constructors and single inheritance, custom modules, modifiers, type inference, short functions, extra types, operators and control flow. See [LANGUAGE.md](LANGUAGE.md) for all syntax and limitations. Planned modules include `filemgr`, `graphics`, `graphics3d`, `lumGame` and `lumWebsite`. The C++ runtime and C# graphics backend are future goals. Windows compilation and the VS Code extension have not been tested in their native environment.
 
-- Stabilize the Lumino 2.0 grammar and interpreter.
-- Complete classes, custom modules and error handling.
-- Develop the standard library and automated tests.
-- Explore a native C++ runtime for improved performance.
-- Explore a C# graphics3d backend and native interoperability.
-
-The native runtime and graphics backends are design goals, not completed features.
-
-## Version history
-
-See [CHANGELOG.md](CHANGELOG.md).
-
-## Project status
-
-Lumino is currently under active experimental development. Syntax, APIs and implementation details may change before a stable release. No public release or license is announced here.
+See [CHANGELOG.md](CHANGELOG.md) and the [GitHub repository](https://github.com/JJCookieLabs/LuminoLanguage).

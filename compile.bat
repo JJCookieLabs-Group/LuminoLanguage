@@ -3,7 +3,7 @@ setlocal
 cd /d "%~dp0"
 python -m pip install pyinstaller
 if errorlevel 1 goto fail
-python -m PyInstaller --noconfirm --clean --onefile --name lumino --icon lumino.ico --add-data "modules;modules" lumino.py
+python -m PyInstaller --noconfirm --clean --onefile --console --name lumino --icon lumino.ico --add-data "modules;modules" --add-data "LANGUAGE.md;." lumino.py
 if errorlevel 1 goto fail
 echo Built dist\lumino.exe
 pause

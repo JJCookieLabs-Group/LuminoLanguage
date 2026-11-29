@@ -1,0 +1,41 @@
+addm //lumlan//
+lumlan.init()
+var limit:(const int)=10
+var a=1
+var b=2
+a,b=b,a
+a++
+b+=4
+assert(a==3 AND b==5)
+var big=b
+if (a>b):{big=a}
+assert(big==5)
+try:{limit=20} except ():{lumlan.cprint("const OK\n")}
+if (TRUE):{var temporary(tmp int)=4 assert(temporary==4)}
+try:{temporary=1} except ():{lumlan.cprint("tmp OK\n")}
+var total=0
+for (i:(int)=0,i<3,i++):{total++}
+while (total>1):{total--}
+assert(total==1)
+switch (total):{case (1):{lumlan.cprint("switch OK\n")} default:{raise("bad switch")}}
+var numbers:(lst)=[3,1,2]
+numbers.sort()
+assert(numbers[0]==1 AND numbers.contains(3))
+var text="  ABC  "
+assert(text.trim().lower()=="abc")
+var t:(tuple)=tuple([1,2])
+var collection:(set)=set([1,1,2])
+var raw:(bytes)=bytes([65,66])
+var octet:(byte)=255
+var letter:(char)="A"
+var huge:(int)=1000000000000000000000
+assert(huge*huge==10**42)
+var z:(complex)=complex(2,3)
+assert(t.len()==2 AND collection.len()==2 AND raw[0]==65)
+enum Color:{RED,GREEN,BLUE}
+assert(Color.GREEN.index==1)
+var twice:(any)=lambda(n):n*2
+assert(twice(6)==12)
+lumlan.defin("sum",[x:(int),y:(int)],int):{return x+y}
+assert(function("sum",[2,3])==5)
+lumlan.cprint("Advanced features OK\n")
