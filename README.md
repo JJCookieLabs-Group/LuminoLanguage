@@ -52,13 +52,26 @@ Use `python lumino.py docs` for the reference, `python lumino.py new myproject` 
 
 Use `lst` (not `list`), `/%` for floor division, uppercase bitwise operators (`BAND`, `BOR`, `XOR`, `BNOT`, `LSHIFT`, `RSHIFT`), and targeted loop controls such as `break:<"while">`. Named functions are called with `function("name",[arguments])`; functions returning no value declare `return:(VOID)`. Ternary expressions, `range()`, `repeat` and `do while` have been removed.
 
+## Module loading
+
+```lmno
+addm //math//
+var result:(float)=from #math# use {function("sqrt",[25])}
+var pi:(float)=from #math# use {pi}
+math.init()
+assert(math.sqrt(36)==6)
+```
+
+`addm` registers only. `.init()` loads all members and retains state. `from ... use` without initialization loads only the requested member and necessary dependencies in an isolated temporary scope. Python-native libraries may remain cached; see [LANGUAGE.md](LANGUAGE.md) for limitations.
+
 ## Standard library
 
 - `lumlan`: core language and console
 - `math`: mathematical functions
 - `random`: random numbers and choices
 - `time`: time, dates and timing
+- `filemgr`: 34 file, directory, binary and path functions (see [FILEMGR.md](FILEMGR.md))
 
-Lumino 2.1 adds experimental classes with independent instances, constructors and single inheritance, custom modules, modifiers, type inference, short functions, extra types, operators and control flow. See [LANGUAGE.md](LANGUAGE.md) for all syntax and limitations. Planned modules include `filemgr`, `graphics`, `graphics3d`, `lumGame` and `lumWebsite`. The C++ runtime and C# graphics backend are future goals. Windows compilation and the VS Code extension have not been tested in their native environment.
+Lumino 2.1 adds experimental classes with independent instances, constructors and single inheritance, custom modules, modifiers, type inference, short functions, extra types, operators and control flow. See [LANGUAGE.md](LANGUAGE.md) for all syntax and limitations. Planned modules include `graphics`, `graphics3d`, `lumGame` and `lumWebsite`. The C++ runtime and C# graphics backend are future goals. Windows compilation and the VS Code extension have not been tested in their native environment.
 
 See [CHANGELOG.md](CHANGELOG.md) and the [GitHub repository](https://github.com/JJCookieLabs/LuminoLanguage).

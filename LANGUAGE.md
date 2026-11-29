@@ -92,10 +92,23 @@ Each instance gets its own fields, including independently constructed mutable d
 
 ## Modules
 
-`addm //myutils// as //m//` loads `myutils.lmno` beside the entry script or in its `modules/` directory. Standard modules take precedence. `m.init()` makes its public members accessible. Imports are cached by name; circular imports raise an error. Names beginning with `_` are private to the module. Use `from #m# use {function("double",[5])}` or `m.double(5)`. See `examples/custom_module.lmno` and `examples/modules/myutils.lmno`.
+`addm //myutils// as //m//` registers a module and its alias without executing its source. Standard modules take precedence; custom modules are found beside the entry script or in its `modules/` directory.
+
+- `m.init()` executes the entire module once and keeps its public functions, variables and constants loaded. Aliases share the same state. Direct access such as `m.double(5)` requires initialization.
+- `from #m# use {function("double",[5])}` executes just the requested member and the dependencies it actually needs, in a temporary scope. `from #m# use {pi}` retrieves a value. No `.init()` is required.
+- If a module was fully initialized, selective access reuses its persistent state instead of unloading it. Otherwise each selective access starts with fresh module-level state. Returned objects or closures can retain their dependencies.
+- Private members (names starting with `_`) cannot be selected externally. Circular initialization and dependency errors are detected.
+- Selective custom modules support top-level declarations, functions, classes, enums, imports, `pass` and dependency `.init()` calls. Arbitrary top-level executable statements require full initialization, to preserve their order and side effects. An explicitly initialized dependency may remain loaded. Built-in language syntax (`lumlan.defin`, `lumlan.class`, `lumlan.cscan`) still requires `lumlan.init()`.
+- Temporary Lumino bindings are not cached. Python libraries, native functions and objects retained by the program may remain in memory; immediate operating-system memory release is not guaranteed.
+
+See `examples/selective_modules.lmno` for both modes.
+
+## File management
+
+`addm //filemgr//` registers the standard file manager. Use `filemgr.init()` for full loading or `from #filemgr# use {function("read",[path])}` for a selective call. See [FILEMGR.md](FILEMGR.md) for all 34 functions and their behavior. Relative paths refer to the current working directory.
 
 ## Commands
 
 `lumino` opens the REPL. `lumino main.lmno` and `lumino run main.lmno` run a file. `lumino check main.lmno` and `lumino main.lmno --check` parse it without execution. `lumino new project` creates a basic project without overwriting an existing directory. `lumino docs` displays this reference. `--version` prints the version. Run `python -m unittest discover -s tests -v` to test the Python development pack.
 
-Not yet implemented: yield/generators, async/await, threading, debugger, formatter, package manager, native compilation of Lumino source, and the planned graphics/web/game/file modules.
+Not yet implemented: yield/generators, async/await, threading, debugger, formatter, package manager, native compilation of Lumino source, and the planned graphics/web/game modules.

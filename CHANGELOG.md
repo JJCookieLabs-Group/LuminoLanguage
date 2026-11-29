@@ -2,6 +2,17 @@
 
 ## [2.1-dev] — Experimental
 
+### Selective module loading
+
+- `addm` now registers modules without executing them.
+- `.init()` fully initializes a module once; `from ... use` resolves only the requested member and its dependencies in a temporary scope if the module is not initialized.
+- Added eight regression tests and an example. Documented custom-module and CPython memory limitations.
+
+### File management
+
+- Added `filemgr` with 34 functions for text, binary data, files, directories and paths.
+- Added a native standard-library backend, reference, example and integration tests.
+
 ### Syntax revision
 
 - Removed `list` (use `lst`), ternary expressions, `range()`, `repeat` and `do while`.

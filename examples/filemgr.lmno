@@ -1,0 +1,18 @@
+addm //lumlan//
+addm //filemgr//
+lumlan.init()
+filemgr.init()
+^ Run only in a directory where filemgr-demo does not yet exist. ^
+if (filemgr.exists("filemgr-demo")):{
+    raise("filemgr-demo already exists; choose an empty working directory")
+}
+filemgr.mkdir("filemgr-demo")
+var path:(string)=filemgr.join("filemgr-demo","hello.txt")
+filemgr.create(path)
+filemgr.write(path,"Hello World!\n")
+filemgr.append(path,"Made with Lumino!\n")
+var content:(string)=from #filemgr# use {function("read",[path])}
+lumlan.cprint(content)
+lumlan.cprint("Size: \f{filemgr.size(path)} bytes\n")
+filemgr.copy(path,filemgr.join("filemgr-demo","copy.txt"))
+lumlan.cprint(filemgr.listdir("filemgr-demo"),"\n")

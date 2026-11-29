@@ -79,8 +79,8 @@ class RuntimeTests(unittest.TestCase):
             rt=self.run_code('addm //custom// as //a// addm //custom// as //b// a.init() var n=from #b# use {x}',Runtime(d));self.assertEqual(rt.root.get('n'),1);self.assertIs(rt.root.get('a'),rt.root.get('b'))
     def test_module_circular(self):
         with tempfile.TemporaryDirectory() as d:
-            (Path(d)/'a.lmno').write_text('addm //b//');(Path(d)/'b.lmno').write_text('addm //a//')
-            with self.assertRaisesRegex(LuminoError,'circular'): self.run_code('addm //a//',Runtime(d))
+            (Path(d)/'a.lmno').write_text('addm //b// b.init()');(Path(d)/'b.lmno').write_text('addm //a// a.init()')
+            with self.assertRaisesRegex(LuminoError,'circular'): self.run_code('addm //a// a.init()',Runtime(d))
     def test_repl(self):
         p=self.cli(stdin='var x:(const int)=5\nx*2\nx=4\nx\nexit()\n');self.assertEqual(p.returncode,0,p.stderr);self.assertIn('10',p.stdout);self.assertIn('constant',p.stderr);self.assertIn('>>> 5',p.stdout)
     def test_exit(self):

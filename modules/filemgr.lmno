@@ -1,0 +1,37 @@
+^ Standard library: filemgr. Native bindings. ^
+addm //_native_filemgr// as //_native//
+_native.init()
+var exists:(any)=from #_native# use {exists}
+var read:(any)=from #_native# use {read}
+var write:(any)=from #_native# use {write}
+var create:(any)=from #_native# use {create}
+var delete:(any)=from #_native# use {delete}
+var copy:(any)=from #_native# use {copy}
+var move:(any)=from #_native# use {move}
+var rename:(any)=from #_native# use {rename}
+var append:(any)=from #_native# use {append}
+var mkdir:(any)=from #_native# use {mkdir}
+var rmdir:(any)=from #_native# use {rmdir}
+var listdir:(any)=from #_native# use {listdir}
+var size:(any)=from #_native# use {size}
+var isfile:(any)=from #_native# use {isfile}
+var isdir:(any)=from #_native# use {isdir}
+var islink:(any)=from #_native# use {islink}
+var readbytes:(any)=from #_native# use {readbytes}
+var writebytes:(any)=from #_native# use {writebytes}
+var appendbytes:(any)=from #_native# use {appendbytes}
+var readlines:(any)=from #_native# use {readlines}
+var writelines:(any)=from #_native# use {writelines}
+var basename:(any)=from #_native# use {basename}
+var dirname:(any)=from #_native# use {dirname}
+var extension:(any)=from #_native# use {extension}
+var stem:(any)=from #_native# use {stem}
+var join:(any)=from #_native# use {join}
+var absolute:(any)=from #_native# use {absolute}
+var resolve:(any)=from #_native# use {resolve}
+var cwd:(any)=from #_native# use {cwd}
+var modified:(any)=from #_native# use {modified}
+var accessed:(any)=from #_native# use {accessed}
+var glob:(any)=from #_native# use {glob}
+var copytree:(any)=from #_native# use {copytree}
+var isabsolute:(any)=from #_native# use {isabsolute}

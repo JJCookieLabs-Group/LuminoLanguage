@@ -9,6 +9,7 @@ import re
 import sys
 import time
 import datetime
+from module_loader import Module, ModuleLoader
 from pathlib import Path
 
 class LuminoError(Exception): pass
@@ -273,9 +274,12 @@ class Parser:
 TYPES={'char':str,'byte':int,'tuple':tuple,'set':set,'bytes':bytes,'complex':complex,'int':int,'float':float,'string':str,'str':str,'bool':bool,'lst':list,'dct':dict,'void':type(None),'any':object}
 OPS={'+' :operator.add,'-':operator.sub,'*':operator.mul,'/':operator.truediv,'/%':operator.floordiv,'%':operator.mod,'**':operator.pow,'==':operator.eq,'!=':operator.ne,'<':operator.lt,'>':operator.gt,'<=':operator.le,'>=':operator.ge,'BAND':operator.and_,'BOR':operator.or_,'XOR':operator.xor,'LSHIFT':operator.lshift,'RSHIFT':operator.rshift,'in':lambda a,b:a in b,'NOT in':lambda a,b:a not in b}
 class Scope:
-    def __init__(self,parent=None): self.parent=parent; self.data={}; self.types={}; self.const=set(); self.temporary=set(); self.module_root=parent.module_root if parent else self
+    def __init__(self,parent=None): self.parent=parent; self.data={}; self.types={}; self.const=set(); self.temporary=set(); self.module_root=parent.module_root if parent else self; self.resolver=None
     def owner(self,n):
         if n in self.data: return self
+        if self.resolver is not None:
+            self.resolver(n)
+            if n in self.data: return self
         if self.parent: return self.parent.owner(n)
         raise LuminoError(f'undefined name {n}')
     def get(self,n):
@@ -307,8 +311,6 @@ def check(v,t):
     if type(v) is not TYPES[t]: raise LuminoError(f'expected {t}, got {type(v).__name__}')
     return v
 
-class Module:
-    def __init__(self,name,funcs): self.name=name; self.funcs=funcs; self.ready=False
 class Function:
     def __init__(self,name,params,ret,body,scope): self.name=name; self.params=params; self.ret=ret; self.body=body; self.scope=scope
 class ClassDef:
@@ -325,33 +327,22 @@ class EnumDef:
 class ProgramExit(Exception):
     def __init__(self,code=0): self.code=code
 
-class Runtime:
+class Runtime(ModuleLoader):
+    scope_type=Scope; parser_type=Parser; error_type=LuminoError
     def __init__(self,source_dir=None):
         self.root=Scope(); self.modules={}; self.line=1; self.native_loading=False; self.loading=set(); self.source_dir=Path(source_dir or Path.cwd())
         self.builtins={'function':self.invoke,'class':self.class_access,'tuple':lambda x=():tuple(x),'set':lambda x=():set(x),'bytes':lambda x=():bytes(x),'complex':complex,'byte':lambda x:check(x,'byte'),'char':lambda x:check(x,'char')}
         self.root.data.update(self.builtins)
-    def load(self,name):
-        if name.startswith('_native_'):
-            if not self.native_loading: raise LuminoError('private native module')
-            return self.native(name[8:])
-        if name in self.modules: return self.modules[name]
-        if name in self.loading: raise LuminoError(f'circular import: {name}')
-        folder=Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent)) / 'modules'
-        builtin=name in ('lumlan','math','random','time')
-        candidates=[folder/(name+'.lmno')] if builtin else [self.source_dir/(name+'.lmno'),self.source_dir/'modules'/(name+'.lmno'),folder/(name+'.lmno')]
-        path=next((x for x in candidates if x.is_file()),None)
-        if path is None: raise LuminoError(f'module not found: {name}')
-        base=Scope(); base.data.update(self.builtins); scope=Scope(base); scope.module_root=scope; previous=self.native_loading; self.native_loading=builtin; self.loading.add(name)
-        try: self.run(Parser(path.read_text(encoding='utf-8-sig')).seq(),scope)
-        finally: self.native_loading=previous; self.loading.remove(name)
-        m=Module(name,scope.data); self.modules[name]=m; return m
     def native(self,name):
         if name=='lumlan': funcs={'cprint':lambda *a:print(*(self.display(v) for v in a),sep='',end='',flush=True),'function':self.invoke}
         elif name=='math': funcs={n:getattr(math,n) for n in dir(math) if not n.startswith('_')}
         elif name=='random': funcs={n:getattr(random,n) for n in ('random','randint','choice','choices','uniform','shuffle','sample','seed')}
         elif name=='time': funcs={'time':time.time,'wait':time.sleep,'sleep':time.sleep,'start':time.perf_counter,'end':lambda start:time.perf_counter()-start,'date':lambda:datetime.date.today().isoformat(),'datetime':lambda:datetime.datetime.now().isoformat()}
+        elif name=='filemgr':
+            import native_filemgr
+            funcs=native_filemgr.FUNCTIONS
         else: raise LuminoError(f'module not implemented: {name}')
-        m=Module(name,funcs); return m
+        return funcs
     def display(self,v): return 'TRUE' if v is True else 'FALSE' if v is False else 'VOID' if v is None else str(v)
     def invoke(self,name,args): return self.call(self.root.get(name),args)
     def class_access(self,name,member):
@@ -399,7 +390,7 @@ class Runtime:
             if n not in v.scope.data: raise LuminoError(f'unknown attribute {n}')
             return v.scope.get(n)
         if isinstance(v,Module):
-            if n=='init': return lambda:setattr(v,'ready',True)
+            if n=='init': return lambda:self.initialize(v)
             if not v.ready: raise LuminoError(f'module {v.name} not initialized')
             if n in v.funcs and not n.startswith('_'): return v.funcs[n]
             raise LuminoError(f'unknown module member {n}')
@@ -445,12 +436,12 @@ class Runtime:
         if k=='slice': return self.ev(x[0],s)[slice(*(self.ev(v,s) if v is not None else None for v in x[1:]))]
         if k=='module':
             m=s.get(x[0]); e=x[1]
-            if not isinstance(m,Module) or not m.ready: raise LuminoError('module not initialized')
-            if e[0]=='name': return self.attr(m,e[1])
+            if not isinstance(m,Module): raise LuminoError('expected module')
+            if e[0]=='name': return self.select_member(m,e[1])
             if e[0]=='call' and e[1][0]=='name':
                 n=e[1][1]; args=[self.ev(v,s) for v in e[2]]
                 if n=='function': n,args=args
-                return self.call(self.attr(m,n),args)
+                return self.select_member(m,n,args)
             raise LuminoError('invalid module expression')
         if k=='call':
             f,args=x
