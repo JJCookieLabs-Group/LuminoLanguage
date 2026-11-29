@@ -28,11 +28,41 @@ def lex(source):
         pos=m.end()
     return out+[('<EOF>',source.count('\n')+1,1,'eof')]
 
+def string_expression(token):
+    quote=token[0]; raw=token[1:-1]
+    parts=[]; start=0; i=0
+    while i<len(raw):
+        if raw[i]!='\\': i+=1; continue
+        if not raw.startswith(r'\f{',i): i+=2; continue
+        if i>start: parts.append(('lit',ast.literal_eval(quote+raw[start:i]+quote)))
+        begin=i+3; j=begin; depth=1; inner_quote=None
+        while j<len(raw):
+            c=raw[j]
+            if inner_quote:
+                if c=='\\': j+=2; continue
+                if c==inner_quote: inner_quote=None
+            elif c in ('"',"'"): inner_quote=c
+            elif c=='{': depth+=1
+            elif c=='}':
+                depth-=1
+                if depth==0: break
+            j+=1
+        if depth: raise LuminoError('unterminated string interpolation')
+        parser=Parser(raw[begin:j])
+        if parser.peek()=='<EOF>': raise LuminoError('empty string interpolation')
+        value=parser.expr()
+        if parser.peek()!='<EOF>': parser.error('unexpected token in string interpolation')
+        parts.append(value)
+        i=j+1; start=i
+    if not parts: return ('lit',ast.literal_eval(token))
+    if start<len(raw): parts.append(('lit',ast.literal_eval(quote+raw[start:]+quote)))
+    return ('format',parts)
+
 class Parser:
     def __init__(self,source): self.tokens=lex(source); self.i=0
     def peek(self,n=0): return self.tokens[min(self.i+n,len(self.tokens)-1)][0]
     def error(self,msg):
-        _,l,c,_=self.tokens[self.i]; raise LuminoError(f'{l}:{c}: {msg}')
+        _,l,c,_=self.tokens[min(self.i,len(self.tokens)-1)]; raise LuminoError(f'{l}:{c}: {msg}')
     def take(self):
         t=self.tokens[self.i]; self.i+=1; return t
     def accept(self,s):
@@ -141,7 +171,8 @@ class Parser:
             r=self.take()
             if r[3]!='ref': self.error('expected #module#')
             self.need('use'); self.need('{'); a=('module',r[0][1:-1],self.expr()); self.need('}')
-        elif k in ('number','string'): a=('lit',ast.literal_eval(p))
+        elif k=='string': a=string_expression(p)
+        elif k=='number': a=('lit',ast.literal_eval(p))
         elif p in ('TRUE','FALSE','VOID','NULL'): a=('lit',{'TRUE':True,'FALSE':False,'VOID':None,'NULL':None}[p])
         elif k=='id': a=('name',p)
         else: self.error(f'unexpected expression token {p!r}')
@@ -206,7 +237,6 @@ class Runtime:
         self.root=Scope(); self.modules={}; self.line=1; self.native_loading=False
         self.root.data.update({'function':self.invoke,'class':self.class_access})
     def load(self,name):
-        if name=='lumlan': name='lumcode'
         if name.startswith('_native_'):
             if not self.native_loading: raise LuminoError('private native module')
             return self.native(name[8:])
@@ -219,7 +249,7 @@ class Runtime:
         finally: self.native_loading=previous
         m=Module(name,{k:v for k,v in scope.data.items() if not k.startswith('_')}); self.modules[name]=m; return m
     def native(self,name):
-        if name=='lumcode': funcs={'cprint':lambda *a:print(*(self.display(v) for v in a),sep='',end='',flush=True),'function':self.invoke}
+        if name=='lumlan': funcs={'cprint':lambda *a:print(*(self.display(v) for v in a),sep='',end='',flush=True),'function':self.invoke}
         elif name=='math': funcs={n:getattr(math,n) for n in dir(math) if not n.startswith('_')}
         elif name=='random': funcs={n:getattr(random,n) for n in ('random','randint','choice','choices','uniform','shuffle','sample','seed')}
         elif name=='time': funcs={'time':time.time,'wait':time.sleep,'sleep':time.sleep,'start':time.perf_counter,'end':lambda start:time.perf_counter()-start,'date':lambda:datetime.date.today().isoformat(),'datetime':lambda:datetime.datetime.now().isoformat()}
@@ -267,6 +297,7 @@ class Runtime:
     def ev(self,a,s):
         k,*x=a
         if k=='lit': return x[0]
+        if k=='format': return ''.join(self.display(self.ev(v,s)) for v in x[0])
         if k=='name': return s.get(x[0])
         if k=='list': return [self.ev(v,s) for v in x[0]]
         if k=='dict': return {self.ev(k,s):self.ev(v,s) for k,v in x[0]}
@@ -292,7 +323,7 @@ class Runtime:
             f,args=x
             if f[0]=='attr' and f[2] in ('cscan','cscann'):
                 m=self.ev(f[1],s)
-                if not isinstance(m,Module) or m.name!='lumcode' or not m.ready: raise LuminoError('lumcode not initialized')
+                if not isinstance(m,Module) or m.name!='lumlan' or not m.ready: raise LuminoError('lumlan not initialized')
                 for a in args:
                     if a[0]!='name': raise LuminoError('cscan requires variable')
                     n=a[1]; t=s.owner(n).types.get(n,'any'); raw=input()
@@ -362,7 +393,7 @@ class Runtime:
                 if self.loopbody(b,local)=='break': break
         elif k=='def':
             module,kind,n,p,r,b=x; m=s.get(module)
-            if not isinstance(m,Module) or m.name!='lumcode' or not m.ready: raise LuminoError('lumcode not initialized')
+            if not isinstance(m,Module) or m.name!='lumlan' or not m.ready: raise LuminoError('lumlan not initialized')
             if kind=='defin': s.declare(n,'any',Function(n,p,r,b,s))
             else:
                 local=Scope(s); self.run(b,local); s.declare(n,'any',ClassDef(local))

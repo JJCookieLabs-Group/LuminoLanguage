@@ -1,0 +1,12 @@
+addm //lumlan//
+lumlan.init()
+var value:(int)=42
+var flag:(bool)=TRUE
+var values:(lst)=[1,2,3]
+lumlan.cprint("var: \f{value}\n")
+lumlan.cprint("double: \f{value*2}, flag: \f{flag}\n")
+lumlan.cprint("item: \f{values[1]}\n")
+lumlan.cprint("literal: \\f{value}\n")
+var message:(string)="stored: \f{value}"
+value=7
+lumlan.cprint(message,"\n")

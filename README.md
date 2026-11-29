@@ -11,12 +11,12 @@ Lumino is developed by JJCookieLabs. It aims to provide an expressive syntax and
 ## Language example
 
 ```lmno
-addm //lumcode//
+addm //lumlan//
 
-lumcode.init()
+lumlan.init()
 
 var message:(string)="Hello World!"
-lumcode.cprint(message)
+lumlan.cprint("Message: \f{message}")
 ```
 
 ## Language features
@@ -29,14 +29,29 @@ Lumino 2.0 introduces:
 - Logical operators (`AND`, `OR`, `NOT`) and bitwise `XOR`.
 - Module imports, aliases and initialization.
 - Block comments delimited by `^`.
+- String interpolation using `\f{expression}`.
 - Experimental exception handling and class support.
 - VS Code syntax highlighting for `.lmno` files.
+
+## String interpolation
+
+Use `\f{expression}` inside a string to insert a value. The expression is evaluated in the current Lumino scope when the string is constructed. No Python-style `f` prefix is needed.
+
+```lmno
+addm //lumlan//
+lumlan.init()
+var value:(int)=42
+lumlan.cprint("var: \f{value}\n")
+lumlan.cprint("double: \f{value*2}\n")
+```
+
+Use `\\f{value}` inside a string to print the marker literally. Format specifiers are not currently supported. The core module is now named `lumlan`, replacing the earlier experimental name `lumcode`.
 
 ## Standard library and roadmap
 
 | Module | Purpose | Status |
 | --- | --- | --- |
-| `lumcode` | Core functions, console and text manipulation | Experimental |
+| `lumlan` | Core functions, console and text manipulation | Experimental |
 | `math` | Mathematical operations | Experimental |
 | `random` | Random values | Experimental |
 | `time` | Time, dates and timing | Experimental |

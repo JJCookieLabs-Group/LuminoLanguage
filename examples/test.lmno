@@ -1,13 +1,13 @@
-addm //lumcode//
+addm //lumlan//
 addm //random//
-lumcode.init()
+lumlan.init()
 random.init()
-lumcode.defin(name:(string)="main",[],return:(void)):{
+lumlan.defin(name:(string)="main",[],return:(void)):{
  for (i:(int)=1,i<=3,i=i+1):{
-  for (j:(int)=0,j<i,j=j+1):{lumcode.cprint("*")}
-  lumcode.cprint("\n")
+  for (j:(int)=0,j<i,j=j+1):{lumlan.cprint("*")}
+  lumlan.cprint("\n")
  }
  var x:(int)=5 XOR 3
- lumcode.cprint(x,"\n")
+ lumlan.cprint(x,"\n")
 }
 function("main",[])

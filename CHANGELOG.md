@@ -4,6 +4,16 @@ This file records notable changes to Lumino. Development entries describe the ex
 
 ## [Unreleased]
 
+### Added
+
+- String interpolation with `\f{expression}`, including variables, arithmetic and indexing.
+- Example program and VS Code interpolation highlighting.
+
+### Changed
+
+- Renamed the core module from `lumcode` to `lumlan` throughout the interpreter, standard library and examples.
+- Updated documentation and the example test script.
+
 ### Planned
 
 - Complete class constructors and independent instances.
@@ -22,16 +32,16 @@ This file records notable changes to Lumino. Development entries describe the ex
 - Lists, dictionaries, conversions, indexing and slicing.
 - Logical and bitwise operations, including the `XOR` keyword.
 - Exception handling and experimental class support.
-- Initial standard modules: `lumcode`, `math`, `random` and `time`.
+- Initial standard modules: `lumlan`, `math`, `random` and `time`.
 - Local Windows development pack with build scripts, icon and VS Code language configuration.
 
 ### Changed
 
 - Reworked function declarations, calls and module initialization.
-- Replaced the original main-code interface with `lumcode`.
+- Replaced the original main-code interface with `lumlan`.
 - Simplified loop and control-flow syntax.
 - Reserved `^` for comments and used `XOR` for bitwise exclusive OR.
-- Consolidated date and time functionality into `time`, with text functionality intended to be part of `lumcode`.
+- Consolidated date and time functionality into `time`, with text functionality intended to be part of `lumlan`.
 
 ### Known limitations
 

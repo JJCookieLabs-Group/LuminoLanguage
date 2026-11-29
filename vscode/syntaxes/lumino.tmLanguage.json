@@ -13,6 +13,26 @@
       "end": "\"",
       "patterns": [
         {
+          "name": "meta.interpolation.lum",
+          "begin": "\\\\f\\{",
+          "end": "\\}",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.section.interpolation.begin.lum"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.interpolation.end.lum"
+            }
+          },
+          "patterns": [
+            {
+              "include": "$self"
+            }
+          ]
+        },
+        {
           "name": "constant.character.escape.lum",
           "match": "\\\\."
         }
@@ -23,6 +43,26 @@
       "begin": "'",
       "end": "'",
       "patterns": [
+        {
+          "name": "meta.interpolation.lum",
+          "begin": "\\\\f\\{",
+          "end": "\\}",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.section.interpolation.begin.lum"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.interpolation.end.lum"
+            }
+          },
+          "patterns": [
+            {
+              "include": "$self"
+            }
+          ]
+        },
         {
           "name": "constant.character.escape.lum",
           "match": "\\\\."
