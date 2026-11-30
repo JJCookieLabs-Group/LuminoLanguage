@@ -2,6 +2,20 @@
 
 A general-purpose modular programming language by JJCookieLabs.
 
+**Write. Run. Create.** Explore a distinctive syntax, typed variables, modular libraries and an interactive console.
+
+[Language reference](LANGUAGE.md) · [Examples](examples/) · [Changelog](CHANGELOG.md) · [VS Code extension](https://marketplace.visualstudio.com/items?itemName=jjcookielabs.lumino-syntax)
+
+## Try the number guessing game
+
+A small interactive program demonstrating typed variables, selective module imports, loops, conditions and string interpolation.
+
+```powershell
+python lumino.py examples/guessing_game.lmno
+```
+
+[Read the source](examples/guessing_game.lmno). Lumino is experimental; feedback and reproducible bug reports are welcome through GitHub Issues.
+
 ## Run (Python 3.13 or later)
 
 ```powershell
