@@ -32,14 +32,18 @@ ctest --test-dir build --output-on-failure
 cmake --install build --prefix dist
 ```
 
-The 13 CTest checks need no Python. `tests/test_native.py` contains a separate, optional 35-test development harness; only that harness needs Python. A Linux x86-64 binary is included as `lumino-linux`; run `chmod +x lumino-linux` if needed. It is not a Windows EXE.
+The 14 CTest checks need no Python. `tests/test_native.py` contains a separate, optional 35-test development harness; only that harness needs Python.
+
+## Lumino Package Manager (LPM 0.1 development preview)
+
+LPM is a native C++17 executable, independent of Python. The official package registry is intended to be `LuminoLanguage/LuminoPackageRegistry`. See [LPM.md](LPM.md) for the format, commands, local testing and publishing procedure. The registry must be published before the default remote works. The engine now checks installed packages after project-local modules. On Linux, building LPM requires pkg-config, libcurl development headers (7.85+) and OpenSSL development headers.
 
 ## GitHub Actions
 
-The included `.github/workflows/native-windows.yml` builds, tests and uploads `Lumino-2.3-dev1-windows-x64`. Add these files to a separate native-development repository or branch, then open Actions → Lumino Native Windows → Run workflow (the workflow must be present on the default branch for manual dispatch). A qualifying push also triggers a build. On a successful run, download the artifact. This workflow has not yet been executed; no GitHub files were changed by preparing this archive.
+The included `.github/workflows/native-windows.yml` builds, tests and uploads `Lumino-2.3-dev1-LPM-0.1-windows-x64`. Add these files to a separate native-development repository or branch, then open Actions → Lumino Native Windows → Run workflow (the workflow must be present on the default branch for manual dispatch). A qualifying push also triggers a build. On a successful run, download the artifact. The earlier native-only build passed 13 tests on Windows; the LPM build requires its own CI validation.
 
 ## Status
 
 Implemented core types, big integers, control flow, tuple arguments, classes, interpolation, REPL and five built-in modules: lumlan, math, random, time and filemgr. Delayed initialization and selective imports are supported, with limitations described in NATIVE.md.
 
-**Not yet ported:** lumWebsite, browser callbacks, HTTP server and API client, general named/typed call arguments from 2.2. This is a development preview, not a fully compatible replacement for Lumino 2.2. Keep the 2.2 installation for web projects. Windows compilation and the VS Code native extension remain unverified/not delivered.
+**Not yet ported:** lumWebsite, browser callbacks, HTTP server and API client, general named/typed call arguments from 2.2. This is a development preview, not a fully compatible replacement for Lumino 2.2. Keep the 2.2 installation for web projects. The VS Code native extension remains undelivered.

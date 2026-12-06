@@ -1,3 +1,10 @@
+## LPM 0.1.0-dev1 (Lumino 2.3-dev1)
+
+- Native C++17 package manager with HTTPS/local registry, SHA-256 integrity, exact-version dependencies, package creation, installation, update, removal and verification.
+- Installed source module discovery in Lumino.
+- Local registry integration tests; Windows build workflow includes both executables.
+- No native DLL packages, web module or automated publisher yet.
+
 # Changelog
 
 ## 2.3-dev1 — Native preview

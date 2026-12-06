@@ -3,6 +3,7 @@
 #include <windows.h>
 #endif
 #include <boost/multiprecision/cpp_int.hpp>
+#include "lpm_paths.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -115,6 +116,7 @@ V load(string n){
     if(!standard(n)){
         for(auto p:{source/(n+".lmno"),source/"modules"/(n+".lmno"),base/"modules"/(n+".lmno"),base.parent_path()/"modules"/(n+".lmno")})
             if(fs::is_regular_file(p)){v->code=node("path",p.u8string());break;}
+        if(!v->code){auto p=lpm_paths::home()/"packages"/n/(n+".lmno");if(fs::is_regular_file(p))v->code=node("path",p.u8string());}
         if(!v->code)throw Error("module not found: "+n);
     }
     modules[n]=v;return v;
