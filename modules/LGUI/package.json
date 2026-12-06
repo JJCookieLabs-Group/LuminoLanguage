@@ -1,0 +1,7 @@
+{
+  "format": "lmpkg-2",
+  "name": "LGUI",
+  "version": "1.0.0",
+  "description": "Native Win32 graphical user interfaces for Lumino",
+  "dependencies": {}
+}

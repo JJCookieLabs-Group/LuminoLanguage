@@ -1,0 +1,21 @@
+addm //lumlan// as //ll//
+addm //LGUI// as //gui//
+ll.init()
+gui.init()
+
+gui.window("LGUI - Counter",480,250)
+var count:(int)=0
+var title:(int)=gui.label("Count: 0",20,20,260,32)
+var button:(int)=gui.button("Increment",20,65,160,36)
+var quit:(int)=gui.button("Close",20,120,160,36)
+
+ll.defin("increment",(),return:(VOID)):{
+    count++
+    gui.setText(title,"\f{count}")
+}
+ll.defin("quitApp",(),return:(VOID)):{
+    gui.close()
+}
+gui.onClick(button,increment)
+gui.onClick(quit,quitApp)
+gui.mainloop()
