@@ -1,91 +1,45 @@
-# Lumino 2.1 — Experimental
+# Lumino 2.3-dev1 — Native Engine
 
-A general-purpose modular programming language by JJCookieLabs.
+Experimental C++17 port of Lumino 2.2. The engine is native code: it does not embed, invoke or require Python. Boost.Multiprecision is header-only and used for arbitrary precision integers. The Windows build uses static MinGW runtime linking; the operating system's own DLLs are still required.
 
-**Write. Run. Create.** Explore a distinctive syntax, typed variables, modular libraries and an interactive console.
+## Windows (MSYS2 UCRT64)
 
-[Language reference](LANGUAGE.md) · [Examples](examples/) · [Changelog](CHANGELOG.md) · [VS Code extension](https://marketplace.visualstudio.com/items?itemName=jjcookielabs.lumino-syntax)
+In the UCRT64 terminal, install the build tools once:
 
-## Try the number guessing game
+```bash
+pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-binutils mingw-w64-ucrt-x86_64-boost
+```
 
-A small interactive program demonstrating typed variables, selective module imports, loops, conditions and string interpolation.
+Then from PowerShell in this directory:
 
 ```powershell
-python lumino.py examples/guessing_game.lmno
+.\compile.bat
+.\dist\lumino.exe --version
+.\dist\lumino.exe examples\test.lmno
+.\dist\lumino.exe
 ```
 
-[Read the source](examples/guessing_game.lmno). Lumino is experimental; feedback and reproducible bug reports are welcome through GitHub Issues.
+No Python is used by these commands. The standard modules are built into the native executable. Keep LANGUAGE.md beside the executable if you want to use the `docs` command. Custom .lmno modules can live beside your source program or in its modules/ directory.
 
-## Run (Python 3.13 or later)
+## CMake and native tests
 
-```powershell
-python lumino.py examples/test.lmno
-python lumino.py examples/guess.lmno --check
-python lumino.py examples/interpolation.lmno
+Install CMake and Ninja (in UCRT64, packages `mingw-w64-ucrt-x86_64-cmake` and `mingw-w64-ucrt-x86_64-ninja`). Run `test.bat`, or on Linux:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build --output-on-failure
+cmake --install build --prefix dist
 ```
 
-On Windows, run `compile.bat` to build `dist/lumino.exe` using PyInstaller. Run `test.bat` to execute the examples. Open the `vscode` directory in VS Code and press F5 to launch the extension development host.
+The 13 CTest checks need no Python. `tests/test_native.py` contains a separate, optional 35-test development harness; only that harness needs Python. A Linux x86-64 binary is included as `lumino-linux`; run `chmod +x lumino-linux` if needed. It is not a Windows EXE.
 
-## Command-line interface and interactive console
+## GitHub Actions
 
-After building on Windows, use PowerShell from the project directory:
+The included `.github/workflows/native-windows.yml` builds, tests and uploads `Lumino-2.3-dev1-windows-x64`. Add these files to a separate native-development repository or branch, then open Actions → Lumino Native Windows → Run workflow (the workflow must be present on the default branch for manual dispatch). A qualifying push also triggers a build. On a successful run, download the artifact. This workflow has not yet been executed; no GitHub files were changed by preparing this archive.
 
-```powershell
-& ".\dist\lumino.exe"
-& ".\dist\lumino.exe" "examples\test.lmno"
-& ".\dist\lumino.exe" "examples\guess.lmno" --check
-& ".\dist\lumino.exe" --version
-```
+## Status
 
-Without a filename, Lumino opens a persistent interactive shell (`>>>`). Incomplete blocks continue at `...`. Enter `exit()` or `quit()` to exit; Ctrl+C cancels the current input. A blank line cancels an incomplete statement. On Windows, Ctrl+Z followed by Enter sends EOF. With a filename, Lumino executes the file and exits without pausing. The same interface is available via `python lumino.py`.
+Implemented core types, big integers, control flow, tuple arguments, classes, interpolation, REPL and five built-in modules: lumlan, math, random, time and filemgr. Delayed initialization and selective imports are supported, with limitations described in NATIVE.md.
 
-## Example
-
-```lmno
-addm //lumlan//
-lumlan.init()
-var value:(int)=42
-lumlan.cprint("var: \f{value}\n")
-lumlan.cprint("double: \f{value*2}\n")
-```
-
-The core module is now `lumlan`, not `lumcode`. Interpolation evaluates Lumino expressions in the current scope when the string is constructed. Use `\\f{value}` for a literal marker. Advanced format specifiers are not supported.
-
-## New in 2.1
-
-The `int` type supports arbitrary-precision integers, like Python, without a fixed 32-bit or 64-bit limit. No separate large-integer type is needed. Python's decimal integer-string conversion safeguards still apply.
-
-```lmno
-var MAX:(const int)=100
-var x(tmp int)=0
-x++
-for (i:(int)=0,i<3,i++):{x+=2}
-```
-
-Use `python lumino.py docs` for the reference, `python lumino.py new myproject` to scaffold a project, and `python -m unittest discover -s tests -v` for regression tests.
-
-Use `lst` (not `list`), `/%` for floor division, uppercase bitwise operators (`BAND`, `BOR`, `XOR`, `BNOT`, `LSHIFT`, `RSHIFT`), and targeted loop controls such as `break:<"while">`. Named functions are called with `function("name",[arguments])`; functions returning no value declare `return:(VOID)`. Ternary expressions, `range()`, `repeat` and `do while` have been removed.
-
-## Module loading
-
-```lmno
-addm //math//
-var result:(float)=from #math# use {function("sqrt",[25])}
-var pi:(float)=from #math# use {pi}
-math.init()
-assert(math.sqrt(36)==6)
-```
-
-`addm` registers only. `.init()` loads all members and retains state. `from ... use` without initialization loads only the requested member and necessary dependencies in an isolated temporary scope. Python-native libraries may remain cached; see [LANGUAGE.md](LANGUAGE.md) for limitations.
-
-## Standard library
-
-- `lumlan`: core language and console
-- `math`: mathematical functions
-- `random`: random numbers and choices
-- `time`: time, dates and timing
-- `filemgr`: 34 file, directory, binary and path functions (see [FILEMGR.md](FILEMGR.md))
-
-Lumino 2.1 adds experimental classes with independent instances, constructors and single inheritance, custom modules, modifiers, type inference, short functions, extra types, operators and control flow. See [LANGUAGE.md](LANGUAGE.md) for all syntax and limitations. Planned modules include `graphics`, `graphics3d`, `lumGame` and `lumWebsite`. The C++ runtime and C# graphics backend are future goals. Windows compilation and the VS Code extension have not been tested in their native environment.
-
-See [CHANGELOG.md](CHANGELOG.md) and the [GitHub repository](https://github.com/JJCookieLabs/LuminoLanguage).
+**Not yet ported:** lumWebsite, browser callbacks, HTTP server and API client, general named/typed call arguments from 2.2. This is a development preview, not a fully compatible replacement for Lumino 2.2. Keep the 2.2 installation for web projects. Windows compilation and the VS Code native extension remain unverified/not delivered.

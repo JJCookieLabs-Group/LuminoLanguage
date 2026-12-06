@@ -1,0 +1,10 @@
+addm //math// as //m//
+addm //filemgr//
+assert(from #m# use {function("sqrt",(36,))}==6)
+assert(from #m# use {pi}>3)
+var caught:(bool)=FALSE
+try:{m.sqrt(36)} except ():{caught=TRUE}
+assert(caught)
+m.init()
+assert(m.sqrt(36)==6)
+assert(from #filemgr# use {function("cwd",())}.len()>0)

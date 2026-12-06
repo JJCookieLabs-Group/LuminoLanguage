@@ -1,14 +1,22 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-python -m pip install pyinstaller
-if errorlevel 1 goto fail
-python -m PyInstaller --noconfirm --clean --onefile --console --name lumino --icon lumino.ico --add-data "modules;modules" --add-data "LANGUAGE.md;." --add-data "FILEMGR.md;." lumino.py
-if errorlevel 1 goto fail
-echo Built dist\lumino.exe
-pause
+if exist "C:\msys64\ucrt64\bin\g++.exe" set "PATH=C:\msys64\ucrt64\bin;%PATH%"
+where g++ >nul 2>nul || goto missing
+where windres >nul 2>nul || goto missing
+if not exist dist mkdir dist
+windres lumino.rc -O coff -o dist\lumino-res.o || goto fail
+g++ -std=c++17 -O2 -static -pthread lumino.cpp dist\lumino-res.o -o dist\lumino.exe || goto fail
+del dist\lumino-res.o
+copy /Y LANGUAGE.md dist\LANGUAGE.md >nul
+copy /Y FILEMGR.md dist\FILEMGR.md >nul
+dist\lumino.exe --version
+echo Built dist\lumino.exe. No Python required.
 exit /b 0
+:missing
+echo In MSYS2 UCRT64 install:
+echo pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-binutils mingw-w64-ucrt-x86_64-boost
+exit /b 1
 :fail
-echo Build failed.
-pause
+echo Build failed. Verify GCC, windres and Boost are installed.
 exit /b 1

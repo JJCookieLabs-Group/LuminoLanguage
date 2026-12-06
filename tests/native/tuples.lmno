@@ -1,0 +1,12 @@
+addm //lumlan//
+lumlan.init()
+lumlan.defin("square",(x:(int)),int):{return x*x}
+lumlan.defin("sum",(x:(int),default(y:(int)=4)),int):{return x+y}
+assert(function("square",(2,))==4)
+assert(function("sum",(3,))==7)
+assert(function("sum",(3,5))==8)
+var args:(tuple)=(3,6)
+assert(function("sum",args)==9)
+assert(().len()==0)
+var one:(tuple)=(2,)
+assert(one.len()==1)

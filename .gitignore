@@ -1,7 +1,6 @@
-__pycache__/
-*.py[cod]
-.venv/
-build/
-dist/
-*.spec
-*.vsix
+/build/
+/dist/
+/lumino-linux
+/__pycache__/
+**/__pycache__/
+*.o

@@ -1,0 +1,24 @@
+# Lumino Native development notes
+
+Version: 2.3-dev1. C++17. Started from the 2.1 native prototype, migrated to 2.2 tuple declarations and function calls. No CPython dependency at runtime.
+
+## Supported behavior
+
+- Lexing, parsing, expression evaluation, typed variables and const/tmp/global modifiers.
+- Arbitrary precision signed integers (limited by memory and operation-specific bounds), floating point, basic complex numbers, lists, dictionaries, tuples, sets and bytes.
+- Functions with default parameters, recursion, classes and single inheritance; target-specific loop control; console and REPL.
+- Standard modules registered with addm. Full initialization retains members; a selective import from an uninitialized module uses a temporary scope. Custom module declarations are evaluated on demand. Standard native functions are implemented directly in C++; a transient native registry may construct unused function wrappers even on a selective import. Native state such as the random generator is runtime-wide. References held by closures can keep scopes alive, and reference cycles are not collected yet.
+- File manager: all 34 names implemented. See FILEMGR.md for interface and native differences.
+
+## Known gaps
+
+- lumWebsite and HTTP/API backend are not ported. Its import produces an explicit error. General named call arguments and component blocks are not implemented. Python 2.2 remains the reference for these features.
+- Unicode identifiers/case conversion and Windows argument paths are not fully compatible. Use UTF-8 files and preferably ASCII paths for the preview. String length/indexing handle basic UTF-8 codepoints, but not every text operation follows Python semantics.
+- Complex number behavior, floating formatting, math domain errors and some optional parameters are not fully equivalent to Python. Random sequences are not identical to Python's.
+- Module/member loading has no OS-level unloading: native code remains part of the executable. Custom modules with arbitrary executable top-level statements require .init(). Standard native .lmno wrapper files are included for reference; they are not executed by this build.
+- File manager timestamps currently have seconds precision, move uses rename (same filesystem), glob supports *, ? and **, not bracket character classes. Filesystem error classes and symlink behavior are platform-dependent. Text input does not validate UTF-8 strictly. Destination checks do not protect against concurrent filesystem changes. Do not treat this interpreter as a sandbox.
+- Existing VS Code extension 2.2.6 remains unchanged. Native EXE integration and publication require a Windows build and additional testing.
+
+## Verification
+
+Linux x86-64: 35 native CLI tests and 13 CTest checks passed (overlapping suites, not 48 independent features). Python is used only as an optional test harness, never by the C++ engine. Windows workflow supplied, not executed. No measured speed comparison yet.

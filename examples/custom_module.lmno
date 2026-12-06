@@ -2,6 +2,6 @@ addm //lumlan//
 addm //myutils// as //m//
 lumlan.init()
 m.init()
-assert(from #m# use {function("callDouble",[21])}==42)
+assert(from #m# use {function("callDouble",(21,))}==42)
 assert(from #m# use {count}==1)
 lumlan.cprint("Custom module OK\n")
