@@ -9,13 +9,13 @@ var title:(int)=gui.label("Count: 0",20,20,260,32)
 var button:(int)=gui.button("Increment",20,65,160,36)
 var quit:(int)=gui.button("Close",20,120,160,36)
 
-ll.defin("increment",(),return:(VOID)):{
-    count++
+ll.defin("increment",(step:(int)),return:(VOID)):{
+    count+=step
     gui.setText(title,"\f{count}")
 }
 ll.defin("quitApp",(),return:(VOID)):{
     gui.close()
 }
-gui.onClick(button,increment)
-gui.onClick(quit,quitApp)
+gui.onClick(button,increment,(1,))
+gui.onClick(quit,quitApp,())
 gui.mainloop()

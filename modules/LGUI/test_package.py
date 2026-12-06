@@ -13,18 +13,18 @@ with tempfile.TemporaryDirectory() as td:
     shutil.copy2(dll, d/"LGUI.dll")
     shutil.copy2(root/"package.json", d/"package.json")
     run([lpm,"build"], d, env)
-    pkg = d/"LGUI-1.0.0-windows-x64.lmpkg"
+    pkg = d/"LGUI-1.1.0-windows-x64.lmpkg"
     manifest = json.loads(pkg.read_bytes())
     assert manifest["platform"] == "windows-x64" and manifest["name"] == "LGUI"
     registry = d/"registry"
-    dest = registry/"packages"/"LGUI"/"1.0.0-windows-x64.lmpkg"
+    dest = registry/"packages"/"LGUI"/"1.1.0-windows-x64.lmpkg"
     dest.parent.mkdir(parents=True)
     shutil.copy2(pkg,dest)
-    idx = {"format":"lpr-1","packages":{"LGUI":{"latest":"1.0.0","versions":{"1.0.0":{"platforms":{"windows-x64":{"sha256":hashlib.sha256(pkg.read_bytes()).hexdigest()}}}}}}}
+    idx = {"format":"lpr-1","packages":{"LGUI":{"latest":"1.1.0","versions":{"1.1.0":{"platforms":{"windows-x64":{"sha256":hashlib.sha256(pkg.read_bytes()).hexdigest()}}}}}}}
     (registry/"registry.json").write_text(json.dumps(idx),encoding="utf-8")
     run([lpm,"install","LGUI"],d,env)
-    assert b"LGUI 1.0.0 OK" in run([lpm,"verify","LGUI"],d,env)
+    assert b"LGUI 1.1.0 OK" in run([lpm,"verify","LGUI"],d,env)
     assert b"LGUI OK" in run([engine,root/"test.lmno"],d,env)
     output.mkdir(parents=True,exist_ok=True)
     shutil.copy2(pkg,output/pkg.name)
-    print("PASS: LPM build/install/verify, native controls, callbacks, timer, window lifecycle")
+    print("PASS: LPM build/install/verify, native controls, callbacks with tuples, timer, window lifecycle")

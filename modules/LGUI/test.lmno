@@ -45,15 +45,50 @@ gui.click(btn)
 gui.poll()
 assert(calls==1)
 gui.setEnabled(btn,TRUE)
+ll.defin("addValues",(x:(int),y:(int)),return:(VOID)):{
+    calls+=x+y
+}
+gui.onClick(btn,addValues,(10,20))
+assert(calls==1)
+gui.click(btn)
+assert(gui.poll())
+assert(calls==31)
+ll.defin("addOne",(x:(int)),return:(VOID)):{
+    calls+=x
+}
+gui.on(btn,addOne,(9,))
+gui.click(btn)
+gui.poll()
+assert(calls==40)
+gui.onClick(btn,clicked,())
+gui.click(btn)
+gui.poll()
+assert(calls==41)
+var rejected:(bool)=FALSE
+try:{
+    gui.onClick(btn,addOne,[9])
+}except():{
+    rejected=TRUE
+}
+assert(rejected)
+gui.click(btn)
+gui.poll()
+assert(calls==42)
+gui.onClick(btn,VOID,())
+gui.click(btn)
+gui.poll()
+assert(calls==42)
 gui.move(btn,200,170,120,30)
 gui.setVisible(btn,FALSE)
 gui.setVisible(btn,TRUE)
 gui.setTitle("Integration test")
-ll.defin("finish",(),return:(VOID)):{
+ll.defin("finish",(n:(int)),return:(VOID)):{
+    calls+=n
     gui.close()
 }
-var t:(int)=gui.timer(40,finish)
+var t:(int)=gui.timer(40,finish,(8,))
 gui.mainloop()
+assert(calls==50)
 assert(!gui.isOpen())
 gui.window("Reopened",220,150)
 gui.close()

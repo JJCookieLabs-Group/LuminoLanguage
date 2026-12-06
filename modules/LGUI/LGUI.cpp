@@ -31,6 +31,12 @@ int argnum(const A& a,size_t i,int fallback,int lo,int hi){return i<a.size()?num
 bool boolean(V v){if(v->k!="bool")throw Error("LGUI: expected bool");return v->b;}
 struct Widget{HWND h;string kind;};
 struct Event{int id;string kind;};
+struct Callback{V fn;A args;};
+Callback bindCallback(const A& a,size_t pos){
+    auto f=a.at(pos);
+    if(f->k!="function"&&f->k!="native")throw Error("LGUI: pass a function reference without calling it");
+    return {f,a.size()>pos+1?tupleargs(a[pos+1]):A{}};
+}
 struct State {
     HWND window=nullptr;
     DWORD owner=GetCurrentThreadId();
@@ -38,7 +44,7 @@ struct State {
     bool looping=false,dispatching=false,overflow=false;
     map<int,Widget> widgets;
     set<int> timers;
-    map<int,V> callbacks;
+    map<int,Callback> callbacks;
     deque<Event> pending,events;
     exception_ptr failure;
     function<V(V,A)> invoke;
@@ -100,7 +106,7 @@ struct State {
                 if(++count>1024)throw Error("LGUI: callback limit exceeded");
                 auto event=pending.front();pending.pop_front();
                 auto i=callbacks.find(event.id);
-                if(i!=callbacks.end()){auto f=i->second;invoke(f,{});}
+                if(i!=callbacks.end()){auto cb=i->second;invoke(cb.fn,cb.args);}
                 checkFailure();
             }
             dispatching=false;
@@ -201,17 +207,19 @@ struct State {
             ostringstream out;out<<"#"<<hex<<setfill('0')<<setw(2)<<int(GetRValue(cc.rgbResult))<<setw(2)<<int(GetGValue(cc.rgbResult))<<setw(2)<<int(GetBValue(cc.rgbResult));return text(out.str());
         }
         if(k=="timer"){
-            argc(a,1,2);require();int ms=number(a[0],10,86400000);
-            if(a.size()==2&&a[1]->k!="function"&&a[1]->k!="native")throw Error("LGUI: expected callback");
+            argc(a,1,3);require();int ms=number(a[0],10,86400000);
+            Callback cb{};if(a.size()>1)cb=bindCallback(a,1);
             int n=id();if(!SetTimer(window,n,ms,nullptr))throw Error("LGUI: cannot create timer");
-            timers.insert(n);if(a.size()==2)callbacks[n]=a[1];return integer(n);
+            try{timers.insert(n);if(cb.fn)callbacks.emplace(n,move(cb));}catch(...){KillTimer(window,n);timers.erase(n);callbacks.erase(n);throw;}
+            return integer(n);
         }
         if(k=="setTitle"){argc(a,1,1);require();auto title=wide(stringval(a[0]));if(!SetWindowTextW(window,title.c_str()))throw Error("LGUI: cannot set title");return val();}
         argc(a,1,5);int n=handle(a[0]);
         if(k=="stopTimer"){argc(a,1,1);require();if(!timers.erase(n))throw Error("LGUI: invalid timer");KillTimer(window,n);callbacks.erase(n);return val();}
         if(k=="on"||k=="onClick"){
-            argc(a,2,2);require();if(!timers.count(n))widget(n);
-            if(a[1]->k=="void")callbacks.erase(n);else{if(a[1]->k!="function"&&a[1]->k!="native")throw Error("LGUI: pass a function reference without calling it");callbacks[n]=a[1];}return val();
+            argc(a,2,3);require();if(!timers.count(n))widget(n);
+            if(a[1]->k=="void"){if(a.size()==3&&!tupleargs(a[2]).empty())throw Error("LGUI: unbind requires an empty tuple");callbacks.erase(n);}
+            else{auto cb=bindCallback(a,1);callbacks.insert_or_assign(n,move(cb));}return val();
         }
         auto& w=widget(n);HWND h=w.h;
         if(k=="getText"){argc(a,1,1);return getText(n);}
