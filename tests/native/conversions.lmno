@@ -1,0 +1,41 @@
+addm //lumlan//
+lumlan.init()
+var raw:(string)='{"a":1,"b":[true,null,"abc"],"n":123456789012345678901234567890}'
+var d:(dct)=raw.dict()
+assert(d["a"]==1)
+assert(d["b"]==[TRUE,VOID,"abc"])
+assert(d["n"]==123456789012345678901234567890)
+assert(raw.dct()==d)
+assert('[1,2,3]'.list()==[1,2,3])
+assert('(1,2,)'.lst()==[1,2])
+assert('[1,2]'.tuple()==(1,2))
+assert('[1,2,2]'.set().len()==2)
+assert('{1,2,2}'.set().len()==2)
+assert('{}'.set().len()==0)
+assert('[0,255]'.bytes().type()=="bytes")
+assert('42'.int()==42)
+assert('42'.int==42)
+assert(' -4 '.int()==-4)
+assert('1.25e2'.float()==125.0)
+assert('false'.bool()==FALSE)
+assert('TRUE'.bool()==TRUE)
+assert('0'.bool()==FALSE)
+assert('255'.byte()==255)
+assert('a'.char()=="a")
+assert('null'.value()==VOID)
+assert('"hello"'.value()=="hello")
+assert('hello'.str()=="hello")
+assert('(1,2)'.complex().type()=="complex")
+assert('"\\uD83C\\uDF1F"'.value()=="🌟")
+var bad:(int)=0
+for (s:(string) in ['[1+2]','[function("evil",())]','[1]x','[1e]','[1,,2]','{"a":}','[foo]','[1 2]','["\\uD800"]']):{
+    try:{s.value()} except():{bad++}
+}
+assert(bad==9)
+try:{'[1]'.dict()} except():{bad++}
+try:{'255'.int(1)} except():{bad++}
+try:{'256'.byte()} except():{bad++}
+try:{'[256]'.bytes()} except():{bad++}
+try:{'maybe'.bool()} except():{bad++}
+assert(bad==14)
+lumlan.cprint("Conversions OK\n")

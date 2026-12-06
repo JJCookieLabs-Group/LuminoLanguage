@@ -56,3 +56,18 @@ var pi:(float)=m.pi
 ## Commands
 
 `lumino FILE.lmno`, `lumino run FILE.lmno`, `lumino check FILE.lmno`, `lumino FILE.lmno --check`, `lumino new PROJECT`, `lumino docs`, `lumino --version`. With no arguments, starts the interactive console. On Windows the binary is called lumino.exe.
+
+## String-to-value conversions
+
+Use methods on a string, without importing a module:
+
+```lmno
+var raw:(string)='{"name":"Lumino","active":true,"items":[1,2,3]}'
+var data:(dct)=raw.dict()
+var items:(lst)="[1,2,3]".list()
+var number:(int)="42".int()
+var enabled:(bool)="false".bool()
+var pair:(tuple)="(1,2)".tuple()
+```
+
+`.dict()` / `.dct()`, `.list()` / `.lst()`, `.tuple()`, `.set()`, `.bytes()`, `.int()`, `.float()`, `.bool()`, `.byte()`, `.char()`, `.complex()`, `.str()`, `.string()` and `.value()` are available. `.value()` infers the type of the parsed data. `dict` and `list` are method aliases only; declarations still use `dct` and `lst`. JSON booleans/null and Lumino TRUE/FALSE/VOID are accepted. Tuples, sets, single-quoted data and nested literals are supported. `.bytes()` expects integers 0–255, `.complex()` accepts a number or a pair (real, imaginary), `.char()` requires one character, and `.bool()` accepts boolean literals or 0/1. Old `.int`, `.float`, `.bool`, `.str` and `.string` property conversions retain their previous semantics; in particular `.bool` uses truthiness, but `.bool()` parses text. No code, expressions, variable references or function calls are evaluated. Malformed input and type mismatches raise errors. Data parser limits: 1 MiB, depth 64, 10,000 nodes, 4,096 characters per numeric literal.

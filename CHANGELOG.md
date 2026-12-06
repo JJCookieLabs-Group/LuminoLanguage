@@ -1,5 +1,11 @@
 ## 2.3-dev3 / LPM 0.2.0-dev1
 
+## String conversions / VS Code 2.3.1
+
+- Added safe string-to-value conversions including `.dict()`, `.list()` and `.value()`.
+- Retained legacy scalar conversion properties and existing native ABI.
+- Added completion, snippets and regression tests.
+
 - Load external native DLL/SO modules installed through LPM; separate lumWebsite from the core.
 - lmpkg-2 native binary payloads, per-platform registry entries, ABI and SHA-256 verification.
 - Python-inspired OS module: auto-initialization, system info, paths, environment, filesystem and shell.

@@ -1,0 +1,63 @@
+'use strict';
+const vscode=require('vscode');
+const fs=require('node:fs');
+const path=require('node:path');
+const os=require('node:os');
+const cp=require('node:child_process');
+const D=require('./devtools');
+const L=require('./language');
+function activate(context){
+ const root=context.extensionPath, config=()=>vscode.workspace.getConfiguration('lumino');
+ const output=vscode.window.createOutputChannel('Lumino'), problems=vscode.languages.createDiagnosticCollection('lumino');
+ const jobs=new Set(), timers=new Map(), checks=new Map();
+ const valid=d=>d?.languageId==='lumino'&&d.uri.scheme==='file';
+ const trusted=()=>{if(vscode.workspace.isTrusted)return true;vscode.window.showWarningMessage('Trust this workspace before using Lumino execution or LPM.');return false;};
+ const editor=()=>vscode.window.activeTextEditor?.document;
+ const base=()=>editor()?.uri.scheme==='file'?path.dirname(editor().uri.fsPath):vscode.workspace.workspaceFolders?.[0]?.uri.fsPath||os.homedir();
+ const tool=k=>D.runtimePath(root,k,config().get(k==='lumino'?'executablePath':'lpmPath',''));
+ const command=(name,fn)=>vscode.commands.registerCommand('lumino.'+name,async(...args)=>{try{return await fn(...args);}catch(e){output.appendLine(String(e));vscode.window.showErrorMessage('Lumino: '+e.message);}});
+ function task(name,exe,args,cwd){if(!trusted())return;const folder=vscode.workspace.getWorkspaceFolder(vscode.Uri.file(cwd));const t=new vscode.Task({type:'lumino',operation:name},folder||vscode.TaskScope.Global,name,'Lumino',new vscode.ProcessExecution(exe,args,{cwd}),[]);t.presentationOptions={reveal:vscode.TaskRevealKind.Always,panel:vscode.TaskPanelKind.New,focus:true,showReuseMessage:false};return vscode.tasks.executeTask(t);}
+ async function run(repl=false){if(!trusted())return;const doc=editor();if(!repl&&!valid(doc))return vscode.window.showWarningMessage('Open a .lmno file.');if(!repl&&doc.isDirty&&!await doc.save())return;return task(repl?'Console':'Run '+path.basename(doc.uri.fsPath),tool('lumino'),repl?[]:[doc.uri.fsPath],base());}
+ function cancel(k){clearTimeout(timers.get(k));timers.delete(k);const old=checks.get(k);if(old){checks.delete(k);old.kill();}}
+ async function check(doc,manual=false){if(!valid(doc)||!vscode.workspace.isTrusted)return;const key=doc.uri.toString();cancel(key);const ver=doc.version;const source=doc.getText();if(Buffer.byteLength(source,'utf8')>1024*1024)return;
+  const temp=await fs.promises.mkdtemp(path.join(os.tmpdir(),'lumino-check-'));const file=path.join(temp,'check.lmno');
+  try{await fs.promises.writeFile(file,source,'utf8');if(doc.isClosed||doc.version!==ver||!vscode.workspace.isTrusted){await fs.promises.rm(temp,{recursive:true,force:true});return;}
+   const proc=cp.spawn(tool('lumino'),['check',file],{cwd:temp,windowsHide:true,stdio:['ignore','pipe','pipe'],shell:false});checks.set(key,proc);let stderr='',stdout='',failed=false,timed=false;
+   const timer=setTimeout(()=>{timed=true;proc.kill();},8000);
+   const data=(isErr,chunk)=>{if(isErr)stderr+=chunk.toString();else stdout+=chunk.toString();if(stderr.length+stdout.length>100000){timed=true;proc.kill();}};
+   proc.stdout.on('data',c=>data(false,c));proc.stderr.on('data',c=>data(true,c));proc.on('error',e=>{failed=true;output.appendLine(String(e));});
+   proc.on('close',async code=>{clearTimeout(timer);await fs.promises.rm(temp,{recursive:true,force:true}).catch(()=>{});if(checks.get(key)!==proc)return;checks.delete(key);if(doc.isClosed||doc.version!==ver)return;
+    if(failed||timed||!/^LuminoError:/m.test(stderr)&&code!==0){problems.delete(doc.uri);if(manual)vscode.window.showErrorMessage('Native checker unavailable or timed out. Check executable path.');return;}
+    if(code===0){problems.delete(doc.uri);if(manual)vscode.window.showInformationMessage('Lumino: Syntax OK');return;}
+    const e=D.syntaxError(stderr,doc.lineCount),range=doc.lineAt(e.line).range;const d=new vscode.Diagnostic(range,e.message,vscode.DiagnosticSeverity.Error);d.source='Lumino';problems.set(doc.uri,[d]);if(manual)vscode.window.showWarningMessage('Lumino: syntax error — see Problems.');
+   });
+  }catch(e){await fs.promises.rm(temp,{recursive:true,force:true}).catch(()=>{});throw e;}
+ }
+ function schedule(doc){if(!valid(doc)||!vscode.workspace.isTrusted||!config().get('checkOnType',true))return;const k=doc.uri.toString();cancel(k);timers.set(k,setTimeout(()=>{timers.delete(k);check(doc).catch(e=>output.appendLine(String(e)));},600));}
+ async function chooseFolder(title){const r=await vscode.window.showOpenDialog({canSelectFiles:false,canSelectFolders:true,canSelectMany:false,defaultUri:vscode.Uri.file(base()),openLabel:title});return r?.[0]?.fsPath;}
+ async function projectDir(){let d=base();const boundary=vscode.workspace.getWorkspaceFolder(vscode.Uri.file(d))?.uri.fsPath||d;while(true){if(fs.existsSync(path.join(d,'package.json'))){try{D.manifest(d);return d;}catch{}}if(d===boundary||d===path.dirname(d))break;d=path.dirname(d);}return chooseFolder('Select Lumino package folder');}
+ async function newModule(native){if(!trusted())return;const name=await vscode.window.showInputBox({title:native?'New C++ native module':'New Lumino source module',prompt:'Package name, e.g. lumTools',validateInput:s=>D.validName(s)?null:'Use 1–64 ASCII letters, digits or underscores, starting with a letter; no standard module names.'});if(!name)return;const dest=await chooseFolder('Select parent folder');if(!dest)return;const folder=D.scaffold(dest,name,native,'1.0.0',path.join(root,'sdk'));const answer=await vscode.window.showInformationMessage('Created '+name,'Open folder');if(answer==='Open folder')await vscode.commands.executeCommand('vscode.openFolder',vscode.Uri.file(folder),{forceNewWindow:true});else await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(path.join(folder,name+(native?'.cpp':'.lmno'))));}
+ async function build(native){if(!trusted())return;const dir=await projectDir();if(!dir)return;const m=D.manifest(dir);if(!await vscode.workspace.saveAll(false))return;if(native){if(m.format!=='lmpkg-2')throw Error('Native build needs lmpkg-2');const configured=config().get('compilerPath','');const defaultGcc='C:\\msys64\\ucrt64\\bin\\g++.exe';const compiler=configured||(process.platform==='win32'&&fs.existsSync(defaultGcc)?defaultGcc:'g++');const args=D.nativeBuildArgs(dir,m);if(process.platform==='win32'&&process.arch==='x64'&&!config().get('executablePath')&&!config().get('lpmPath')){args.unshift('-DLUMINO_VERIFY_BUNDLED_ABI=1');}return task('Compile '+m.name,compiler,args,dir);}return task('Build '+m.name,tool('lpm'),['build'],dir);}
+ async function lpmInput(op){if(!trusted())return;const required=['install','uninstall','update','info'].includes(op);const v=await vscode.window.showInputBox({title:'LPM '+op,prompt:op==='install'?'Package name or name@version':op==='update'?'Package name or --all':op==='search'?'Search term (empty = all)':op==='verify'?'Package name (empty = all)':'Package name',validateInput:s=>{if(!s&&!required)return null;if(op==='search')return /^[A-Za-z0-9_]*$/.test(s)?null:'Enter a package name fragment';if(op==='update'&&s==='--all')return null;return (op==='install'?D.packageSpec(s):/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(s))?null:'Invalid package name';}});if(v===undefined)return;
+  if(['install','update','uninstall'].includes(op)){const ok=await vscode.window.showWarningMessage('LPM '+op+' '+v+'? Packages may contain native code running with your permissions.',{modal:true},'Continue');if(ok!=='Continue')return;}
+  return task('LPM '+op,tool('lpm'),[op,...(v?[v]:[])],base());}
+ async function installLocal(bundled=false){if(!trusted())return;let file;if(bundled){file=path.join(root,'runtime','windows-x64','packages','lumWebsite-1.0.0-windows-x64.lmpkg');if(process.platform!=='win32'||process.arch!=='x64')throw Error('Bundled package is Windows x64 only');}else{const r=await vscode.window.showOpenDialog({canSelectMany:false,filters:{'Lumino package':['lmpkg']},defaultUri:vscode.Uri.file(base()),openLabel:'Install package'});file=r?.[0]?.fsPath;}if(!file)return;const ok=await vscode.window.showWarningMessage('Install '+path.basename(file)+'? Local packages are not authenticated by the registry. Native code runs with your permissions.',{modal:true},'Install');if(ok==='Install')return task('Install local package',tool('lpm'),['install',file],path.dirname(file));}
+ async function docs(){const options=['LANGUAGE.md','OS.md','LPM.md','NATIVE-SDK.md','WEBSITE.md','API.md','FILEMGR.md'];const f=await vscode.window.showQuickPick(options,{title:'Lumino 2.3-dev3 documentation'});if(f)await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(path.join(root,'docs',f)));}
+ function local(doc){try{return D.discover(path.dirname(doc.uri.fsPath),D.packageHome());}catch{return {};}}
+ const selector={language:'lumino',scheme:'file'},kind={keyword:vscode.CompletionItemKind.Keyword,module:vscode.CompletionItemKind.Module,member:vscode.CompletionItemKind.Function,variable:vscode.CompletionItemKind.Variable};
+ context.subscriptions.push(output,problems,
+  command('run',()=>run()),command('repl',()=>run(true)),command('check',()=>{if(trusted()&&valid(editor()))return check(editor(),true);}),command('stop',()=>{for(const t of jobs)t.terminate();}),
+  command('configure',()=>vscode.commands.executeCommand('workbench.action.openSettings','@ext:jjcookielabs.lumino-syntax')),
+  command('installRuntime',()=>{if(trusted())return task('Runtime version',tool('lumino'),['--version'],base());}),command('docs',docs),command('version',()=>{if(trusted())return task('Runtime version',tool('lumino'),['--version'],base());}),
+  command('newModule',()=>newModule(false)),command('newNativeModule',()=>newModule(true)),command('buildPackage',()=>build(false)),command('buildNative',()=>build(true)),command('installLocal',()=>installLocal()),command('installWebsite',()=>installLocal(true)),
+  command('lpmList',()=>task('LPM list',tool('lpm'),['list'],base())),...['install','uninstall','update','info','search','verify'].map(op=>command('lpm'+op[0].toUpperCase()+op.slice(1),()=>lpmInput(op))),
+  command('packages',async()=>{if(!trusted())return;const p=path.join(D.packageHome(),'packages');await fs.promises.mkdir(p,{recursive:true});return vscode.env.openExternal(vscode.Uri.file(p));}),
+  command('sdk',()=>vscode.env.openExternal(vscode.Uri.file(path.join(root,'sdk')))),
+  vscode.tasks.onDidStartTask(e=>{if(e.execution.task.definition.type==='lumino'){jobs.add(e.execution);vscode.commands.executeCommand('setContext','lumino.running',true);}}),vscode.tasks.onDidEndTask(e=>{jobs.delete(e.execution);vscode.commands.executeCommand('setContext','lumino.running',jobs.size>0);}),
+  vscode.languages.registerCompletionItemProvider(selector,{provideCompletionItems(doc,pos){return L.candidates(doc.getText(),doc.lineAt(pos.line).text.slice(0,pos.character),local(doc)).map(x=>{const i=new vscode.CompletionItem(x.name,kind[x.kind]);i.documentation=x.doc;return i;});}},'.','/','#','"'),
+  vscode.languages.registerHoverProvider(selector,{provideHover(doc,pos){const r=doc.getWordRangeAtPosition(pos);if(!r)return;const t=L.hover(doc.getText(),doc.getText(r),doc.lineAt(pos.line).text.slice(0,r.start.character));if(t)return new vscode.Hover(t,r);}}),
+  vscode.languages.registerDefinitionProvider(selector,{provideDefinition(doc,pos){const r=doc.getWordRangeAtPosition(pos);if(!r)return;const n=doc.getText(r),m=local(doc)[n];if(m?.file&&/\/\/|#/.test(doc.lineAt(pos.line).text))return new vscode.Location(vscode.Uri.file(m.file),new vscode.Position(0,0));}}),
+  vscode.workspace.onDidOpenTextDocument(schedule),vscode.workspace.onDidChangeTextDocument(e=>schedule(e.document)),vscode.workspace.onDidSaveTextDocument(schedule),vscode.workspace.onDidCloseTextDocument(d=>{cancel(d.uri.toString());problems.delete(d.uri);}),vscode.workspace.onDidGrantWorkspaceTrust(()=>vscode.workspace.textDocuments.forEach(schedule)),vscode.workspace.onDidChangeConfiguration(e=>{if(e.affectsConfiguration('lumino')){for(const k of [...timers.keys(),...checks.keys()])cancel(k);problems.clear();vscode.workspace.textDocuments.forEach(schedule);}}),{dispose(){for(const k of [...timers.keys(),...checks.keys()])cancel(k);for(const t of jobs)t.terminate();}});
+ vscode.workspace.textDocuments.forEach(schedule);
+}
+module.exports={activate};

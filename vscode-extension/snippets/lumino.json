@@ -1,0 +1,160 @@
+{
+  "Main": {
+    "prefix": "main",
+    "body": [
+      "addm //lumlan//",
+      "lumlan.init()",
+      "",
+      "lumlan.cprint(\"${1:Hello World!}\\\\n\")"
+    ],
+    "description": "Main"
+  },
+  "Variable": {
+    "prefix": "var",
+    "body": "var ${1:name}:(${2:int})=${3:0}",
+    "description": "Variable"
+  },
+  "Constant": {
+    "prefix": "const",
+    "body": "var ${1:NAME}:(const ${2:int})=${3:0}",
+    "description": "Constant"
+  },
+  "If": {
+    "prefix": "if",
+    "body": [
+      "if (${1:condition}):{",
+      "    $0",
+      "}"
+    ],
+    "description": "If"
+  },
+  "While": {
+    "prefix": "while",
+    "body": [
+      "while (${1:condition}):{",
+      "    $0",
+      "}"
+    ],
+    "description": "While"
+  },
+  "For": {
+    "prefix": "for",
+    "body": [
+      "for (${1:i}:(int)=0,${1:i}<${2:10},${1:i}++):{",
+      "    $0",
+      "}"
+    ],
+    "description": "For"
+  },
+  "For in": {
+    "prefix": "forin",
+    "body": [
+      "for (${1:item}:(any) in ${2:items}):{",
+      "    $0",
+      "}"
+    ],
+    "description": "For in"
+  },
+  "Function": {
+    "prefix": "defin",
+    "body": [
+      "lumlan.defin(\"${1:name}\",(${2:x:(int)}),${3:int}):{",
+      "    return ${4:x}",
+      "}"
+    ],
+    "description": "Function"
+  },
+  "Selective module call": {
+    "prefix": "from",
+    "body": [
+      "from #${1:math}# use {function(\"${2:sqrt}\",(${3:25},))}"
+    ],
+    "description": "Selective module call"
+  },
+  "Import module": {
+    "prefix": "addm",
+    "body": [
+      "addm //${1:math}//",
+      "${1:math}.init()"
+    ],
+    "description": "Import module"
+  },
+  "Print": {
+    "prefix": "cprint",
+    "body": "lumlan.cprint(${1:\"Hello\"})",
+    "description": "Print"
+  },
+  "Try": {
+    "prefix": "try",
+    "body": [
+      "try:{",
+      "    $1",
+      "} except ():{",
+      "    $0",
+      "}"
+    ],
+    "description": "Try"
+  },
+  "Lumino website": {
+    "prefix": "lwpage",
+    "body": [
+      "addm //lumWebsite// as //lw//",
+      "lw.init()",
+      "lw.title(\"${1:My Website}\")",
+      "lw.text(\"${2:Hello World!}\")",
+      "lw.export(\"index.html\")"
+    ],
+    "description": "Create local HTML using lumWebsite"
+  },
+  "Lumino HTTP server": {
+    "prefix": "lw-httpserver",
+    "body": [
+      "lw.httpserver(\"${1:localhost}\",\"${2:8080}\")"
+    ],
+    "description": "Serve current page over HTTP"
+  },
+  "Lumino API client": {
+    "prefix": "lw-api",
+    "body": [
+      "var ${1:msg}:(any)=lw.setNewAPI(\"${2:http://127.0.0.1:8765/api/msg}\")",
+      "var ${3:result}:(any)=${1:msg}.api.GetContent()"
+    ],
+    "description": "Create an HTTP API client and GET content"
+  },
+  "OS import": {
+    "prefix": "osimport",
+    "body": [
+      "addm //OS//",
+      "${0}"
+    ],
+    "description": "OS is automatically initialized"
+  },
+  "Function call": {
+    "prefix": "fncall",
+    "body": "function(\"${1:name}\",(${2:value},))",
+    "description": "Call a named function with a one-element tuple"
+  },
+  "No-argument call": {
+    "prefix": "fncall0",
+    "body": "function(\"${1:name}\",())",
+    "description": "Call a named function with an empty tuple"
+  },
+  "String to dictionary": {
+    "prefix": "dictparse",
+    "body": [
+      "var raw:(string)='{\"name\":\"Lumino\",\"version\":3}'",
+      "var data:(dct)=raw.dict()",
+      "$0"
+    ],
+    "description": "Parse JSON/Lumino data as dictionary"
+  },
+  "String to list": {
+    "prefix": "listparse",
+    "body": [
+      "var raw:(string)=\"[1,2,3]\"",
+      "var values:(lst)=raw.list()",
+      "$0"
+    ],
+    "description": "Parse a list from text"
+  }
+}

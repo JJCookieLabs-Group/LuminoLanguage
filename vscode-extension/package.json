@@ -1,0 +1,374 @@
+{
+  "name": "lumino-syntax",
+  "displayName": "Lumino Language",
+  "description": "Lumino 2.3-dev3 native runtime with string conversions, LPM 0.2 and module development SDK",
+  "version": "2.3.1",
+  "publisher": "jjcookielabs",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "lumino",
+        "aliases": [
+          "Lumino",
+          "lumino"
+        ],
+        "extensions": [
+          ".lmno"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/logo.png",
+          "dark": "./images/logo.png"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "lumino",
+        "scopeName": "source.lumino",
+        "path": "./syntaxes/lumino.tmLanguage.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "lumino.run",
+        "title": "Run Lumino File",
+        "category": "Lumino",
+        "icon": "$(play)"
+      },
+      {
+        "command": "lumino.check",
+        "title": "Check Lumino Syntax",
+        "category": "Lumino",
+        "icon": "$(check)"
+      },
+      {
+        "command": "lumino.repl",
+        "title": "Open Lumino Console",
+        "category": "Lumino",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "lumino.stop",
+        "title": "Stop Lumino Tasks",
+        "category": "Lumino",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "lumino.configure",
+        "title": "Configure Lumino Runtime",
+        "category": "Lumino"
+      },
+      {
+        "command": "lumino.installRuntime",
+        "title": "Check Native Runtime",
+        "category": "Lumino"
+      },
+      {
+        "command": "lumino.docs",
+        "title": "Open Documentation",
+        "category": "Lumino"
+      },
+      {
+        "command": "lumino.version",
+        "title": "Show Runtime Version",
+        "category": "Lumino"
+      },
+      {
+        "command": "lumino.newModule",
+        "title": "New Source Module (lmpkg-1)",
+        "category": "Lumino"
+      },
+      {
+        "command": "lumino.newNativeModule",
+        "title": "New Native Module (lmpkg-2)",
+        "category": "Lumino"
+      },
+      {
+        "command": "lumino.buildNative",
+        "title": "Build Native Library",
+        "category": "Lumino",
+        "icon": "$(tools)"
+      },
+      {
+        "command": "lumino.buildPackage",
+        "title": "Build Package",
+        "category": "Lumino",
+        "icon": "$(package)"
+      },
+      {
+        "command": "lumino.installLocal",
+        "title": "Install Local Package",
+        "category": "Lumino"
+      },
+      {
+        "command": "lumino.installWebsite",
+        "title": "Install Bundled lumWebsite (Windows x64)",
+        "category": "Lumino"
+      },
+      {
+        "command": "lumino.lpmList",
+        "title": "LPM: List Installed Packages",
+        "category": "Lumino"
+      },
+      {
+        "command": "lumino.lpmInstall",
+        "title": "LPM: Install Package",
+        "category": "Lumino"
+      },
+      {
+        "command": "lumino.lpmUninstall",
+        "title": "LPM: Uninstall Package",
+        "category": "Lumino"
+      },
+      {
+        "command": "lumino.lpmUpdate",
+        "title": "LPM: Update Packages",
+        "category": "Lumino"
+      },
+      {
+        "command": "lumino.lpmInfo",
+        "title": "LPM: Package Information",
+        "category": "Lumino"
+      },
+      {
+        "command": "lumino.lpmSearch",
+        "title": "LPM: Search Registry",
+        "category": "Lumino"
+      },
+      {
+        "command": "lumino.lpmVerify",
+        "title": "LPM: Verify Packages",
+        "category": "Lumino"
+      },
+      {
+        "command": "lumino.packages",
+        "title": "Open Installed Packages Folder",
+        "category": "Lumino"
+      },
+      {
+        "command": "lumino.sdk",
+        "title": "Open Native SDK Folder",
+        "category": "Lumino"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "lumino.run",
+          "when": "editorLangId == lumino && resourceScheme == file && isWorkspaceTrusted",
+          "group": "navigation@1"
+        },
+        {
+          "command": "lumino.stop",
+          "when": "editorLangId == lumino && lumino.running",
+          "group": "navigation@2"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "lumino.run",
+          "when": "editorLangId == lumino && resourceScheme == file && isWorkspaceTrusted",
+          "group": "navigation@1"
+        },
+        {
+          "command": "lumino.check",
+          "when": "editorLangId == lumino && isWorkspaceTrusted",
+          "group": "navigation@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "lumino.run",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "lumino.check",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "lumino.repl",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "lumino.stop",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "lumino.installRuntime",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "lumino.version",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "lumino.newModule",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "lumino.newNativeModule",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "lumino.buildNative",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "lumino.buildPackage",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "lumino.installLocal",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "lumino.installWebsite",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "lumino.lpmList",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "lumino.lpmInstall",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "lumino.lpmUninstall",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "lumino.lpmUpdate",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "lumino.lpmInfo",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "lumino.lpmSearch",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "lumino.lpmVerify",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "lumino.packages",
+          "when": "isWorkspaceTrusted"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "lumino.run",
+        "key": "ctrl+f5",
+        "when": "editorLangId == lumino && isWorkspaceTrusted"
+      },
+      {
+        "command": "lumino.check",
+        "key": "ctrl+shift+f5",
+        "when": "editorLangId == lumino && isWorkspaceTrusted"
+      }
+    ],
+    "configuration": {
+      "title": "Lumino",
+      "properties": {
+        "lumino.executablePath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Optional path to Lumino 2.3-dev3. Empty uses bundled Windows x64 runtime or lumino from PATH on other systems."
+        },
+        "lumino.checkOnType": {
+          "type": "boolean",
+          "default": true,
+          "description": "Check syntax while typing in trusted workspaces."
+        },
+        "lumino.lpmPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Optional path to LPM 0.2. Empty uses bundled Windows x64 runtime or lpm from PATH on other systems."
+        },
+        "lumino.compilerPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Path to matching GCC C++17 compiler (MSYS2 UCRT64 g++ for Windows). Empty tries C:\\msys64\\ucrt64\\bin\\g++.exe or g++ from PATH."
+        }
+      }
+    },
+    "snippets": [
+      {
+        "language": "lumino",
+        "path": "./snippets/lumino.json"
+      }
+    ]
+  },
+  "icon": "images/logo.png",
+  "categories": [
+    "Programming Languages",
+    "Other"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:lumino",
+    "onCommand:lumino.run",
+    "onCommand:lumino.check",
+    "onCommand:lumino.repl",
+    "onCommand:lumino.stop",
+    "onCommand:lumino.configure",
+    "onCommand:lumino.installRuntime",
+    "onCommand:lumino.docs",
+    "onCommand:lumino.version",
+    "onCommand:lumino.newModule",
+    "onCommand:lumino.newNativeModule",
+    "onCommand:lumino.buildNative",
+    "onCommand:lumino.buildPackage",
+    "onCommand:lumino.installLocal",
+    "onCommand:lumino.installWebsite",
+    "onCommand:lumino.lpmList",
+    "onCommand:lumino.lpmInstall",
+    "onCommand:lumino.lpmUninstall",
+    "onCommand:lumino.lpmUpdate",
+    "onCommand:lumino.lpmInfo",
+    "onCommand:lumino.lpmSearch",
+    "onCommand:lumino.lpmVerify",
+    "onCommand:lumino.packages",
+    "onCommand:lumino.sdk"
+  ],
+  "keywords": [
+    "lumino",
+    "lmno",
+    "language",
+    "syntax"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JJCookieLabs-Group/LuminoLanguage.git"
+  },
+  "bugs": {
+    "url": "https://github.com/JJCookieLabs-Group/LuminoLanguage/issues"
+  },
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Coloring, completions and documentation are available. Running, building and installing require a trusted workspace.",
+      "restrictedConfigurations": [
+        "lumino.executablePath",
+        "lumino.lpmPath",
+        "lumino.compilerPath"
+      ]
+    },
+    "virtualWorkspaces": false
+  },
+  "preview": true
+}

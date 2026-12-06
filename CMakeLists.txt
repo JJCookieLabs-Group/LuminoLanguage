@@ -55,7 +55,7 @@ install(FILES native_abi.hpp native_values.hpp native_module.hpp lpm_paths.hpp D
 install(FILES LANGUAGE.md FILEMGR.md README.md LPM.md WEBSITE.md API.md OS.md NATIVE-SDK.md DESTINATION .)
 include(CTest)
 if(BUILD_TESTING)
-  foreach(name core tuples selective filemgr os)
+  foreach(name core tuples selective filemgr os conversions)
     file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/test-${name}")
     add_test(NAME ${name} COMMAND lumino "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/${name}.lmno")
     set_tests_properties(${name} PROPERTIES WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/test-${name}" TIMEOUT 15)
