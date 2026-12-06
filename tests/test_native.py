@@ -80,5 +80,5 @@ class NativeTests(unittest.TestCase):
             import json
             path=json.dumps(str(Path(d)/'data.txt').replace('\\','/'))
             self.code('addm //filemgr// var p='+path+' assert(from #filemgr# use {function("exists",(p,))}==FALSE) filemgr.init() filemgr.create(p) assert(filemgr.write(p,"abc")==3) filemgr.append(p,"d") assert(filemgr.read(p)=="abcd") assert(filemgr.size(p)==4) filemgr.writebytes(p,[0,255]) assert(filemgr.readbytes(p)==bytes([0,255])) filemgr.delete(p) assert(NOT filemgr.exists(p))')
-    def test_website_not_ported(self):self.code('addm //lumWebsite//',False,'not ported')
+    def test_website(self):self.code('addm //lumWebsite// as //lw// lw.init() var e=lw.text("hello") assert(e.content=="hello")')
 if __name__=='__main__':unittest.main()

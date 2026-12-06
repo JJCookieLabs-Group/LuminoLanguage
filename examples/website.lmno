@@ -1,0 +1,29 @@
+addm //lumlan//
+addm //lumWebsite// as //lw//
+lumlan.init()
+lw.init()
+
+lw.title("Lumino 2.3 Native Demo")
+lw.meta("description=A local Lumino website")
+lw.navbar(pos:(tuple)=()):{
+    lw.link("#home","Home",underline:(bool)=FALSE)
+    lw.link("https://github.com/JJCookieLabs/LuminoLanguage","GitHub")
+}
+lw.sidebar():{
+    lw.text("Menu",20,style:(dct)={"bold":TRUE})
+    lw.markdown("**Lumino 2.3 Native**\n\nNo HTTP server required.")
+}
+var counter:(int)=0
+var title:(any)=lw.text("Count: 0",32,id="counter")
+lumlan.defin(name:(string)="clicked",(),return:(VOID)):{
+    counter++
+    title.content="Count: \f{counter}"
+}
+lw.button(onclick:(function)=function("clicked",()),content:(string)="+1",size:(int)=18)
+lw.markdown("
+    ## About
+    This page is made with **Lumino**.
+    <p>HTML is optional.</p>
+")
+lw.export("index.html")
+lumlan.cprint("Created index.html\n")

@@ -1,0 +1,13 @@
+^ Start python examples/api_mock.py in another terminal first. ^
+addm //lumlan//
+addm //lumWebsite// as //lw//
+lumlan.init()
+lw.init()
+var msg:(any)=lw.setNewAPI("http://127.0.0.1:8765/api/msg")
+msg.api.SetTimeout(5)
+var sent:(any)=msg.api.WriteContent({"message":"Hello from Lumino!"})
+lumlan.cprint("POST status: \f{msg.api.GetStatus()}\n")
+var content:(any)=msg.api.GetContent()
+lumlan.cprint("GET status: \f{msg.api.GetStatus()}\n")
+lumlan.cprint(content,"\n")
+msg.api.Close()

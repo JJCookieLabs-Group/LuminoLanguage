@@ -1,3 +1,11 @@
+## 2.3-dev2 — Native website preview
+
+- Built-in lumWebsite components, named arguments and container blocks.
+- Local HTTP server with deferred native Lumino callbacks and generated HTML/CSS/JS.
+- 25 API client methods with native WinHTTP/libcurl transport and JSON values.
+- Static HTML export, explicit cookies only; production server and complete 2.2 parity remain future work.
+- Keep LPM manifest compatibility 2.3-dev1.
+
 ## LPM 0.1.0-dev1 (Lumino 2.3-dev1)
 
 - Native C++17 package manager with HTTPS/local registry, SHA-256 integrity, exact-version dependencies, package creation, installation, update, removal and verification.

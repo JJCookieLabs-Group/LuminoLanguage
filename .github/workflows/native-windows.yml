@@ -5,6 +5,10 @@ on:
     paths:
       - 'lumino.cpp'
       - 'filemgr.hpp'
+      - 'website.hpp'
+      - 'website_api.hpp'
+      - 'tests/test_website_native.py'
+      - 'examples/httpserver.lmno'
       - 'lpm.cpp'
       - 'lpm_paths.hpp'
       - 'tests/lpm-test.cmake'
@@ -39,7 +43,10 @@ jobs:
           ./dist/lpm.exe --version
           objdump -p dist/lpm.exe | grep 'DLL Name'
           objdump -p dist/lumino.exe | grep 'DLL Name' || true
+      - name: Native website integration tests
+        shell: pwsh
+        run: python tests/test_website_native.py dist/lumino.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-2.3-dev1-LPM-0.1-windows-x64
+          name: Lumino-2.3-dev2-LPM-0.1-windows-x64
           path: dist/

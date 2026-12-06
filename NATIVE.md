@@ -1,6 +1,6 @@
 # Lumino Native development notes
 
-Version: 2.3-dev1. C++17. Started from the 2.1 native prototype, migrated to 2.2 tuple declarations and function calls. No CPython dependency at runtime.
+Version: 2.3-dev2. C++17. Started from the 2.1 native prototype, migrated to 2.2 tuple declarations and function calls. No CPython dependency at runtime.
 
 ## Supported behavior
 
@@ -12,7 +12,7 @@ Version: 2.3-dev1. C++17. Started from the 2.1 native prototype, migrated to 2.2
 
 ## Known gaps
 
-- lumWebsite and HTTP/API backend are not ported. Its import produces an explicit error. General named call arguments and component blocks are not implemented. Python 2.2 remains the reference for these features.
+- lumWebsite is built in; see WEBSITE.md and API.md. Local server callbacks run natively; HTML export is static. General named call arguments, automatic cookie processing and custom API routes remain incomplete.
 - Unicode identifiers/case conversion and Windows argument paths are not fully compatible. Use UTF-8 files and preferably ASCII paths for the preview. String length/indexing handle basic UTF-8 codepoints, but not every text operation follows Python semantics.
 - Complex number behavior, floating formatting, math domain errors and some optional parameters are not fully equivalent to Python. Random sequences are not identical to Python's.
 - Module/member loading has no OS-level unloading: native code remains part of the executable. Custom modules with arbitrary executable top-level statements require .init(). Standard native .lmno wrapper files are included for reference; they are not executed by this build.
@@ -21,4 +21,4 @@ Version: 2.3-dev1. C++17. Started from the 2.1 native prototype, migrated to 2.2
 
 ## Verification
 
-Linux x86-64: 35 native CLI tests and 13 CTest checks passed (overlapping suites, not 48 independent features). Python is used only as an optional test harness, never by the C++ engine. Windows workflow supplied, not executed. No measured speed comparison yet.
+Linux x86-64: 35 native CLI tests and 13 CTest checks passed (overlapping suites, not 48 independent features). Python is used only as an optional test harness, never by the C++ engine. Previous dev1 Windows builds succeeded; dev2 Windows CI must be checked separately. No measured speed comparison yet.
