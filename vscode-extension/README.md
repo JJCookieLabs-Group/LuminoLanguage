@@ -1,6 +1,6 @@
-# Lumino Language 2.3.0 — Module Developer Preview
+# Lumino Language 2.3.2 — Module Developer Preview
 
-This VSIX updates `jjcookielabs.lumino-syntax` to the **Lumino 2.3-dev3** engine and **LPM 0.2.0-dev1**. The extension version is 2.3.0; the engine is still a development preview. Windows x64 bundles the matching GitHub Actions native distribution, including GCC runtime DLLs and an optional local lumWebsite package. No Python required. Linux and other hosts must supply compatible `lumino` and `lpm` executables via PATH or settings; native plug-ins currently target Windows/Linux only.
+This VSIX updates `jjcookielabs.lumino-syntax` to the **Lumino 2.3-dev3** engine and **LPM 0.2.0-dev1**. The extension version is 2.3.2; the engine is still a development preview. Windows x64 bundles the matching GitHub Actions native distribution, including GCC runtime DLLs and an optional local lumWebsite package. No Python required. Linux and other hosts must supply compatible `lumino` and `lpm` executables via PATH or settings; native plug-ins currently target Windows/Linux only.
 
 ## Usage
 
@@ -56,3 +56,7 @@ var pair:(tuple)="(1,2)".tuple()
 ```
 
 `.dict()` / `.dct()`, `.list()` / `.lst()`, `.tuple()`, `.set()`, `.bytes()`, `.int()`, `.float()`, `.bool()`, `.byte()`, `.char()`, `.complex()`, `.str()`, `.string()` and `.value()` are available. `.value()` infers the type of the parsed data. `dict` and `list` are method aliases only; declarations still use `dct` and `lst`. JSON booleans/null and Lumino TRUE/FALSE/VOID are accepted. Tuples, sets, single-quoted data and nested literals are supported. `.bytes()` expects integers 0–255, `.complex()` accepts a number or a pair (real, imaginary), `.char()` requires one character, and `.bool()` accepts boolean literals or 0/1. Old `.int`, `.float`, `.bool`, `.str` and `.string` property conversions retain their previous semantics; in particular `.bool` uses truthiness, but `.bool()` parses text. No code, expressions, variable references or function calls are evaluated. Malformed input and type mismatches raise errors. Data parser limits: 1 MiB, depth 64, 10,000 nodes, 4,096 characters per numeric literal.
+
+## Windows terminal PATH (2.3.2)
+
+After installing or updating the VSIX, reload VS Code in a trusted local Windows x64 window. The extension adds its bundled `runtime/windows-x64` directory to the current user's PATH, without administrator rights, copying binaries, or using setx. New terminals launched from refreshed Windows Explorer can run `lumino` and `lpm` from any folder. Restart existing terminal hosts if necessary. The previous managed entry is replaced on extension upgrade; independently configured entries are preserved. Windows machine PATH entries may take precedence. `Lumino: Add Bundled Runtime to PATH` repairs the entry. `Lumino: Remove Bundled Runtime from PATH` removes the managed entry and disables automatic setup; use this before uninstalling. VS Code has no install/uninstall lifecycle hook for this action: setup runs on activation/startup, not merely when the VSIX file is copied. Remote hosts and untrusted workspaces are skipped.

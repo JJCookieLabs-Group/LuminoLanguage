@@ -1,8 +1,8 @@
 {
   "name": "lumino-syntax",
   "displayName": "Lumino Language",
-  "description": "Lumino 2.3-dev3 native runtime with string conversions, LPM 0.2 and module development SDK",
-  "version": "2.3.1",
+  "description": "Lumino 2.3-dev3 native runtime with string conversions, LPM 0.2 and module development SDK; automatic Windows user PATH setup",
+  "version": "2.3.2",
   "publisher": "jjcookielabs",
   "engines": {
     "vscode": "^1.85.0"
@@ -153,6 +153,16 @@
         "command": "lumino.sdk",
         "title": "Open Native SDK Folder",
         "category": "Lumino"
+      },
+      {
+        "command": "lumino.addToPath",
+        "title": "Add Bundled Runtime to PATH",
+        "category": "Lumino"
+      },
+      {
+        "command": "lumino.removeFromPath",
+        "title": "Remove Bundled Runtime from PATH",
+        "category": "Lumino"
       }
     ],
     "menus": {
@@ -300,6 +310,12 @@
           "default": "",
           "scope": "machine",
           "description": "Path to matching GCC C++17 compiler (MSYS2 UCRT64 g++ for Windows). Empty tries C:\\msys64\\ucrt64\\bin\\g++.exe or g++ from PATH."
+        },
+        "lumino.autoAddToPath": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "description": "Automatically add the bundled Windows x64 runtime to your user PATH on local trusted VS Code startup. Disable to stop automatic updates; use Remove Bundled Runtime from PATH to remove the managed entry."
         }
       }
     },
@@ -340,7 +356,10 @@
     "onCommand:lumino.lpmSearch",
     "onCommand:lumino.lpmVerify",
     "onCommand:lumino.packages",
-    "onCommand:lumino.sdk"
+    "onCommand:lumino.sdk",
+    "onStartupFinished",
+    "onCommand:lumino.addToPath",
+    "onCommand:lumino.removeFromPath"
   ],
   "keywords": [
     "lumino",
@@ -365,7 +384,8 @@
       "restrictedConfigurations": [
         "lumino.executablePath",
         "lumino.lpmPath",
-        "lumino.compilerPath"
+        "lumino.compilerPath",
+        "lumino.autoAddToPath"
       ]
     },
     "virtualWorkspaces": false

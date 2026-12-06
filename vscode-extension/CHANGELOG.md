@@ -1,5 +1,11 @@
 # Changelog
 
+## VS Code 2.3.2
+
+- Automatically register the bundled Windows runtime in the user PATH on trusted local startup.
+- Refresh the managed entry on updates; add repair/removal commands and opt-out setting.
+- Keep the 2.3.1 native engine and LPM binaries unchanged.
+
 ## String conversions / VS Code 2.3.1
 
 - Added safe string-to-value conversions including `.dict()`, `.list()` and `.value()`.
