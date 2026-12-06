@@ -1,5 +1,7 @@
 """Development-only integration tests. The shipped executables do not require Python."""
 import http.server
+import hashlib
+import shutil
 import json
 import os
 import pathlib
@@ -47,6 +49,32 @@ class Mock(http.server.BaseHTTPRequestHandler):
 
 with tempfile.TemporaryDirectory() as td:
     d=pathlib.Path(td)
+    if len(sys.argv)>3:
+        lpm=str(pathlib.Path(sys.argv[2]).resolve()); plugin=pathlib.Path(sys.argv[3]).resolve()
+        ENV["LUMINO_HOME"]=str(d/"home")
+        ENV["LPM_REGISTRY"]=str(d/"registry")
+        build=d/"package"; build.mkdir(); shutil.copy2(plugin,build/plugin.name)
+        (build/"package.json").write_text(json.dumps({"format":"lmpkg-2","name":"lumWebsite","version":"1.0.0","dependencies":{}}))
+        def lpmrun(*args, ok=True):
+            p=subprocess.run([lpm,*args],cwd=build,env=ENV,capture_output=True,text=True,timeout=30)
+            assert (p.returncode==0)==ok,(args,p.stdout,p.stderr)
+            return p.stdout+p.stderr
+        missing=d/"missing.lmno";missing.write_text("addm //lumWebsite//\n")
+        p=subprocess.run([EXE,str(missing)],env=ENV,capture_output=True,text=True)
+        assert p.returncode!=0 and "module not found" in p.stderr,p.stderr
+        lpmrun("build")
+        pkg=next(build.glob("*.lmpkg")); obj=json.loads(pkg.read_text()); platform=obj["platform"]
+        registry=d/"registry"; target=registry/"packages"/"lumWebsite";target.mkdir(parents=True)
+        shutil.copy2(pkg,target/("1.0.0-"+platform+".lmpkg"))
+        (registry/"registry.json").write_text(json.dumps({"format":"lpr-1","packages":{"lumWebsite":{"latest":"1.0.0","versions":{"1.0.0":{"platforms":{platform:{"sha256":hashlib.sha256(pkg.read_bytes()).hexdigest()}}}}}}}))
+        assert "Installed lumWebsite" in lpmrun("install","lumWebsite")
+        assert "lumWebsite 1.0.0 OK" in lpmrun("verify")
+        installed=d/"home"/"packages"/"lumWebsite"/plugin.name
+        original=installed.read_bytes(); installed.write_bytes(original+b"tamper")
+        missing.write_text("addm //lumWebsite//\nlumWebsite.init()\n")
+        p=subprocess.run([EXE,str(missing)],env=ENV,capture_output=True,text=True)
+        assert p.returncode!=0 and "integrity mismatch" in p.stderr,p.stderr
+        installed.write_bytes(original)
     # Render / export / legacy named syntax and HTML escaping.
     source=d/"static_test.lmno"
     source.write_text('''addm //lumlan//

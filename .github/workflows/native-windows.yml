@@ -5,6 +5,10 @@ on:
     paths:
       - 'lumino.cpp'
       - 'filemgr.hpp'
+      - 'native*.hpp'
+      - 'os_module.hpp'
+      - 'website_plugin.cpp'
+      - 'scripts/**'
       - 'website.hpp'
       - 'website_api.hpp'
       - 'tests/test_website_native.py'
@@ -45,8 +49,11 @@ jobs:
           objdump -p dist/lumino.exe | grep 'DLL Name' || true
       - name: Native website integration tests
         shell: pwsh
-        run: python tests/test_website_native.py dist/lumino.exe
+        run: |
+          python tests/test_website_native.py dist/lumino.exe dist/lpm.exe dist/native-build/lumWebsite.dll
+          python scripts/package_website.py dist/lpm.exe dist/native-build/lumWebsite.dll dist/packages
+          Remove-Item -Recurse -Force dist/native-build
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-2.3-dev2-LPM-0.1-windows-x64
+          name: Lumino-2.3-dev3-LPM-0.2-windows-x64
           path: dist/

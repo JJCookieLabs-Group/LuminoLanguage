@@ -1,3 +1,10 @@
+## 2.3-dev3 / LPM 0.2.0-dev1
+
+- Load external native DLL/SO modules installed through LPM; separate lumWebsite from the core.
+- lmpkg-2 native binary payloads, per-platform registry entries, ABI and SHA-256 verification.
+- Python-inspired OS module: auto-initialization, system info, paths, environment, filesystem and shell.
+- Keep lmpkg-1 source compatibility. Private C++ preview ABI, not a stable C ABI.
+
 ## 2.3-dev2 — Native website preview
 
 - Built-in lumWebsite components, named arguments and container blocks.
