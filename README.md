@@ -6,6 +6,14 @@ A general-purpose modular programming language by JJCookieLabs.
 
 [Language reference](LANGUAGE.md) · [Examples](examples/) · [Changelog](CHANGELOG.md) · [VS Code extension](https://marketplace.visualstudio.com/items?itemName=jjcookielabs.lumino-syntax)
 
+## Native engine — Lumino 2.3-dev1 (C++17)
+
+**Development preview:** the native engine runs without Python. Its source, documentation, examples and Windows build workflow are on the [native-2.3 branch](https://github.com/JJCookieLabs-Group/LuminoLanguage/tree/native-2.3).
+
+[Native engine documentation](https://github.com/JJCookieLabs-Group/LuminoLanguage/blob/native-2.3/NATIVE.md) · [Windows builds (GitHub Actions)](https://github.com/JJCookieLabs-Group/LuminoLanguage/actions)
+
+The native preview supports five built-in modules; lumWebsite, HTTP and the API client have not been ported yet. This main branch preserves the Python 2.1 source. The Marketplace extension has its own version and release cycle.
+
 ## Try the number guessing game
 
 A small interactive program demonstrating typed variables, selective module imports, loops, conditions and string interpolation.
@@ -88,4 +96,4 @@ assert(math.sqrt(36)==6)
 
 Lumino 2.1 adds experimental classes with independent instances, constructors and single inheritance, custom modules, modifiers, type inference, short functions, extra types, operators and control flow. See [LANGUAGE.md](LANGUAGE.md) for all syntax and limitations. Planned modules include `graphics`, `graphics3d`, `lumGame` and `lumWebsite`. The C++ runtime and C# graphics backend are future goals. Windows compilation and the VS Code extension have not been tested in their native environment.
 
-See [CHANGELOG.md](CHANGELOG.md) and the [GitHub repository](https://github.com/JJCookieLabs/LuminoLanguage).
+See [CHANGELOG.md](CHANGELOG.md) and the [GitHub repository](https://github.com/JJCookieLabs-Group/LuminoLanguage).
