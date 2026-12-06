@@ -15,10 +15,10 @@ static double file_timestamp(const fs::path& p,bool accessed){
 static map<string,V> filemgr_functions(){
     map<string,V> f;
     auto reg=[&](string n,size_t count,function<V(A)> fn){f[n]=native([count,fn](A a){if(a.size()!=count)throw Error("invalid argument count");return fn(a);});};
-    reg("exists",1,[](A a){return boolean(fs::exists(file_path(a[0])));});
-    reg("isfile",1,[](A a){return boolean(fs::is_regular_file(file_path(a[0])));});
-    reg("isdir",1,[](A a){return boolean(fs::is_directory(file_path(a[0])));});
-    reg("islink",1,[](A a){return boolean(fs::is_symlink(file_path(a[0])));});
+    reg("exists",1,[](A a){return make_lumino_bool(fs::exists(file_path(a[0])));});
+    reg("isfile",1,[](A a){return make_lumino_bool(fs::is_regular_file(file_path(a[0])));});
+    reg("isdir",1,[](A a){return make_lumino_bool(fs::is_directory(file_path(a[0])));});
+    reg("islink",1,[](A a){return make_lumino_bool(fs::is_symlink(file_path(a[0])));});
     reg("read",1,[](A a){auto s=file_data(file_path(a[0]));string r;for(size_t i=0;i<s.size();i++){if(s[i]=='\r'){if(i+1<s.size()&&s[i+1]=='\n')i++;r+='\n';}else r+=s[i];}return text(r);});
     for(string n:{"write","append","writebytes","appendbytes"})reg(n,2,[n](A a){bool bin=n.find("bytes")!=string::npos;auto s=bin?binary_string(a[1]):stringval(a[1]);save_data(file_path(a[0]),s,n.rfind("append",0)==0);return integer(bin?s.size():iterable(text(s)).size());});
     reg("readbytes",1,[](A a){A r;for(unsigned char c:file_data(file_path(a[0])))r.push_back(integer(c));return arr(r,"bytes");});
@@ -31,7 +31,7 @@ static map<string,V> filemgr_functions(){
     reg("listdir",1,[](A a){vector<string> names;for(auto& x:fs::directory_iterator(file_path(a[0])))names.push_back(x.path().filename().u8string());sort(names.begin(),names.end());A r;for(auto& n:names)r.push_back(text(n));return arr(r);});
     reg("readlines",1,[](A a){auto s=file_data(file_path(a[0]));A r;string line;for(size_t i=0;i<s.size();i++){if(s[i]=='\n'||s[i]=='\r'){r.push_back(text(line));line.clear();if(s[i]=='\r'&&i+1<s.size()&&s[i+1]=='\n')i++;}else line+=s[i];}if(!line.empty())r.push_back(text(line));return arr(r);});
     reg("writelines",2,[](A a){if(a[1]->k!="lst"&&a[1]->k!="tuple")throw Error("expected lst or tuple");string r;for(auto v:a[1]->a)r+=stringval(v)+"\n";save_data(file_path(a[0]),r);return integer(iterable(text(r)).size());});
-    for(string n:{"basename","dirname","extension","stem","absolute","resolve","isabsolute","modified","accessed"})reg(n,1,[n](A a){auto p=file_path(a[0]);if(n=="basename")return text(p.filename().u8string());if(n=="dirname")return text(p.parent_path().empty()?".":p.parent_path().u8string());if(n=="extension")return text(p.extension().u8string());if(n=="stem")return text(p.stem().u8string());if(n=="absolute")return text(fs::absolute(p).u8string());if(n=="resolve")return text(fs::weakly_canonical(fs::absolute(p)).u8string());if(n=="isabsolute")return boolean(p.is_absolute());return num(file_timestamp(p,n=="accessed"));});
+    for(string n:{"basename","dirname","extension","stem","absolute","resolve","isabsolute","modified","accessed"})reg(n,1,[n](A a){auto p=file_path(a[0]);if(n=="basename")return text(p.filename().u8string());if(n=="dirname")return text(p.parent_path().empty()?".":p.parent_path().u8string());if(n=="extension")return text(p.extension().u8string());if(n=="stem")return text(p.stem().u8string());if(n=="absolute")return text(fs::absolute(p).u8string());if(n=="resolve")return text(fs::weakly_canonical(fs::absolute(p)).u8string());if(n=="isabsolute")return make_lumino_bool(p.is_absolute());return num(file_timestamp(p,n=="accessed"));});
     reg("cwd",0,[](A){return text(fs::current_path().u8string());});
     f["join"]=native([](A a){fs::path p;for(auto v:a)p/=file_path(v);return text(p.empty()?".":p.u8string());});
     reg("glob",2,[](A a){auto p=file_path(a[0]);auto pat=stringval(a[1]);if(pat.empty()||fs::u8path(pat).is_absolute())throw Error("expected relative glob pattern");string re="^";for(size_t i=0;i<pat.size();i++){char c=pat[i];if(c=='*'){if(i+1<pat.size()&&pat[i+1]=='*'){i++;if(i+1<pat.size()&&pat[i+1]=='/'){i++;re+="(?:.*/)?";}else re+=".*";}else re+="[^/]*";}else if(c=='?')re+="[^/]";else{if(string(".[]{}()+^$|\\").find(c)!=string::npos)re+='\\';re+=c;}}re+='$';regex pattern(re);vector<string> names;if(fs::is_directory(p))for(auto& x:fs::recursive_directory_iterator(p,fs::directory_options::skip_permission_denied)){auto rel=x.path().lexically_relative(p).generic_u8string();if(regex_match(rel,pattern))names.push_back(x.path().u8string());}sort(names.begin(),names.end());A r;for(auto& n:names)r.push_back(text(n));return arr(r);});
