@@ -11,3 +11,7 @@ Build a library, then write `package.json` with `format: lmpkg-2`, `name: NAME`,
 ## 2.4.3 unified LVS migration
 
 ABI is now lumino-private-4-lvs. Rebuild all native modules with the new SDK. The old Val aggregate is replaced by a tagged polymorphic Value (Val is only an alias). Use integer(), num(), text(), arr(), native(), val(), and accessors k(), i(), d(), b(), s(), a(), dict(), scope(), code(), parent(), fn(), z(), ready(). Integer payloads use int64_t or cpp_int. Existing language source is not required to change. Old ABI binaries are rejected by the loader. Do not copy the base Value directly: use clone().
+
+## 2.4.4 full LVM
+
+ABI lumino-private-5-lvm changes function/class storage from AST nodes to opaque compiled bytecode. Rebuild all native modules. Module metadata uses module_path() and native_path(). Invoke callbacks via NativeHost::invoke rather than inspecting internal code. Public source syntax remains unchanged.

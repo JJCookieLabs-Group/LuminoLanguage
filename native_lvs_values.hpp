@@ -25,7 +25,8 @@ struct Value {
     virtual A& a(){throw Error("invalid LVS field: a for "+k());}
     virtual LVSDictEntries& dict(){throw Error("invalid LVS field: dict for "+k());}
     virtual S& scope(){throw Error("invalid LVS field: scope for "+k());}
-    virtual N& code(){throw Error("invalid LVS field: code for "+k());}
+    virtual string& module_path(){throw Error("invalid LVS field: module_path for "+k());}
+    virtual bool& native_path(){throw Error("invalid LVS field: native_path for "+k());}
     virtual LVMFunction& bytecode(){throw Error("invalid LVS field: bytecode for "+k());}
     virtual V& parent(){throw Error("invalid LVS field: parent for "+k());}
     virtual LVSNativeFn& fn(){throw Error("invalid LVS field: fn for "+k());}
@@ -126,11 +127,13 @@ struct LVSInstance:LVSObject<LVSInstance,LVSId::Instance> {
 struct LVSModule:LVSObject<LVSModule,LVSId::Module> {
     string s_={};
     S scope_={};
-    N code_={};
+    string module_path_={};
+    bool native_path_=false;
     bool ready_=false;
     string& s() override {return s_;}
     S& scope() override {return scope_;}
-    N& code() override {return code_;}
+    string& module_path() override {return module_path_;}
+    bool& native_path() override {return native_path_;}
     bool& ready() override {return ready_;}
     string label() const override {return s_;}
 };

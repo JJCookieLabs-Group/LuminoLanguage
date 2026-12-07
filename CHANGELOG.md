@@ -1,3 +1,12 @@
+## 2.4.4 Full LVM
+
+- Removed AST execution; generic stack bytecode for the entire parser grammar.
+- Functions and classes store compiled bodies, source imports compile on load.
+- Retained specialized register LVM; added modulo, floor division and bitwise operations.
+- LUMINO_VM=0 selects generic bytecode, not AST.
+- Added disassembly, LVM instruction counts and generic loop counters.
+- Native ABI v5; recompile DLLs.
+
 ## 2.4.3 unified LVS preview
 
 - Replaced universal Val payload with type-specific objects throughout AST and native SDK.

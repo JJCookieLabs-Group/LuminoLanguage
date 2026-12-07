@@ -3,9 +3,16 @@
 #include "native_lvs.hpp"
 namespace lumino_vm {
 inline bool enabled(){const char* e=std::getenv("LUMINO_VM");return !e||string(e)!="0";}
+// Detached specialization recipe. Constructed at the source compilation boundary.
+struct Recipe;using R=shared_ptr<Recipe>;
+struct Recipe {string kind,t;vector<R> children;vector<string> names;const string& k() const{return kind;}const vector<R>& a() const{return children;}};
+inline R recipe(N n){
+    if(!n)return nullptr;auto r=make_shared<Recipe>();r->kind=n->k();r->t=n->t;r->names=n->names;
+    for(auto& child:n->a())r->children.push_back(recipe(child));return r;
+}
 using Reg=lumino_lvs::IntRegister;
 using StringReg=lumino_lvs::StringValue;
-enum class Op:unsigned char {Move,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,Eq,Ne,Jump,Halt,StrMove,StrConcat,StrTrim,StrLTrim,StrRTrim,StrUpper,StrLower,StrCapitalize,StrSwapcase,StrReplace,StrFind,StrRFind,FloatMove,FloatAdd,FloatSub,FloatMul,FloatDiv,IntToFloat,FloatLess,FloatLessEq,FloatGreater,FloatGreaterEq,FloatEq,FloatNe,BoolMove,BoolNot,BoolFalseJump,BoolTrueJump};
+enum class Op:unsigned char {Move,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,Eq,Ne,Jump,Halt,StrMove,StrConcat,StrTrim,StrLTrim,StrRTrim,StrUpper,StrLower,StrCapitalize,StrSwapcase,StrReplace,StrFind,StrRFind,FloatMove,FloatAdd,FloatSub,FloatMul,FloatDiv,IntToFloat,FloatLess,FloatLessEq,FloatGreater,FloatGreaterEq,FloatEq,FloatNe,BoolMove,BoolNot,BoolFalseJump,BoolTrueJump,Mod,FloorDiv,BitAnd,BitOr,BitXor};
 struct Instruction {Op op;size_t d=0,a=0,b=0,c=0;};
 struct Plan {
     S context;
@@ -44,7 +51,7 @@ struct Plan {
         auto b=lookup(name);if(!b||b->type!="bool"||b->v->type_id!=LVSId::Bool)return false;
         id=breg(b->v->b(),b);bool_slots.emplace(name,id);return true;
     }
-    string expr_type(N n){
+    string expr_type(R n){
         if(!n)return "";
         auto k=n->k();
         if(k=="name"){if(slots.count(n->t))return "int";auto b=lookup(n->t);if(!b)return "";auto t=b->type;return t=="str"?"string":t;}
@@ -61,7 +68,7 @@ struct Plan {
         if(k=="call"&&n->a().size()>=1){auto f=n->a()[0];if(f->k()=="attr"){if(f->t=="find"||f->t=="rfind")return "int";return "string";}}
         return "";
     }
-    bool float_expression(N n,size_t& id){
+    bool float_expression(R n,size_t& id){
         if(!n)return false;
         if(expr_type(n)=="int"){size_t x;if(!expression(n,x))return false;id=freg();code.push_back({Op::IntToFloat,id,x});return true;}
         if(n->k()=="name")return resolve_float(n->t,id);
@@ -75,7 +82,7 @@ struct Plan {
         size_t x,y;if(!float_expression(n->a()[0],x)||!float_expression(n->a()[1],y))return false;
         id=freg();code.push_back({op,id,x,y});return true;
     }
-    bool bool_expression(N n,size_t& id){
+    bool bool_expression(R n,size_t& id){
         if(!n)return false;
         if(n->k()=="name")return resolve_bool(n->t,id);
         if(n->k()=="literal"&&(n->t=="TRUE"||n->t=="FALSE")){id=breg(n->t=="TRUE");return true;}
@@ -92,13 +99,13 @@ struct Plan {
         }
         return false;
     }
-    bool float_statement(N n,size_t dst){
+    bool float_statement(R n,size_t dst){
         if(float_bindings[dst]->constant)return false;Op op;
         if(n->t=="=")op=Op::FloatMove;else if(n->t=="+=")op=Op::FloatAdd;else if(n->t=="-=")op=Op::FloatSub;else if(n->t=="*=")op=Op::FloatMul;else if(n->t=="/=")op=Op::FloatDiv;else return false;
         size_t src;if(!float_expression(n->a()[1],src))return false;
         code.push_back({op,dst,op==Op::FloatMove?src:dst,src});return true;
     }
-    bool bool_statement(N n,size_t dst){
+    bool bool_statement(R n,size_t dst){
         if(bool_bindings[dst]->constant||n->t!="=")return false;size_t src;if(!bool_expression(n->a()[1],src))return false;
         code.push_back({Op::BoolMove,dst,src});return true;
     }
@@ -121,14 +128,14 @@ struct Plan {
         }
         return false;
     }
-    bool string_literal(N n,string& result){
+    bool string_literal(R n,string& result){
         if(!n)return false;
         if(n->k()=="str"){result=n->t;return true;}
         if(n->k()!="format")return false;
         for(auto& child:n->a()){if(child->k()!="str")return false;result+=child->t;}
         return true;
     }
-    bool string_expression(N n,size_t& id){
+    bool string_expression(R n,size_t& id){
         if(!n)return false;
         if(n->k()=="name")return resolve_string(n->t,id);
         string literal;if(string_literal(n,literal)){id=strreg(std::move(literal));return true;}
@@ -158,7 +165,7 @@ struct Plan {
         size_t src;if(!string_expression(base,src))return false;
         id=strreg();code.push_back({op,id,src});return true;
     }
-    bool string_statement(N n,size_t dst){
+    bool string_statement(R n,size_t dst){
         if(string_bindings[dst]->constant)return false;
         if(n->t!="="&&n->t!="+=")return false;
         size_t src;if(!string_expression(n->a()[1],src))return false;
@@ -181,13 +188,13 @@ struct Plan {
         }
         return false;
     }
-    bool literal(N n,cpp_int& result){
+    bool literal(R n,cpp_int& result){
         if(!n)return false;
         if(n->k()=="num"&&!n->t.empty()&&n->t.find_first_not_of("0123456789")==string::npos){result=parseint(n->t);return true;}
         if(n->k()=="un"&&(n->t=="-"||n->t=="+")&&n->a().size()==1&&literal(n->a()[0],result)){if(n->t=="-")result=-result;return true;}
         return false;
     }
-    bool expression(N n,size_t& id){
+    bool expression(R n,size_t& id){
         if(!n)return false;
         if(n->k()=="name")return resolve(n->t,id);
         cpp_int v;if(literal(n,v)){id=reg(std::move(v));return true;}
@@ -200,11 +207,11 @@ struct Plan {
             id=reg();code.push_back({f->t=="find"?Op::StrFind:Op::StrRFind,id,src,pattern});return true;
         }
         if(n->k()!="bin"||n->a().size()!=2)return false;
-        Op op;if(n->t=="+")op=Op::Add;else if(n->t=="-")op=Op::Sub;else if(n->t=="*")op=Op::Mul;else return false;
+        Op op;if(n->t=="+")op=Op::Add;else if(n->t=="-")op=Op::Sub;else if(n->t=="*")op=Op::Mul;else if(n->t=="%")op=Op::Mod;else if(n->t=="/%")op=Op::FloorDiv;else if(n->t=="BAND")op=Op::BitAnd;else if(n->t=="BOR")op=Op::BitOr;else if(n->t=="XOR")op=Op::BitXor;else return false;
         size_t x,y;if(!expression(n->a()[0],x)||!expression(n->a()[1],y))return false;
         id=reg();code.push_back({op,id,x,y});return true;
     }
-    bool condition(N n,size_t& branch){
+    bool condition(R n,size_t& branch){
         if(!n)return false;
         if(n->k()=="bin"&&n->a().size()==2&&has({"<","<=",">",">=","==","!="},n->t)){
             auto l=expr_type(n->a()[0]),r=expr_type(n->a()[1]);bool fp=l=="float"||r=="float";
@@ -215,7 +222,7 @@ struct Plan {
         }
         if(expr_type(n)!="bool")return false;size_t id;if(!bool_expression(n,id))return false;branch=code.size();code.push_back({Op::BoolFalseJump,0,id});return true;
     }
-    bool statement(N n){
+    bool statement(R n){
         if(!n)return false;if(n->k()=="pass")return true;
         if(n->k()=="if"){
             vector<size_t> ends;
@@ -229,10 +236,10 @@ struct Plan {
         if(n->k()!="assign"||n->a().size()!=2||n->a()[0]->k()!="name")return false;
         size_t dst,src;if(!resolve(n->a()[0]->t,dst)){if(resolve_string(n->a()[0]->t,dst))return string_statement(n,dst);if(resolve_float(n->a()[0]->t,dst))return float_statement(n,dst);if(resolve_bool(n->a()[0]->t,dst))return bool_statement(n,dst);return false;}if(!expression(n->a()[1],src))return false;
         if(bindings[dst]&&bindings[dst]->constant)return false;
-        Op op;if(n->t=="=")op=Op::Move;else if(n->t=="+=")op=Op::Add;else if(n->t=="-=")op=Op::Sub;else if(n->t=="*=")op=Op::Mul;else return false;
+        Op op;if(n->t=="=")op=Op::Move;else if(n->t=="+=")op=Op::Add;else if(n->t=="-=")op=Op::Sub;else if(n->t=="*=")op=Op::Mul;else if(n->t=="%=")op=Op::Mod;else return false;
         code.push_back({op,dst,op==Op::Move?src:dst,src});return true;
     }
-    bool compile(N n){
+    bool compile(R n){
         bool isfor=n->k()=="for";
         if(!isfor&&n->k()!="while")return false;
         if(isfor){
@@ -254,13 +261,22 @@ struct Plan {
     static void arithmetic(Op op,Reg& dest,const Reg& a,const Reg& b){
 #if defined(__GNUC__) || defined(__clang__)
         if(!a.wide()&&!b.wide()){
+            int64_t x=a.small.value,y=b.small.value;
+            if(op==Op::Mod||op==Op::FloorDiv){
+                if(y==0)throw Error("ZeroDivisionError: division by zero");
+                if(x!=INT64_MIN||y!=-1){auto q=x/y,r=x%y;if(r!=0&&((r<0)!=(y<0))){--q;r+=y;}dest.set(op==Op::Mod?r:q);return;}
+            }else if(op==Op::BitAnd||op==Op::BitOr||op==Op::BitXor){dest.set(op==Op::BitAnd?x&y:op==Op::BitOr?x|y:x^y);return;}
+        }
+        if(!a.wide()&&!b.wide()&&(op==Op::Add||op==Op::Sub||op==Op::Mul)){
             int64_t r=0;
             bool overflow=op==Op::Add?__builtin_add_overflow(a.small.value,b.small.value,&r):op==Op::Sub?__builtin_sub_overflow(a.small.value,b.small.value,&r):__builtin_mul_overflow(a.small.value,b.small.value,&r);
             if(!overflow){dest.set(r);return;}
         }
 #endif
         auto x=a.value(),y=b.value();
-        if(op==Op::Add)dest.set(cpp_int(x+y));else if(op==Op::Sub)dest.set(cpp_int(x-y));else dest.set(cpp_int(x*y));
+        if(op==Op::Add)dest.set(cpp_int(x+y));else if(op==Op::Sub)dest.set(cpp_int(x-y));else if(op==Op::Mul)dest.set(cpp_int(x*y));
+        else if(op==Op::BitAnd)dest.set(cpp_int(x&y));else if(op==Op::BitOr)dest.set(cpp_int(x|y));else if(op==Op::BitXor)dest.set(cpp_int(x^y));
+        else {if(y==0)throw Error("ZeroDivisionError: division by zero");cpp_int q=x/y,r=x%y;if(r!=0&&((r<0)!=(y<0))){--q;r+=y;}dest.set(op==Op::Mod?r:q);}
     }
     void execute_string(const Instruction& ins){
         auto& dst=strings[ins.d].value;
@@ -313,7 +329,7 @@ struct Plan {
             case Op::Move:
                 if(ins.d!=ins.a){if(regs[ins.a].wide())regs[ins.d].set(regs[ins.a].value());else regs[ins.d].set(regs[ins.a].small.value);}
                 dirty[ins.d]=1;break;
-            case Op::Add:case Op::Sub:case Op::Mul:
+            case Op::Add:case Op::Sub:case Op::Mul:case Op::Mod:case Op::FloorDiv:case Op::BitAnd:case Op::BitOr:case Op::BitXor:
                 arithmetic(ins.op,regs[ins.d],regs[ins.a],regs[ins.b]);dirty[ins.d]=1;break;
             case Op::StrMove:case Op::StrConcat:case Op::StrTrim:case Op::StrLTrim:case Op::StrRTrim:case Op::StrUpper:case Op::StrLower:case Op::StrCapitalize:case Op::StrSwapcase:case Op::StrReplace:
                 execute_string(ins);break;
@@ -349,7 +365,7 @@ struct Plan {
         }
     }
 };
-inline bool try_loop(N n,S s,bool smanip_ready){
+inline bool try_loop(R n,S s,bool smanip_ready){
     Plan p(s,smanip_ready);if(!p.compile(n))return false;
     // Only pure, validated operations; no user calls or observable mid-loop scope changes.
     // Preserve completed external assignments even if an allocation throws.

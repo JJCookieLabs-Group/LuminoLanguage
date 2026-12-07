@@ -6,7 +6,7 @@ enum class Op : uint8_t {
     Const,Load,Unary,Binary,Truth,Jump,JumpFalse,JumpTrue,Pop,
     Format,List,Tuple,Dict,GetAttr,GetIndex,Slice,Call,Select,Closure,
     Store,SetIndex,SetAttr,Multi,Declare,Import,Define,Enum,
-    IfBlock,While,For,Each,Special,Signal,Switch,Try,WebBlock,Nop
+    IfBlock,While,For,Each,Special,Signal,Switch,Try,WebBlock,CallNamed,CompoundName,Nop
 };
 struct Code; using P=shared_ptr<Code>;
 struct Function;
@@ -25,7 +25,7 @@ struct Instruction {
     Op op;string t,u;size_t count=0,target=0;int line=0;
     V constant;vector<string> names;vector<P> blocks;
     shared_ptr<Function> fn;shared_ptr<CallSite> site;
-    N typed_recipe; // Compiler input only. Never interpreted by executor.
+    lumino_vm::R typed_recipe; // Detached compiler input, never executed.
     explicit Instruction(Op o,string t_=""):op(o),t(std::move(t_)){}
 };
 struct Code {vector<Instruction> ins;};
@@ -34,7 +34,7 @@ struct Function {string name,module,ret="any";bool cls=false;vector<Param> param
 inline P program(){return make_shared<Code>();}
 inline Instruction& emit(P p,Op op,string t=""){p->ins.emplace_back(op,std::move(t));return p->ins.back();}
 inline const char* opname(Op x){
-    static const char* names[]={"CONST","LOAD","UNARY","BINARY","TRUTH","JUMP","JUMP_FALSE","JUMP_TRUE","POP","FORMAT","LIST","TUPLE","DICT","GET_ATTR","GET_INDEX","SLICE","CALL","SELECT","CLOSURE","STORE","SET_INDEX","SET_ATTR","MULTI","DECLARE","IMPORT","DEFINE","ENUM","IF_BLOCK","WHILE","FOR","EACH","SPECIAL","SIGNAL","SWITCH","TRY","WEB_BLOCK","NOP"};
+    static const char* names[]={"CONST","LOAD","UNARY","BINARY","TRUTH","JUMP","JUMP_FALSE","JUMP_TRUE","POP","FORMAT","LIST","TUPLE","DICT","GET_ATTR","GET_INDEX","SLICE","CALL","SELECT","CLOSURE","STORE","SET_INDEX","SET_ATTR","MULTI","DECLARE","IMPORT","DEFINE","ENUM","IF_BLOCK","WHILE","FOR","EACH","SPECIAL","SIGNAL","SWITCH","TRY","WEB_BLOCK","CALL_NAMED","COMPOUND_NAME","NOP"};
     return names[static_cast<unsigned>(x)];
 }
 struct Compiler {
@@ -81,6 +81,7 @@ struct Compiler {
         if(k=="str"){emit(p,Op::Const).constant=text(t);return;}
         if(k=="literal"){emit(p,Op::Const).constant=t=="TRUE"?make_lumino_bool(true):t=="FALSE"?make_lumino_bool(false):val();return;}
         if(k=="name"){emit(p,Op::Load,t);return;}
+        if(k=="format"&&all_of(a.begin(),a.end(),[](const N& x){return x->k()=="str";})){string r;for(auto& x:a)r+=x->t;emit(p,Op::Const).constant=text(std::move(r));return;}
         if(k=="format"||k=="lst"||k=="tuple"||k=="dct"){for(auto& x:a)expr(x,p);emit(p,k=="format"?Op::Format:k=="lst"?Op::List:k=="tuple"?Op::Tuple:Op::Dict).count=a.size();return;}
         if(k=="lambda"){
             auto f=make_shared<Function>();f->name="<lambda>";f->body=expression(a[0]);
@@ -98,7 +99,10 @@ struct Compiler {
         if(k=="attr"){expr(a[0],p);emit(p,Op::GetAttr,t);return;}
         if(k=="index"){expr(a[0],p);expr(a[1],p);emit(p,Op::GetIndex);return;}
         if(k=="slice"){expr(a[0],p);expr(a[1],p);expr(a[2],p);auto& i=emit(p,Op::Slice);i.count=(a[1]?1:0)|(a[2]?2:0);return;}
-        if(k=="call"){emit(p,Op::Call).site=callsite(n);return;}
+        if(k=="call"){
+            if(a[0]->k()=="name"&&a[0]->t=="function"&&a.size()==3&&a[1]->k()!="named"&&a[2]->k()!="named"){expr(a[1],p);expr(a[2],p);emit(p,Op::CallNamed);return;}
+            emit(p,Op::Call).site=callsite(n);return;
+        }
         if(k=="module"){
             auto c=make_shared<CallSite>();c->receiver_name=t;auto e=a[0];
             if(e->k()=="name"){c->kind=CallSite::SelectValue;c->name=e->t;}
@@ -114,7 +118,8 @@ struct Compiler {
         else if(k=="decl"){if(a.empty())emit(p,Op::Const).constant=val("unset");else expr(a[0],p);auto& i=emit(p,Op::Declare,t);i.names=n->names;i.count=!a.empty();}
         else if(k=="assign"){
             expr(a[1],p);
-            if(t!="="){ // RHS must be evaluated before the original lvalue.
+            if(t!="="&&a[0]->k()=="name"){auto& i=emit(p,Op::CompoundName,a[0]->t);i.u=t.substr(0,1);}
+            else if(t!="="){ // RHS must be evaluated before the original lvalue.
                 auto& i=emit(p,Op::Multi,t.substr(0,1));i.count=1;i.blocks={expression(a[0]),setter(a[0])};
             }else append(p,setter(a[0]));
         }
@@ -125,8 +130,8 @@ struct Compiler {
         else if(k=="pass"){emit(p,Op::Nop);}
         else if(k=="jump"){if(!a.empty())expr(a[0],p);auto& i=emit(p,Op::Signal,t);i.u=n->u;i.count=a.size();}
         else if(k=="if"){auto& i=emit(p,Op::IfBlock);for(size_t j=0;j<a.size();j+=2){i.blocks.push_back(a[j]?expression(a[j]):nullptr);i.blocks.push_back(block(a[j+1]));}}
-        else if(k=="while"){auto& i=emit(p,Op::While);i.blocks={expression(a[0]),block(a[1])};i.typed_recipe=n;}
-        else if(k=="for"){auto& i=emit(p,Op::For);i.blocks={statement(a[0]),expression(a[1]),statement(a[2]),block(a[3])};i.typed_recipe=n;}
+        else if(k=="while"){auto& i=emit(p,Op::While);i.blocks={expression(a[0]),block(a[1])};i.typed_recipe=lumino_vm::recipe(n);}
+        else if(k=="for"){auto& i=emit(p,Op::For);i.blocks={statement(a[0]),expression(a[1]),statement(a[2]),block(a[3])};i.typed_recipe=lumino_vm::recipe(n);}
         else if(k=="each"){auto& i=emit(p,Op::Each,a[0]->t);i.names=a[0]->names;i.blocks={expression(a[1]),block(a[2])};}
         else if(k=="special"){for(auto& x:a)expr(x,p);emit(p,Op::Special,t).count=a.size();}
         else if(k=="switch"){expr(a[0],p);auto& i=emit(p,Op::Switch);for(size_t j=1;j<a.size();j++){i.blocks.push_back(a[j]->k()=="default"?nullptr:expression(a[j]->a()[0]));i.blocks.push_back(block(a[j]->a().back()));}}
@@ -138,4 +143,17 @@ struct Compiler {
         if(first<p->ins.size())p->ins[first].line=n->line;
     }
 };
+inline void disassemble(const P& p,ostream& out,int depth=0){
+    if(!p)return;string pad(depth*2,' ');
+    for(size_t j=0;j<p->ins.size();j++){
+        const auto& i=p->ins[j];out<<pad<<j<<" "<<opname(i.op);
+        if(!i.t.empty())out<<" "<<i.t;if(!i.u.empty())out<<" "<<i.u;
+        if(i.op==Op::Jump||i.op==Op::JumpFalse||i.op==Op::JumpTrue)out<<" -> "<<i.target;
+        if(i.constant)out<<" "<<show(i.constant);if(i.site&&!i.site->name.empty())out<<" "<<i.site->name;
+        out<<"\n";
+        if(i.fn){out<<pad<<"  function "<<i.fn->name<<"\n";for(auto& a:i.fn->params)disassemble(a.fallback,out,depth+1);disassemble(i.fn->body,out,depth+1);}
+        if(i.site){disassemble(i.site->receiver,out,depth+1);for(auto& a:i.site->args){disassemble(a.code,out,depth+1);if(a.callback_name){disassemble(a.callback_name,out,depth+1);disassemble(a.callback_args,out,depth+1);}}}
+        for(auto& b:i.blocks)disassemble(b,out,depth+1);
+    }
+}
 }
