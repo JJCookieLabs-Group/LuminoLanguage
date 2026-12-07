@@ -9,6 +9,7 @@ on:
       - 'smanip.hpp'
       - 'rescon.hpp'
       - 'lumino_vm.hpp'
+      - 'LVS.md'
       - 'packages/int/**'
       - 'RESCON.md'
       - 'SMANIP.md'
@@ -71,14 +72,14 @@ jobs:
       - name: Package tested VS Code extension
         shell: pwsh
         run: |
-          python scripts/package_vsix.py dist lumino-syntax-2.4.2-dev1.vsix
+          python scripts/package_vsix.py dist lumino-syntax-2.4.3-lvs-preview.vsix
           if ($LASTEXITCODE -ne 0) { throw 'VSIX packaging failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-VSIX-2.4.2-dev1-windows-x64
-          path: lumino-syntax-2.4.2-dev1.vsix
+          name: Lumino-VSIX-2.4.3-lvs-preview-windows-x64
+          path: lumino-syntax-2.4.3-lvs-preview.vsix
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-2.4-dev1-LPM-0.2-windows-x64
+          name: Lumino-LVS-preview1-windows-x64
           path: dist/

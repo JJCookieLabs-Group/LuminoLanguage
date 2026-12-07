@@ -1,0 +1,48 @@
+addm //rescon//
+rescon.init()
+var sample:(string)="  Hello World  "
+var out:(string)=""
+var missing:(bool)=FALSE
+try:{for(j:(int)=0,j<1,j++):{out=sample.smanip.upper()}} except():{missing=TRUE}
+assert(missing)
+assert(out=="")
+addm //smanip//
+smanip.init()
+for(j:(int)=0,j<1000,j++):{out=sample.smanip.trim().smanip.upper()}
+assert(out=="HELLO WORLD")
+var alias:(string)=sample
+for(j:(int)=0,j<1,j++):{sample=sample.smanip.trim().smanip.lower()}
+assert(sample=="hello world")
+assert(alias=="  Hello World  ")
+var result:(string)=""
+var counter:(int)=0
+while(counter<3):{result+="ab" counter++}
+assert(result=="ababab")
+for(j:(int)=0,j<1,j++):{result=result+result}
+assert(result=="abababababab")
+var spaces:(string)="   "
+for(j:(int)=0,j<1,j++):{out=spaces.smanip.rstrip()}
+assert(out=="")
+for(j:(int)=0,j<1,j++):{out=alias.smanip.lstrip().smanip.rstrip().smanip.swapcase().smanip.capitalize()}
+assert(out=="Hello world")
+var accented:(string)="école"
+for(j:(int)=0,j<1,j++):{out=accented.smanip.upper()}
+assert(out=="éCOLE")
+for(j:(int)=0,j<1,j++):{out=sample.trim().upper()}
+assert(out=="HELLO WORLD")
+var before:(int)=rescon.vm_loops()
+for(j:(int)=0,j<1,j++):{out=sample.smanip.replace("world","lumino")}
+assert(out=="hello lumino")
+assert(rescon.vm_loops()==before)
+var fixed:(const string)="fixed"
+var rejected:(bool)=FALSE
+try:{for(j:(int)=0,j<1,j++):{fixed="changed"}} except():{rejected=TRUE}
+assert(rejected)
+assert(fixed=="fixed")
+var shadow:(string)="outside"
+var type_error:(bool)=FALSE
+try:{for(shadow:(int)=0,shadow<1,shadow++):{out=shadow.smanip.upper()}} except():{type_error=TRUE}
+assert(type_error)
+assert(shadow=="outside")
+if(rescon.vm_enabled()):{assert(rescon.vm_loops()==8)}
+else():{assert(rescon.vm_loops()==0)}

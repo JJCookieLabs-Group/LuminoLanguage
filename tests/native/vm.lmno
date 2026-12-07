@@ -31,5 +31,5 @@ try:{for(j:(int)=0,j<1,j++):{c+=1} raise("expected const error")} except():{asse
 var message:(string)=""
 for(j:(int)=0,j<3,j++):{message+="x"}
 assert(message=="xxx")
-if(rescon.vm_enabled()):{assert(rescon.vm_loops()==8)}
+if(rescon.vm_enabled()):{assert(rescon.vm_loops()==9)}
 else():{assert(rescon.vm_loops()==0)}

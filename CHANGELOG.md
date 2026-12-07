@@ -1,3 +1,9 @@
+## LVS preview 1 — VS Code 2.4.3
+
+- Separate typed register banks with compact small integers, lazy BigInt and reusable strings.
+- Added string copy, concat, trim, upper/lower, lstrip/rstrip, capitalize and swapcase opcodes.
+- Preserve old Val ABI and AST fallback; added VM/AST parity regression tests.
+
 ## 2.4-dev1 — experimental LuminoVM / VS Code 2.4.2
 
 - Compile eligible integer for/while loops into in-memory register bytecode.
