@@ -64,6 +64,10 @@ V call(V f,A a){
         for(size_t j=0;j<a.size();j++)a[j]=check(a[j],def->fast_types[j]);
         ++lvm_fast_calls;return check(execute(def->fast_body,nullptr,{},false,&a),def->ret);
     }
+    if(def->params.empty()&&a.empty()&&lvm::scope_free(def->body)){
+        // No local declarations or captured call scope: execute in the lexical parent.
+        V r=val();try{execute(def->body,f->scope());}catch(Jump& j){if(j.k!="return")throw Error("loop target not inside this function");r=j.v;}return check(r,def->ret);
+    }
     auto s=scope(f->scope());const auto& ps=def->params;
     if(a.size()>ps.size())throw Error("too many arguments");
     for(size_t i=0;i<ps.size();i++){const auto& p=ps[i];if(i>=a.size()&&!p.fallback)throw Error("missing argument "+p.name);declare(s,p.name,dtype(p.types),i<a.size()?a[i]:execute(p.fallback,s),has(p.types,"const"),has(p.types,"tmp"));}
@@ -246,6 +250,7 @@ V execute(const lvm::P& p,S s,A stack={},bool class_body=false,const A* locals=n
         case O::Closure:stack.push_back(functionv(i.fn,s));break;
         case O::Store:put(s,i.t,pop());break;
         case O::CompoundName:{auto rhs=pop();auto& b=s->binding(i.t);if(b.v->type_id==LVSId::Unset)throw Error("uninitialized variable "+i.t);auto result=op(i.u,b.v,rhs);if(b.constant)throw Error("Cannot modify constant "+i.t);b.v=check(result,b.type);break;}
+        case O::CompoundAttrName:{auto rhs=pop(),obj=s->get(i.t);auto result=op(i.u,member(obj,i.names[0]),rhs);set_attr(obj,i.names[0],result);break;}
         case O::SetIndex:{auto k=pop(),o=pop(),v=pop();set_index(o,k,v);break;}
         case O::SetAttr:{auto o=pop(),v=pop();set_attr(o,i.t,v);break;}
         case O::Multi:{
@@ -271,7 +276,7 @@ V execute(const lvm::P& p,S s,A stack={},bool class_body=false,const A* locals=n
         case O::IfBlock:for(size_t j=0;j<i.blocks.size();j+=2)if(!i.blocks[j]||truth(execute(i.blocks[j],s))){blockrun(i.blocks[j+1],s);break;}break;
         case O::While:case O::For:{
             // Typed compiler may decline; both paths execute bytecode only.
-            if(vm_enabled&&i.typed_recipe&&lumino_vm::try_loop(i.typed_recipe,s,modules.count("smanip")&&modules.at("smanip")->ready())){++vm_loops;break;}
+            if(vm_enabled&&i.typed_recipe&&lumino_vm::try_loop(i.typed_recipe,s,modules.count("smanip")&&modules.at("smanip")->ready(),[](const V& f)->shared_ptr<const lumino_vm::InlineFunction>{return f->bytecode()->inline_int;})){++vm_loops;break;}
             ++lvm_generic_loops;
             if(i.op==O::While){bool reuse=lvm::scope_free(i.blocks[1]);while(truth(execute(i.blocks[0],s)))if(loop(i.blocks[1],reuse?s:scope(s),"while",reuse)=="break")break;}
             else{auto q=scope(s);execute(i.blocks[0],q);bool reuse=lvm::scope_free(i.blocks[3]);while(truth(execute(i.blocks[1],q))){if(loop(i.blocks[3],reuse?q:scope(q),"for",reuse)=="break")break;execute(i.blocks[2],q);}q->cleanup();}
@@ -352,7 +357,7 @@ lumlan.cprint("CPU time (s): ",rescon.cpu_time(),"\n")
     cout<<"Engine initialization since main (ms): "<<chrono::duration<double,milli>(ready-main_start).count()<<"\n";
     cout<<"Benchmark lex + parse (ms): "<<chrono::duration<double,milli>(parsed-ready).count()<<"\n";
     r.run(code,r.root);cout<<"VM loops executed: "<<r.vm_loops<<"\nGeneric LVM loops: "<<r.lvm_generic_loops<<"\nGeneric LVM instructions: "<<r.lvm_instructions<<"\n";return 0;
-}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.4.5 (optimized LVM + unified LVS, native C++17)\n";return 0;}if(a[0]=="--lvm-opcodes"){cout<<"Generic LVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::Nop);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTyped LVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt\n";return 0;}if(a[0]=="--lvm-disassemble"){
+}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.4.5 (optimized LVM + unified LVS, native C++17)\n";return 0;}if(a[0]=="--lvm-opcodes"){cout<<"Generic LVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::Nop);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTyped LVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt MathUnary\n";return 0;}if(a[0]=="--lvm-disassemble"){
     if(a.size()!=2)throw Error("--lvm-disassemble requires FILE.lmno");
     auto p=lvm::Compiler().block(Parser(readfile(fs::u8path(a[1]))).seq());
     lvm::disassemble(p,cout);return 0;

@@ -3,6 +3,8 @@
 - Compact typed opcodes, specialized arithmetic handlers, fused integer back-edge.
 - Typed integer list get/set/append and string-key integer dictionary get/set.
 - Indexed parameters for simple functions, direct named calls and fewer temporary scopes.
+- Inline pure typed integer functions and standard unary math functions in compatible loops.
+- Faster no-parameter methods and attribute compound assignments.
 - New rescon fast-call counter and regression tests in both LVM modes.
 - No syntax changes; ABI v5 retained.
 

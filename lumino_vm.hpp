@@ -10,9 +10,16 @@ inline R recipe(N n){
     if(!n)return nullptr;auto r=make_shared<Recipe>();r->kind=n->k();r->t=n->t;r->names=n->names;
     for(auto& child:n->a())r->children.push_back(recipe(child));return r;
 }
+struct InlineFunction{vector<string> params;R expression;};
+using InlineLookup=function<shared_ptr<const InlineFunction>(const V&)>;
+using MathUnary=double(*)(double);
+inline MathUnary math_unary(const string& name){
+    static const map<string,MathUnary> functions={{"sqrt",std::sqrt},{"cbrt",std::cbrt},{"sin",std::sin},{"cos",std::cos},{"tan",std::tan},{"asin",std::asin},{"acos",std::acos},{"atan",std::atan},{"sinh",std::sinh},{"cosh",std::cosh},{"tanh",std::tanh},{"asinh",std::asinh},{"acosh",std::acosh},{"atanh",std::atanh},{"log2",std::log2},{"log10",std::log10},{"log1p",std::log1p},{"exp",std::exp},{"exp2",std::exp2},{"expm1",std::expm1},{"fabs",std::fabs},{"gamma",std::tgamma},{"lgamma",std::lgamma},{"erf",std::erf},{"erfc",std::erfc}};
+    auto i=functions.find(name);return i==functions.end()?nullptr:i->second;
+}
 using Reg=lumino_lvs::IntRegister;
 using StringReg=lumino_lvs::StringValue;
-enum class Op:unsigned char {Move,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,Eq,Ne,Jump,Halt,StrMove,StrConcat,StrTrim,StrLTrim,StrRTrim,StrUpper,StrLower,StrCapitalize,StrSwapcase,StrReplace,StrFind,StrRFind,FloatMove,FloatAdd,FloatSub,FloatMul,FloatDiv,IntToFloat,FloatLess,FloatLessEq,FloatGreater,FloatGreaterEq,FloatEq,FloatNe,BoolMove,BoolNot,BoolFalseJump,BoolTrueJump,Mod,FloorDiv,BitAnd,BitOr,BitXor,AddJump,ListGetInt,ListAppendInt,ListSetInt,DictGetInt,DictSetInt};
+enum class Op:unsigned char {Move,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,Eq,Ne,Jump,Halt,StrMove,StrConcat,StrTrim,StrLTrim,StrRTrim,StrUpper,StrLower,StrCapitalize,StrSwapcase,StrReplace,StrFind,StrRFind,FloatMove,FloatAdd,FloatSub,FloatMul,FloatDiv,IntToFloat,FloatLess,FloatLessEq,FloatGreater,FloatGreaterEq,FloatEq,FloatNe,BoolMove,BoolNot,BoolFalseJump,BoolTrueJump,Mod,FloorDiv,BitAnd,BitOr,BitXor,AddJump,ListGetInt,ListAppendInt,ListSetInt,DictGetInt,DictSetInt,MathUnary};
 struct Instruction {
     Op op;uint32_t d,a,b,c;
     Instruction(Op op_,size_t d_=0,size_t a_=0,size_t b_=0,size_t c_=0):op(op_),d(static_cast<uint32_t>(d_)),a(static_cast<uint32_t>(a_)),b(static_cast<uint32_t>(b_)),c(static_cast<uint32_t>(c_)){
@@ -40,7 +47,30 @@ struct Plan {
     map<string,size_t> bool_slots;
     vector<V> collections;
     map<string,size_t> collection_slots;
+    InlineLookup inline_lookup;
+    const map<string,size_t>* inline_slots=nullptr;
+    vector<MathUnary> math_functions;
     bool smanip_ready;
+    MathUnary resolve_math(R n){
+        if(!n||n->k()!="call"||n->a().size()!=2)return nullptr;
+        auto f=n->a()[0];if(f->k()!="attr"||f->a().size()!=1||f->a()[0]->k()!="name")return nullptr;
+        auto name=f->a()[0]->t;if(slots.count(name))return nullptr;
+        auto b=lookup(name);if(!b||b->v->type_id!=LVSId::Module||b->v->s()!="math"||!b->v->ready())return nullptr;
+        auto s=b->v->scope();if(!s)return nullptr;auto i=s->data.find(f->t);
+        if(i==s->data.end()||i->second.v->type_id!=LVSId::Native)return nullptr;
+        return math_unary(f->t);
+    }
+    bool inline_call(R n,size_t& id){
+        if(inline_slots||!inline_lookup||!n||n->k()!="call"||n->a().size()!=3)return false;
+        auto f=n->a()[0];if(f->k()!="name"||f->t!="function")return false;
+        string name;if(!string_literal(n->a()[1],name)||slots.count(name)||n->a()[2]->k()!="tuple")return false;
+        auto b=lookup(name);if(!b||b->v->type_id!=LVSId::Function)return false;
+        auto fn=inline_lookup(b->v);if(!fn||fn->params.size()!=n->a()[2]->a().size())return false;
+        map<string,size_t> locals;
+        // Evaluate each argument once, before compiling the return expression.
+        for(size_t j=0;j<fn->params.size();++j){size_t regid;if(!expression(n->a()[2]->a()[j],regid))return false;locals.emplace(fn->params[j],regid);}
+        inline_slots=&locals;bool ok=expression(fn->expression,id);inline_slots=nullptr;return ok;
+    }
     bool resolve_collection(const string& name,size_t& id){
         if(slots.count(name))return false;
         auto found=collection_slots.find(name);if(found!=collection_slots.end()){id=found->second;return true;}
@@ -94,12 +124,16 @@ struct Plan {
             if((x=="int"||x=="float")&&(y=="int"||y=="float"))return t=="/"||x=="float"||y=="float"?"float":"int";
         }
         if(k=="index"&&n->a().size()==2&&n->a()[0]->k()=="name"){size_t c;if(resolve_collection(n->a()[0]->t,c))return "int";}
-        if(k=="call"&&n->a().size()>=1){auto f=n->a()[0];if(f->k()=="attr"){if(f->t=="find"||f->t=="rfind")return "int";return "string";}}
+        if(k=="call"&&n->a().size()>=1){auto f=n->a()[0];if(resolve_math(n))return "float";if(f->k()=="attr"){if(f->t=="find"||f->t=="rfind")return "int";return "string";}}
         return "";
     }
     bool float_expression(R n,size_t& id){
         if(!n)return false;
         if(expr_type(n)=="int"){size_t x;if(!expression(n,x))return false;id=freg();code.push_back({Op::IntToFloat,id,x});return true;}
+        if(n->k()=="call"){
+            auto fn=resolve_math(n);if(!fn)return false;size_t x;if(!float_expression(n->a()[1],x))return false;
+            id=freg();size_t k=math_functions.size();math_functions.push_back(fn);code.push_back({Op::MathUnary,id,x,0,k});return true;
+        }
         if(n->k()=="name")return resolve_float(n->t,id);
         if(n->k()=="num"){try{id=freg(stod(n->t));return true;}catch(...){return false;}}
         if(n->k()=="un"&&n->a().size()==1&&(n->t=="+"||n->t=="-")){
@@ -138,7 +172,7 @@ struct Plan {
         if(bool_bindings[dst]->constant||n->t!="=")return false;size_t src;if(!bool_expression(n->a()[1],src))return false;
         code.push_back({Op::BoolMove,dst,src});return true;
     }
-    explicit Plan(S s,bool ready):context(std::move(s)),smanip_ready(ready){}
+    explicit Plan(S s,bool ready,InlineLookup inliner={}):context(std::move(s)),inline_lookup(std::move(inliner)),smanip_ready(ready){}
     size_t strreg(string value={},Binding* b=nullptr){
         size_t id=strings.size();strings.push_back({std::move(value)});string_bindings.push_back(b);string_dirty.push_back(0);return id;
     }
@@ -225,8 +259,12 @@ struct Plan {
     }
     bool expression(R n,size_t& id){
         if(!n)return false;
-        if(n->k()=="name")return resolve(n->t,id);
+        if(n->k()=="name"){
+            if(inline_slots){auto i=inline_slots->find(n->t);if(i==inline_slots->end())return false;id=i->second;return true;}
+            return resolve(n->t,id);
+        }
         cpp_int v;if(literal(n,v)){id=reg(std::move(v));return true;}
+        if(n->k()=="call"&&n->a().size()==3&&n->a()[0]->k()=="name"&&n->a()[0]->t=="function")return inline_call(n,id);
         if(n->k()=="index"&&n->a().size()==2&&n->a()[0]->k()=="name"){
             size_t c,key;if(!resolve_collection(n->a()[0]->t,c))return false;
             if(collections[c]->type_id==LVSId::List){if(!expression(n->a()[1],key))return false;id=reg();code.push_back({Op::ListGetInt,id,c,key});}
@@ -421,6 +459,7 @@ struct Plan {
                 dirty[ins.d]=1;break;
             }
             case Op::IntToFloat:{auto& r=regs[ins.a];floats[ins.d].value=r.wide()?r.value().convert_to<double>():static_cast<double>(r.small.value);float_dirty[ins.d]=1;break;}
+            case Op::MathUnary:floats[ins.d].value=math_functions[ins.c](floats[ins.a].value);float_dirty[ins.d]=1;break;
             case Op::FloatAdd:floats[ins.d].value=floats[ins.a].value+floats[ins.b].value;float_dirty[ins.d]=1;break;
             case Op::FloatSub:floats[ins.d].value=floats[ins.a].value-floats[ins.b].value;float_dirty[ins.d]=1;break;
             case Op::FloatMul:floats[ins.d].value=floats[ins.a].value*floats[ins.b].value;float_dirty[ins.d]=1;break;
@@ -454,8 +493,8 @@ struct Plan {
         }
     }
 };
-inline bool try_loop(R n,S s,bool smanip_ready){
-    Plan p(s,smanip_ready);if(!p.compile(n))return false;
+inline bool try_loop(R n,S s,bool smanip_ready,InlineLookup inliner={}){
+    Plan p(s,smanip_ready,std::move(inliner));if(!p.compile(n))return false;
     // Only pure, validated operations; no user calls or observable mid-loop scope changes.
     // Preserve completed external assignments even if an allocation throws.
     try{p.execute();}catch(...){p.flush();throw;}

@@ -6,7 +6,7 @@ enum class Op : uint8_t {
     Const,Load,Unary,Binary,Truth,Jump,JumpFalse,JumpTrue,Pop,
     Format,List,Tuple,Dict,GetAttr,GetIndex,Slice,Call,Select,Closure,
     Store,SetIndex,SetAttr,Multi,Declare,Import,Define,Enum,
-    IfBlock,While,For,Each,Special,Signal,Switch,Try,WebBlock,CallNamed,CompoundName,CallNamedDirect,LoadLocal,Nop
+    IfBlock,While,For,Each,Special,Signal,Switch,Try,WebBlock,CallNamed,CompoundName,CallNamedDirect,LoadLocal,CompoundAttrName,Nop
 };
 struct Code; using P=shared_ptr<Code>;
 struct Function;
@@ -30,11 +30,11 @@ struct Instruction {
 };
 struct Code {vector<Instruction> ins;};
 struct Param {string name;vector<string> types;P fallback;};
-struct Function {string name,module,ret="any";bool cls=false;vector<Param> params;P body,fast_body;vector<string> fast_types;};
+struct Function {string name,module,ret="any";bool cls=false;vector<Param> params;P body,fast_body;vector<string> fast_types;shared_ptr<lumino_vm::InlineFunction> inline_int;};
 inline P program(){return make_shared<Code>();}
 inline Instruction& emit(P p,Op op,string t=""){p->ins.emplace_back(op,std::move(t));return p->ins.back();}
 inline const char* opname(Op x){
-    static const char* names[]={"CONST","LOAD","UNARY","BINARY","TRUTH","JUMP","JUMP_FALSE","JUMP_TRUE","POP","FORMAT","LIST","TUPLE","DICT","GET_ATTR","GET_INDEX","SLICE","CALL","SELECT","CLOSURE","STORE","SET_INDEX","SET_ATTR","MULTI","DECLARE","IMPORT","DEFINE","ENUM","IF_BLOCK","WHILE","FOR","EACH","SPECIAL","SIGNAL","SWITCH","TRY","WEB_BLOCK","CALL_NAMED","COMPOUND_NAME","CALL_NAMED_DIRECT","LOAD_LOCAL","NOP"};
+    static const char* names[]={"CONST","LOAD","UNARY","BINARY","TRUTH","JUMP","JUMP_FALSE","JUMP_TRUE","POP","FORMAT","LIST","TUPLE","DICT","GET_ATTR","GET_INDEX","SLICE","CALL","SELECT","CLOSURE","STORE","SET_INDEX","SET_ATTR","MULTI","DECLARE","IMPORT","DEFINE","ENUM","IF_BLOCK","WHILE","FOR","EACH","SPECIAL","SIGNAL","SWITCH","TRY","WEB_BLOCK","CALL_NAMED","COMPOUND_NAME","CALL_NAMED_DIRECT","LOAD_LOCAL","COMPOUND_ATTR_NAME","NOP"};
     return names[static_cast<unsigned>(x)];
 }
 struct Compiler {
@@ -73,7 +73,7 @@ struct Compiler {
         if(f->cls||f->params.size()>16||!f->body||f->body->ins.empty()||f->body->ins.size()>64)return;
         const auto& last=f->body->ins.back();if(last.op!=Op::Signal||last.t!="return"||last.count!=1)return;
         vector<string> names,types;for(auto& x:f->params){
-            if(x.fallback||x.types.size()!=1||has(names,x.name))return;
+            if(x.fallback||x.types.size()!=1||has({"const","tmp","global"},x.types[0])||has(names,x.name))return;
             names.push_back(x.name);types.push_back(x.types[0]);
         }
         auto p=program();
@@ -85,10 +85,29 @@ struct Compiler {
         }
         f->fast_body=p;f->fast_types=std::move(types);
     }
+    bool pure_int(const N& n,const vector<string>& names){
+        if(!n)return false;
+        if(n->k()=="name")return has(names,n->t);
+        if(n->k()=="num")return !n->t.empty()&&n->t.find_first_not_of("0123456789")==string::npos;
+        if(n->k()=="un"&&(n->t=="+"||n->t=="-")&&n->a().size()==1)
+            return n->a()[0]->k()=="num"&&pure_int(n->a()[0],names);
+        if(n->k()=="bin"&&has({"+","-","*","%","/%","BAND","BOR","XOR"},n->t)&&n->a().size()==2)
+            return pure_int(n->a()[0],names)&&pure_int(n->a()[1],names);
+        return false;
+    }
+    void inline_function(const shared_ptr<Function>& f,N n){
+        if(f->cls||f->ret!="int"||!f->fast_body||f->params.size()>16)return;
+        auto body=n->a()[1];if(body->a().size()!=1)return;auto ret=body->a()[0];
+        if(ret->k()!="jump"||ret->t!="return"||ret->a().size()!=1)return;
+        auto result=make_shared<lumino_vm::InlineFunction>();
+        for(auto& x:f->params){if(x.types!=vector<string>{"int"})return;result->params.push_back(x.name);}
+        if(!pure_int(ret->a()[0],result->params))return;
+        result->expression=lumino_vm::recipe(ret->a()[0]);f->inline_int=std::move(result);
+    }
     shared_ptr<Function> function_def(N n){
         auto f=make_shared<Function>();f->name=n->t;f->module=n->u;f->cls=n->k()=="class";
         if(!f->cls){f->ret=n->names.at(0);for(auto& a:n->a()[0]->a())f->params.push_back({a->t,a->names,a->a().empty()?nullptr:expression(a->a()[0])});}
-        f->body=block(n->a()[1]);fast_function(f);return f;
+        f->body=block(n->a()[1]);fast_function(f);inline_function(f,n);return f;
     }
     void expr(N n,P p){
         if(!n){emit(p,Op::Const).constant=val();return;}
@@ -140,6 +159,9 @@ struct Compiler {
         else if(k=="assign"){
             expr(a[1],p);
             if(t!="="&&a[0]->k()=="name"){auto& i=emit(p,Op::CompoundName,a[0]->t);i.u=t.substr(0,1);}
+            else if(t!="="&&a[0]->k()=="attr"&&a[0]->a().size()==1&&a[0]->a()[0]->k()=="name"){
+                auto& i=emit(p,Op::CompoundAttrName,a[0]->a()[0]->t);i.u=t.substr(0,1);i.names={a[0]->t};
+            }
             else if(t!="="){ // RHS must be evaluated before the original lvalue.
                 auto& i=emit(p,Op::Multi,t.substr(0,1));i.count=1;i.blocks={expression(a[0]),setter(a[0])};
             }else append(p,setter(a[0]));
