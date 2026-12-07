@@ -1,6 +1,6 @@
 ## 2.4.5 LVM optimization
 
-- Compact typed opcodes, specialized arithmetic handlers, fused integer back-edge.
+- Compact typed opcodes, specialized arithmetic handlers, fused integer back-edge, and checked tight arithmetic loop kernels.
 - Typed integer list get/set/append and string-key integer dictionary get/set.
 - Indexed parameters for simple functions, direct named calls and fewer temporary scopes.
 - Inline pure typed integer functions and standard unary math functions in compatible loops.

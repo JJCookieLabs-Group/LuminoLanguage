@@ -423,8 +423,71 @@ struct Plan {
         for(size_t i=0;i<floats.size();++i)if(float_bindings[i]&&float_dirty[i])float_bindings[i]->v=num(floats[i].value);
         for(size_t i=0;i<bools.size();++i)if(bool_bindings[i]&&bool_dirty[i])bool_bindings[i]->v=make_lumino_bool(bools[i].value);
     }
+    bool tight_executed=false;
+    // A checked native kernel for the common four-operation counted-loop shape.
+    // The accumulator and counter stay in machine registers. If arithmetic
+    // overflows, commit only completed iterations and resume at the exact
+    // arithmetic instruction using the normal arbitrary-precision LVM.
+    template<Op O,int SourceMode>
+    bool tight_integer(const Instruction& body,const Instruction& inc,int64_t bound,size_t& pc){
+#if defined(__GNUC__) || defined(__clang__)
+        auto counter=regs[inc.d].small.value,acc=regs[body.d].small.value;
+        const int64_t initial=counter,source=regs[body.b].small.value;
+        bool overflow=false;
+        while(counter<bound){
+            int64_t operand=SourceMode==1?counter:SourceMode==2?acc:source,result;
+            if constexpr(O==Op::Add)overflow=__builtin_add_overflow(acc,operand,&result);
+            else if constexpr(O==Op::Sub)overflow=__builtin_sub_overflow(acc,operand,&result);
+            else overflow=__builtin_mul_overflow(acc,operand,&result);
+            if(overflow)break;
+            acc=result;++counter; // counter<bound<=INT64_MAX
+        }
+        if(counter!=initial){regs[body.d].small.value=acc;regs[inc.d].small.value=counter;dirty[body.d]=dirty[inc.d]=1;}
+        tight_executed=true;
+        if(overflow){pc=1;return false;}
+        return true;
+#else
+        return false;
+#endif
+    }
+    template<Op O>
+    bool tight_integer_dispatch(const Instruction& body,const Instruction& inc,int64_t bound,size_t& pc){
+        if(body.b==inc.d)return tight_integer<O,1>(body,inc,bound,pc);
+        if(body.b==body.d)return tight_integer<O,2>(body,inc,bound,pc);
+        return tight_integer<O,0>(body,inc,bound,pc);
+    }
+    template<Op O>
+    bool tight_float(const Instruction& body,const Instruction& inc,int64_t bound){
+        auto counter=regs[inc.d].small.value;const auto initial=counter;
+        double acc=floats[body.d].value,source=floats[body.b].value;
+        while(counter<bound){
+            double v=body.b==body.d?acc:source;
+            if constexpr(O==Op::FloatAdd)acc+=v;
+            else if constexpr(O==Op::FloatSub)acc-=v;
+            else acc*=v;
+            ++counter;
+        }
+        if(counter!=initial){floats[body.d].value=acc;regs[inc.d].small.value=counter;float_dirty[body.d]=dirty[inc.d]=1;}
+        tight_executed=true;return true;
+    }
+    bool try_tight_loop(size_t& pc){
+        if(code.size()!=5)return false;
+        const auto& cond=code[0];const auto& body=code[1];const auto& inc=code[2];
+        if(cond.op!=Op::Less||cond.d!=4||inc.op!=Op::AddJump||inc.c!=0||inc.d!=inc.a||inc.d!=cond.a||cond.b==inc.d||inc.b==inc.d||code[3].op!=Op::Jump||code[3].d!=0||code[4].op!=Op::Halt)return false;
+        if(regs[inc.d].wide()||regs[cond.b].wide()||regs[inc.b].wide()||regs[inc.b].small.value!=1)return false;
+        if(body.d!=body.a)return false;
+        auto bound=regs[cond.b].small.value;
+        if(body.op==Op::FloatAdd)return tight_float<Op::FloatAdd>(body,inc,bound);
+        if(body.op==Op::FloatSub)return tight_float<Op::FloatSub>(body,inc,bound);
+        if(body.op==Op::FloatMul)return tight_float<Op::FloatMul>(body,inc,bound);
+        if(body.op!=Op::Add&&body.op!=Op::Sub&&body.op!=Op::Mul)return false;
+        if(body.d==inc.d||body.d==cond.b||body.d==inc.b||regs[body.d].wide()||regs[body.b].wide())return false;
+        if(body.op==Op::Add)return tight_integer_dispatch<Op::Add>(body,inc,bound,pc);
+        if(body.op==Op::Sub)return tight_integer_dispatch<Op::Sub>(body,inc,bound,pc);
+        return tight_integer_dispatch<Op::Mul>(body,inc,bound,pc);
+    }
     void execute(){
-        size_t pc=0;
+        size_t pc=0;if(try_tight_loop(pc))return;
         for(;;){
             const auto& ins=code[pc++];
             switch(ins.op){
@@ -493,11 +556,11 @@ struct Plan {
         }
     }
 };
-inline bool try_loop(R n,S s,bool smanip_ready,InlineLookup inliner={}){
+inline bool try_loop(R n,S s,bool smanip_ready,InlineLookup inliner={},uint64_t* tight_count=nullptr){
     Plan p(s,smanip_ready,std::move(inliner));if(!p.compile(n))return false;
     // Only pure, validated operations; no user calls or observable mid-loop scope changes.
     // Preserve completed external assignments even if an allocation throws.
     try{p.execute();}catch(...){p.flush();throw;}
-    p.flush();return true;
+    p.flush();if(tight_count&&p.tight_executed)++*tight_count;return true;
 }
 }
