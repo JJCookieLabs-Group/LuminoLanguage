@@ -33,7 +33,7 @@ assert(out=="HELLO WORLD")
 var before:(int)=rescon.vm_loops()
 for(j:(int)=0,j<1,j++):{out=sample.smanip.replace("world","lumino")}
 assert(out=="hello lumino")
-assert(rescon.vm_loops()==before)
+if(rescon.vm_enabled()):{assert(rescon.vm_loops()==before+1)} else():{assert(rescon.vm_loops()==before)}
 var fixed:(const string)="fixed"
 var rejected:(bool)=FALSE
 try:{for(j:(int)=0,j<1,j++):{fixed="changed"}} except():{rejected=TRUE}
@@ -44,5 +44,5 @@ var type_error:(bool)=FALSE
 try:{for(shadow:(int)=0,shadow<1,shadow++):{out=shadow.smanip.upper()}} except():{type_error=TRUE}
 assert(type_error)
 assert(shadow=="outside")
-if(rescon.vm_enabled()):{assert(rescon.vm_loops()==8)}
+if(rescon.vm_enabled()):{assert(rescon.vm_loops()==9)}
 else():{assert(rescon.vm_loops()==0)}

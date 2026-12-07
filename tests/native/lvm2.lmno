@@ -1,0 +1,36 @@
+addm //rescon//
+rescon.init()
+addm //smanip//
+smanip.init()
+var x:(float)=0.0
+for(i:(int)=0,i<1000,i++):{x+=0.5}
+assert(x==500.0)
+var k:(int)=0
+var result:(float)=0.0
+while(k<10):{result=result+2.0*k k++}
+assert(result==90.0)
+var flag:(bool)=FALSE
+var count:(int)=0
+for(i:(int)=0,i<10,i++):{
+    flag=i<5
+    if(flag):{count+=1}else():{count+=2}
+}
+assert(count==15)
+assert(flag==FALSE)
+var ready:(bool)=TRUE
+for(i:(int)=0,i<2,i++):{ready=ready AND i<1}
+assert(ready==FALSE)
+var sample:(string)="abcabc"
+var out:(string)=""
+var at:(int)=0
+for(i:(int)=0,i<100,i++):{out=sample.smanip.replace("bc","X") at=sample.smanip.find("bc")}
+assert(out=="aXaX")
+assert(at==1)
+for(i:(int)=0,i<1,i++):{at=sample.smanip.rfind("missing")}
+assert(at==-1)
+var half:(float)=0.0
+var failed:(bool)=FALSE
+try:{for(i:(int)=0,i<5,i++):{half+=1.0 half=half/(2-i)}}except():{failed=TRUE}
+assert(failed)
+assert(half==2.5)
+if(rescon.vm_enabled()):{assert(rescon.vm_loops()==6)}else():{assert(rescon.vm_loops()==0)}

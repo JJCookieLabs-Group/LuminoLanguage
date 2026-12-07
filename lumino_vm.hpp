@@ -1,12 +1,12 @@
 #pragma once
-// Register VM for eligible pure integer and string loops; public ABI unchanged.
+// LVM typed register compiler for eligible side-effect-free loops and conditional blocks.
 #include "native_lvs.hpp"
 namespace lumino_vm {
 inline bool enabled(){const char* e=std::getenv("LUMINO_VM");return !e||string(e)!="0";}
 using Reg=lumino_lvs::IntRegister;
 using StringReg=lumino_lvs::StringValue;
-enum class Op:unsigned char {Move,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,Eq,Ne,Jump,Halt,StrMove,StrConcat,StrTrim,StrLTrim,StrRTrim,StrUpper,StrLower,StrCapitalize,StrSwapcase};
-struct Instruction {Op op;size_t d=0,a=0,b=0;};
+enum class Op:unsigned char {Move,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,Eq,Ne,Jump,Halt,StrMove,StrConcat,StrTrim,StrLTrim,StrRTrim,StrUpper,StrLower,StrCapitalize,StrSwapcase,StrReplace,StrFind,StrRFind,FloatMove,FloatAdd,FloatSub,FloatMul,FloatDiv,IntToFloat,FloatLess,FloatLessEq,FloatGreater,FloatGreaterEq,FloatEq,FloatNe,BoolMove,BoolNot,BoolFalseJump,BoolTrueJump};
+struct Instruction {Op op;size_t d=0,a=0,b=0,c=0;};
 struct Plan {
     S context;
     vector<Instruction> code;
@@ -18,7 +18,90 @@ struct Plan {
     vector<Binding*> string_bindings;
     vector<unsigned char> string_dirty;
     map<string,size_t> string_slots;
+    vector<lumino_lvs::Float> floats;
+    vector<Binding*> float_bindings;
+    vector<unsigned char> float_dirty;
+    map<string,size_t> float_slots;
+    vector<lumino_lvs::Bool> bools;
+    vector<Binding*> bool_bindings;
+    vector<unsigned char> bool_dirty;
+    map<string,size_t> bool_slots;
     bool smanip_ready;
+    size_t freg(double v=0,Binding* b=nullptr){size_t id=floats.size();floats.push_back({v});float_bindings.push_back(b);float_dirty.push_back(0);return id;}
+    size_t breg(bool v=false,Binding* b=nullptr){size_t id=bools.size();bools.push_back({v});bool_bindings.push_back(b);bool_dirty.push_back(0);return id;}
+    Binding* lookup(const string& name){
+        for(auto s=context;s;s=s->parent()){auto i=s->data.find(name);if(i!=s->data.end())return &i->second;if(s->resolver)return nullptr;}return nullptr;
+    }
+    bool resolve_float(const string& name,size_t& id){
+        if(slots.count(name))return false;
+        auto it=float_slots.find(name);if(it!=float_slots.end()){id=it->second;return true;}
+        auto b=lookup(name);if(!b||b->type!="float"||b->v->type_id!=LVSId::Float)return false;
+        id=freg(b->v->d(),b);float_slots.emplace(name,id);return true;
+    }
+    bool resolve_bool(const string& name,size_t& id){
+        if(slots.count(name))return false;
+        auto it=bool_slots.find(name);if(it!=bool_slots.end()){id=it->second;return true;}
+        auto b=lookup(name);if(!b||b->type!="bool"||b->v->type_id!=LVSId::Bool)return false;
+        id=breg(b->v->b(),b);bool_slots.emplace(name,id);return true;
+    }
+    string expr_type(N n){
+        if(!n)return "";
+        auto k=n->k();
+        if(k=="name"){if(slots.count(n->t))return "int";auto b=lookup(n->t);if(!b)return "";auto t=b->type;return t=="str"?"string":t;}
+        if(k=="num")return n->t.find_first_of(".eE")==string::npos?"int":"float";
+        if(k=="str"||k=="format")return "string";
+        if(k=="literal")return n->t=="TRUE"||n->t=="FALSE"?"bool":"";
+        if(k=="un")return n->t=="!"||n->t=="NOT"?"bool":expr_type(n->a()[0]);
+        if(k=="bin"){
+            auto t=n->t;if(t=="<"||t=="<="||t==">"||t==">="||t=="=="||t=="!="||t=="AND"||t=="OR")return "bool";
+            auto x=expr_type(n->a()[0]),y=expr_type(n->a()[1]);
+            if(x=="string"&&y=="string"&&t=="+")return "string";
+            if((x=="int"||x=="float")&&(y=="int"||y=="float"))return t=="/"||x=="float"||y=="float"?"float":"int";
+        }
+        if(k=="call"&&n->a().size()>=1){auto f=n->a()[0];if(f->k()=="attr"){if(f->t=="find"||f->t=="rfind")return "int";return "string";}}
+        return "";
+    }
+    bool float_expression(N n,size_t& id){
+        if(!n)return false;
+        if(expr_type(n)=="int"){size_t x;if(!expression(n,x))return false;id=freg();code.push_back({Op::IntToFloat,id,x});return true;}
+        if(n->k()=="name")return resolve_float(n->t,id);
+        if(n->k()=="num"){try{id=freg(stod(n->t));return true;}catch(...){return false;}}
+        if(n->k()=="un"&&n->a().size()==1&&(n->t=="+"||n->t=="-")){
+            size_t x;if(!float_expression(n->a()[0],x))return false;if(n->t=="+"){id=x;return true;}
+            id=freg();auto zero=freg(0.0);code.push_back({Op::FloatSub,id,zero,x});return true;
+        }
+        if(n->k()!="bin"||n->a().size()!=2)return false;
+        Op op;if(n->t=="+")op=Op::FloatAdd;else if(n->t=="-")op=Op::FloatSub;else if(n->t=="*")op=Op::FloatMul;else if(n->t=="/")op=Op::FloatDiv;else return false;
+        size_t x,y;if(!float_expression(n->a()[0],x)||!float_expression(n->a()[1],y))return false;
+        id=freg();code.push_back({op,id,x,y});return true;
+    }
+    bool bool_expression(N n,size_t& id){
+        if(!n)return false;
+        if(n->k()=="name")return resolve_bool(n->t,id);
+        if(n->k()=="literal"&&(n->t=="TRUE"||n->t=="FALSE")){id=breg(n->t=="TRUE");return true;}
+        if(n->k()=="un"&&(n->t=="!"||n->t=="NOT")&&n->a().size()==1){size_t x;if(!bool_expression(n->a()[0],x))return false;id=breg();code.push_back({Op::BoolNot,id,x});return true;}
+        if(n->k()=="bin"&&(n->t=="AND"||n->t=="OR")){
+            size_t x,y;if(!bool_expression(n->a()[0],x))return false;id=breg();code.push_back({Op::BoolMove,id,x});
+            size_t j=code.size();code.push_back({n->t=="AND"?Op::BoolFalseJump:Op::BoolTrueJump,0,id});
+            if(!bool_expression(n->a()[1],y))return false;code.push_back({Op::BoolMove,id,y});code[j].d=code.size();return true;
+        }
+        if(n->k()=="bin"&&has({"<","<=",">",">=","==","!="},n->t)){
+            size_t branch;if(!condition(n,branch))return false;id=breg();auto yes=breg(true),no=breg(false);
+            code.push_back({Op::BoolMove,id,yes});size_t j=code.size();code.push_back({Op::Jump,0});code[branch].d=code.size();
+            code.push_back({Op::BoolMove,id,no});code[j].d=code.size();return true;
+        }
+        return false;
+    }
+    bool float_statement(N n,size_t dst){
+        if(float_bindings[dst]->constant)return false;Op op;
+        if(n->t=="=")op=Op::FloatMove;else if(n->t=="+=")op=Op::FloatAdd;else if(n->t=="-=")op=Op::FloatSub;else if(n->t=="*=")op=Op::FloatMul;else if(n->t=="/=")op=Op::FloatDiv;else return false;
+        size_t src;if(!float_expression(n->a()[1],src))return false;
+        code.push_back({op,dst,op==Op::FloatMove?src:dst,src});return true;
+    }
+    bool bool_statement(N n,size_t dst){
+        if(bool_bindings[dst]->constant||n->t!="=")return false;size_t src;if(!bool_expression(n->a()[1],src))return false;
+        code.push_back({Op::BoolMove,dst,src});return true;
+    }
     explicit Plan(S s,bool ready):context(std::move(s)),smanip_ready(ready){}
     size_t strreg(string value={},Binding* b=nullptr){
         size_t id=strings.size();strings.push_back({std::move(value)});string_bindings.push_back(b);string_dirty.push_back(0);return id;
@@ -53,10 +136,16 @@ struct Plan {
             size_t x,y;if(!string_expression(n->a()[0],x)||!string_expression(n->a()[1],y))return false;
             id=strreg();code.push_back({Op::StrConcat,id,x,y});return true;
         }
-        if(n->k()!="call"||n->a().size()!=1)return false;
+        if(n->k()!="call"||n->a().empty())return false;
         auto f=n->a()[0];if(f->k()!="attr"||f->a().size()!=1)return false;
         auto base=f->a()[0];bool explicit_module=base->k()=="attr"&&base->t=="smanip"&&base->a().size()==1;
         if(explicit_module){if(!smanip_ready)return false;base=base->a()[0];}
+        if(f->t=="replace"&&n->a().size()==3){
+            size_t src,pattern,replacement;
+            if(!string_expression(base,src)||!string_expression(n->a()[1],pattern)||!string_expression(n->a()[2],replacement))return false;
+            id=strreg();code.push_back({Op::StrReplace,id,src,pattern,replacement});return true;
+        }
+        if(n->a().size()!=1)return false;
         Op op;
         if(f->t=="trim"||f->t=="strip")op=Op::StrTrim;
         else if(f->t=="upper")op=Op::StrUpper;
@@ -102,21 +191,43 @@ struct Plan {
         if(!n)return false;
         if(n->k()=="name")return resolve(n->t,id);
         cpp_int v;if(literal(n,v)){id=reg(std::move(v));return true;}
+        if(n->k()=="call"&&n->a().size()==2){
+            auto f=n->a()[0];if(f->k()!="attr"||f->a().size()!=1)return false;
+            auto base=f->a()[0];bool explicit_module=base->k()=="attr"&&base->t=="smanip"&&base->a().size()==1;
+            if(explicit_module){if(!smanip_ready)return false;base=base->a()[0];}
+            if(f->t!="find"&&!(explicit_module&&f->t=="rfind"))return false;
+            size_t src,pattern;if(!string_expression(base,src)||!string_expression(n->a()[1],pattern))return false;
+            id=reg();code.push_back({f->t=="find"?Op::StrFind:Op::StrRFind,id,src,pattern});return true;
+        }
         if(n->k()!="bin"||n->a().size()!=2)return false;
         Op op;if(n->t=="+")op=Op::Add;else if(n->t=="-")op=Op::Sub;else if(n->t=="*")op=Op::Mul;else return false;
         size_t x,y;if(!expression(n->a()[0],x)||!expression(n->a()[1],y))return false;
         id=reg();code.push_back({op,id,x,y});return true;
     }
     bool condition(N n,size_t& branch){
-        if(!n||n->k()!="bin"||n->a().size()!=2)return false;
-        Op op;if(n->t=="<")op=Op::Less;else if(n->t=="<=")op=Op::LessEq;else if(n->t==">")op=Op::Greater;else if(n->t==">=")op=Op::GreaterEq;else if(n->t=="==")op=Op::Eq;else if(n->t=="!=")op=Op::Ne;else return false;
-        size_t x,y;if(!expression(n->a()[0],x)||!expression(n->a()[1],y))return false;
-        branch=code.size();code.push_back({op,0,x,y});return true;
+        if(!n)return false;
+        if(n->k()=="bin"&&n->a().size()==2&&has({"<","<=",">",">=","==","!="},n->t)){
+            auto l=expr_type(n->a()[0]),r=expr_type(n->a()[1]);bool fp=l=="float"||r=="float";
+            if((l!="int"&&l!="float")||(r!="int"&&r!="float"))return false;
+            Op op;if(n->t=="<")op=fp?Op::FloatLess:Op::Less;else if(n->t=="<=")op=fp?Op::FloatLessEq:Op::LessEq;else if(n->t==">")op=fp?Op::FloatGreater:Op::Greater;else if(n->t==">=")op=fp?Op::FloatGreaterEq:Op::GreaterEq;else if(n->t=="==")op=fp?Op::FloatEq:Op::Eq;else op=fp?Op::FloatNe:Op::Ne;
+            size_t x,y;if(fp){if(!float_expression(n->a()[0],x)||!float_expression(n->a()[1],y))return false;}else if(!expression(n->a()[0],x)||!expression(n->a()[1],y))return false;
+            branch=code.size();code.push_back({op,0,x,y});return true;
+        }
+        if(expr_type(n)!="bool")return false;size_t id;if(!bool_expression(n,id))return false;branch=code.size();code.push_back({Op::BoolFalseJump,0,id});return true;
     }
     bool statement(N n){
         if(!n)return false;if(n->k()=="pass")return true;
+        if(n->k()=="if"){
+            vector<size_t> ends;
+            for(size_t i=0;i<n->a().size();i+=2){
+                size_t branch=0;bool test=bool(n->a()[i]);if(test&&!condition(n->a()[i],branch))return false;
+                for(auto& st:n->a()[i+1]->a())if(!statement(st))return false;
+                if(test){ends.push_back(code.size());code.push_back({Op::Jump,0});code[branch].d=code.size();}
+            }
+            for(size_t j:ends)code[j].d=code.size();return true;
+        }
         if(n->k()!="assign"||n->a().size()!=2||n->a()[0]->k()!="name")return false;
-        size_t dst,src;if(!resolve(n->a()[0]->t,dst)){if(resolve_string(n->a()[0]->t,dst))return string_statement(n,dst);return false;}if(!expression(n->a()[1],src))return false;
+        size_t dst,src;if(!resolve(n->a()[0]->t,dst)){if(resolve_string(n->a()[0]->t,dst))return string_statement(n,dst);if(resolve_float(n->a()[0]->t,dst))return float_statement(n,dst);if(resolve_bool(n->a()[0]->t,dst))return bool_statement(n,dst);return false;}if(!expression(n->a()[1],src))return false;
         if(bindings[dst]&&bindings[dst]->constant)return false;
         Op op;if(n->t=="=")op=Op::Move;else if(n->t=="+=")op=Op::Add;else if(n->t=="-=")op=Op::Sub;else if(n->t=="*=")op=Op::Mul;else return false;
         code.push_back({op,dst,op==Op::Move?src:dst,src});return true;
@@ -170,6 +281,12 @@ struct Plan {
             else dst.assign(src,p,ins.op==Op::StrLTrim?src.size()-p:q-p+1);
             break;
         }
+        case Op::StrReplace:{
+            const auto& pattern=strings[ins.b].value;const auto& replacement=strings[ins.c].value;
+            if(pattern.empty())throw Error("empty replacement pattern unsupported");
+            dst=src;size_t p=0;while((p=dst.find(pattern,p))!=string::npos){dst.replace(p,pattern.size(),replacement);p+=replacement.size();}
+            break;
+        }
         case Op::StrUpper:
             dst=src;for(char& c:dst)c=smanip_impl::upper(static_cast<unsigned char>(c));break;
         case Op::StrLower:
@@ -185,6 +302,8 @@ struct Plan {
     void flush(){
         for(size_t i=0;i<regs.size();++i)if(bindings[i]&&dirty[i])bindings[i]->v=integer(regs[i].value());
         for(size_t i=0;i<strings.size();++i)if(string_bindings[i]&&string_dirty[i])string_bindings[i]->v=text(strings[i].value);
+        for(size_t i=0;i<floats.size();++i)if(float_bindings[i]&&float_dirty[i])float_bindings[i]->v=num(floats[i].value);
+        for(size_t i=0;i<bools.size();++i)if(bool_bindings[i]&&bool_dirty[i])bool_bindings[i]->v=make_lumino_bool(bools[i].value);
     }
     void execute(){
         size_t pc=0;
@@ -196,8 +315,29 @@ struct Plan {
                 dirty[ins.d]=1;break;
             case Op::Add:case Op::Sub:case Op::Mul:
                 arithmetic(ins.op,regs[ins.d],regs[ins.a],regs[ins.b]);dirty[ins.d]=1;break;
-            case Op::StrMove:case Op::StrConcat:case Op::StrTrim:case Op::StrLTrim:case Op::StrRTrim:case Op::StrUpper:case Op::StrLower:case Op::StrCapitalize:case Op::StrSwapcase:
+            case Op::StrMove:case Op::StrConcat:case Op::StrTrim:case Op::StrLTrim:case Op::StrRTrim:case Op::StrUpper:case Op::StrLower:case Op::StrCapitalize:case Op::StrSwapcase:case Op::StrReplace:
                 execute_string(ins);break;
+            case Op::StrFind:case Op::StrRFind:{
+                const auto& s=strings[ins.a].value;const auto& p=strings[ins.b].value;
+                auto found=ins.op==Op::StrFind?s.find(p):s.rfind(p);
+                if(found==string::npos)regs[ins.d].set(int64_t(-1));else if(found<=static_cast<uint64_t>(INT64_MAX))regs[ins.d].set(static_cast<int64_t>(found));else regs[ins.d].set(cpp_int(found));
+                dirty[ins.d]=1;break;
+            }
+            case Op::IntToFloat:{auto& r=regs[ins.a];floats[ins.d].value=r.wide()?r.value().convert_to<double>():static_cast<double>(r.small.value);float_dirty[ins.d]=1;break;}
+            case Op::FloatMove:case Op::FloatAdd:case Op::FloatSub:case Op::FloatMul:case Op::FloatDiv:{
+                double x=floats[ins.a].value,y=floats[ins.b].value;
+                if(ins.op==Op::FloatDiv&&y==0.0)throw Error("ZeroDivisionError: division by zero");
+                floats[ins.d].value=ins.op==Op::FloatMove?x:ins.op==Op::FloatAdd?x+y:ins.op==Op::FloatSub?x-y:ins.op==Op::FloatMul?x*y:x/y;
+                float_dirty[ins.d]=1;break;
+            }
+            case Op::FloatLess:case Op::FloatLessEq:case Op::FloatGreater:case Op::FloatGreaterEq:case Op::FloatEq:case Op::FloatNe:{
+                double x=floats[ins.a].value,y=floats[ins.b].value;
+                bool yes=ins.op==Op::FloatLess?x<y:ins.op==Op::FloatLessEq?!(y<x):ins.op==Op::FloatGreater?y<x:ins.op==Op::FloatGreaterEq?!(x<y):ins.op==Op::FloatEq?x==y:x!=y;
+                if(!yes)pc=ins.d;break;
+            }
+            case Op::BoolMove:case Op::BoolNot:bools[ins.d].value=ins.op==Op::BoolMove?bools[ins.a].value:!bools[ins.a].value;bool_dirty[ins.d]=1;break;
+            case Op::BoolFalseJump:if(!bools[ins.a].value)pc=ins.d;break;
+            case Op::BoolTrueJump:if(bools[ins.a].value)pc=ins.d;break;
             case Op::Jump:pc=ins.d;break;
             case Op::Halt:return;
             default:{

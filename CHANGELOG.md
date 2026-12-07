@@ -1,3 +1,11 @@
+## 2.4.3 unified LVS preview
+
+- Replaced universal Val payload with type-specific objects throughout AST and native SDK.
+- Small integers use int64_t; arithmetic promotes to BigInt on overflow.
+- Direct list indexing avoids copying the list.
+- LVM: floats, bool, if/else, replace/find/rfind; --lvm-opcodes.
+- Native module ABI v4: rebuild existing binaries.
+
 ## LVS preview 1 — VS Code 2.4.3
 
 - Separate typed register banks with compact small integers, lazy BigInt and reusable strings.

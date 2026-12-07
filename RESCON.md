@@ -17,3 +17,5 @@ This stage supports Windows and Linux. It is monitoring only: no memory/time cap
 `rescon.vm_enabled()` indicates whether pure integer loop acceleration is enabled. `rescon.vm_loops()` counts completed accelerated loop invocations (not iterations). All process memory measurements include VM register and bytecode allocations. Set environment variable `LUMINO_VM=0` to compare with the original AST interpreter. This preview does not implement resource budgets.
 
 LVS preview also accelerates eligible typed string operations. All register banks are included in existing process memory metrics; see LVS.md. The VM remains optional with LUMINO_VM=0.
+
+2.4.3 uses unified LVS in both engines; LVM additionally supports eligible floating point, boolean, conditional and more string operations. Process memory metrics include both engines. See LVS.md.

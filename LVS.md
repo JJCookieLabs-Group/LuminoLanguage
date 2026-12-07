@@ -1,9 +1,7 @@
-# Lumino Value System (LVS) — preview 1
+# Lumino Value System — 2.4.3 unified preview
 
-LVS is an internal C++17 representation for the register VM. Each bank has a known type, so values do not need a string type tag or a universal Val allocation. SmallInt stores int64_t directly, BigInt is allocated only on overflow and released on demotion, and StringValue stores std::string directly. Float and Bool structures are defined but not executed by the VM yet.
+Both the AST and LVM use specialized value objects. Values carry a compact TypeID and only their own payload. A SmallInt stores int64_t; overflow promotes to BigInt. Strings, floats, bools, sequences, dictionaries, complex numbers, functions, classes, instances, modules, enums, callbacks and web elements have distinct payloads. VM banks continue to use unboxed registers. Old Val is a compatibility name for the abstract Value base, not the old aggregate.
 
-The compiler resolves eligible typed integer and string variables once per loop invocation. String opcodes cover copy, concatenation, trim/strip, lstrip, rstrip, upper, lower, capitalize and swapcase. Chained calls and loop-local temporaries reuse storage. Explicit .smanip methods require an initialized module; legacy direct methods retain their original semantics. Unicode case conversion is still ASCII-only, and trim uses the existing whitespace rules. Unsupported operations, functions, collection types and dynamic bindings use the AST interpreter.
+LVM adds FloatMove/Add/Sub/Mul/Div, IntToFloat, floating comparisons, BoolMove/Not and boolean branches, simple if/else blocks inside eligible loops, StrReplace, StrFind and StrRFind. Short-circuit AND/OR is supported for boolean operands. Unsupported expressions, dynamic bindings, calls, collection operations and complex control flow still fall back to the AST. Use --lvm-opcodes to list opcodes. Set LUMINO_VM=0 for AST parity.
 
-The VM writes back changed external variables at loop exit. Existing Val objects are not mutated in place. The VM's registers and temporaries are included in process-wide rescon memory metrics. rescon.vm_loops counts completed eligible loop invocations, not iterations. Set LUMINO_VM=0 for AST parity or benchmarking.
-
-This is not a public ABI change: native extensions, the AST and public Val layout stay unchanged. Float/bool execution, collections and full AST migration are future work. No memory caps or JIT are implemented.
+This does not eliminate all allocations: AST bindings and collections still hold shared_ptr<Value>, and function calls retain AST scopes. The native ABI has changed; rebuild all DLLs against the new SDK. No JIT or GC is added. Existing rescon process memory metrics apply to the whole runtime.
