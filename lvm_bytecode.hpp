@@ -6,7 +6,7 @@ enum class Op : uint8_t {
     Const,Load,Unary,Binary,Truth,Jump,JumpFalse,JumpTrue,Pop,
     Format,List,Tuple,Dict,GetAttr,GetIndex,Slice,Call,Select,Closure,
     Store,SetIndex,SetAttr,Multi,Declare,Import,Define,Enum,
-    IfBlock,While,For,Each,Special,Signal,Switch,Try,WebBlock,CallNamed,CompoundName,Nop
+    IfBlock,While,For,Each,Special,Signal,Switch,Try,WebBlock,CallNamed,CompoundName,CallNamedDirect,LoadLocal,Nop
 };
 struct Code; using P=shared_ptr<Code>;
 struct Function;
@@ -30,11 +30,11 @@ struct Instruction {
 };
 struct Code {vector<Instruction> ins;};
 struct Param {string name;vector<string> types;P fallback;};
-struct Function {string name,module,ret="any";bool cls=false;vector<Param> params;P body;};
+struct Function {string name,module,ret="any";bool cls=false;vector<Param> params;P body,fast_body;vector<string> fast_types;};
 inline P program(){return make_shared<Code>();}
 inline Instruction& emit(P p,Op op,string t=""){p->ins.emplace_back(op,std::move(t));return p->ins.back();}
 inline const char* opname(Op x){
-    static const char* names[]={"CONST","LOAD","UNARY","BINARY","TRUTH","JUMP","JUMP_FALSE","JUMP_TRUE","POP","FORMAT","LIST","TUPLE","DICT","GET_ATTR","GET_INDEX","SLICE","CALL","SELECT","CLOSURE","STORE","SET_INDEX","SET_ATTR","MULTI","DECLARE","IMPORT","DEFINE","ENUM","IF_BLOCK","WHILE","FOR","EACH","SPECIAL","SIGNAL","SWITCH","TRY","WEB_BLOCK","CALL_NAMED","COMPOUND_NAME","NOP"};
+    static const char* names[]={"CONST","LOAD","UNARY","BINARY","TRUTH","JUMP","JUMP_FALSE","JUMP_TRUE","POP","FORMAT","LIST","TUPLE","DICT","GET_ATTR","GET_INDEX","SLICE","CALL","SELECT","CLOSURE","STORE","SET_INDEX","SET_ATTR","MULTI","DECLARE","IMPORT","DEFINE","ENUM","IF_BLOCK","WHILE","FOR","EACH","SPECIAL","SIGNAL","SWITCH","TRY","WEB_BLOCK","CALL_NAMED","COMPOUND_NAME","CALL_NAMED_DIRECT","LOAD_LOCAL","NOP"};
     return names[static_cast<unsigned>(x)];
 }
 struct Compiler {
@@ -69,10 +69,26 @@ struct Compiler {
         for(size_t i=1;i<n->a().size();i++)c->args.push_back(arg(n->a()[i]));
         return c;
     }
+    void fast_function(const shared_ptr<Function>& f){
+        if(f->cls||f->params.size()>16||!f->body||f->body->ins.empty()||f->body->ins.size()>64)return;
+        const auto& last=f->body->ins.back();if(last.op!=Op::Signal||last.t!="return"||last.count!=1)return;
+        vector<string> names,types;for(auto& x:f->params){
+            if(x.fallback||x.types.size()!=1||has(names,x.name))return;
+            names.push_back(x.name);types.push_back(x.types[0]);
+        }
+        auto p=program();
+        for(size_t j=0;j+1<f->body->ins.size();j++){
+            auto i=f->body->ins[j];
+            if(i.op==Op::Load){auto it=find(names.begin(),names.end(),i.t);if(it==names.end())return;i.op=Op::LoadLocal;i.count=static_cast<size_t>(it-names.begin());}
+            else if(i.op!=Op::Const&&i.op!=Op::Unary&&i.op!=Op::Binary&&i.op!=Op::Truth&&i.op!=Op::Jump&&i.op!=Op::JumpFalse&&i.op!=Op::JumpTrue&&i.op!=Op::Pop)return;
+            p->ins.push_back(std::move(i));
+        }
+        f->fast_body=p;f->fast_types=std::move(types);
+    }
     shared_ptr<Function> function_def(N n){
         auto f=make_shared<Function>();f->name=n->t;f->module=n->u;f->cls=n->k()=="class";
         if(!f->cls){f->ret=n->names.at(0);for(auto& a:n->a()[0]->a())f->params.push_back({a->t,a->names,a->a().empty()?nullptr:expression(a->a()[0])});}
-        f->body=block(n->a()[1]);return f;
+        f->body=block(n->a()[1]);fast_function(f);return f;
     }
     void expr(N n,P p){
         if(!n){emit(p,Op::Const).constant=val();return;}
@@ -86,7 +102,7 @@ struct Compiler {
         if(k=="lambda"){
             auto f=make_shared<Function>();f->name="<lambda>";f->body=expression(a[0]);
             for(auto& x:n->names)f->params.push_back({x,{"any"},nullptr});
-            emit(f->body,Op::Signal,"return").count=1;emit(p,Op::Closure).fn=f;return;
+            emit(f->body,Op::Signal,"return").count=1;fast_function(f);emit(p,Op::Closure).fn=f;return;
         }
         if(k=="un"){expr(a[0],p);emit(p,Op::Unary,t);return;}
         if(k=="bin"){
@@ -100,7 +116,12 @@ struct Compiler {
         if(k=="index"){expr(a[0],p);expr(a[1],p);emit(p,Op::GetIndex);return;}
         if(k=="slice"){expr(a[0],p);expr(a[1],p);expr(a[2],p);auto& i=emit(p,Op::Slice);i.count=(a[1]?1:0)|(a[2]?2:0);return;}
         if(k=="call"){
-            if(a[0]->k()=="name"&&a[0]->t=="function"&&a.size()==3&&a[1]->k()!="named"&&a[2]->k()!="named"){expr(a[1],p);expr(a[2],p);emit(p,Op::CallNamed);return;}
+            if(a[0]->k()=="name"&&a[0]->t=="function"&&a.size()==3&&a[1]->k()!="named"&&a[2]->k()!="named"){
+                if(a[1]->k()=="format"&&a[2]->k()=="tuple"&&all_of(a[1]->a().begin(),a[1]->a().end(),[](const N& x){return x->k()=="str";})){
+                    string name;for(auto& x:a[1]->a())name+=x->t;for(auto& x:a[2]->a())expr(x,p);emit(p,Op::CallNamedDirect,name).count=a[2]->a().size();return;
+                }
+                expr(a[1],p);expr(a[2],p);emit(p,Op::CallNamed);return;
+            }
             emit(p,Op::Call).site=callsite(n);return;
         }
         if(k=="module"){
@@ -143,6 +164,22 @@ struct Compiler {
         if(first<p->ins.size())p->ins[first].line=n->line;
     }
 };
+// Empty per-iteration lexical scopes can be omitted only when there are
+// no declarations, closures or nested structured operations capturing them.
+inline bool scope_free(const P& p){
+    if(!p)return true;
+    for(auto& i:p->ins){
+        switch(i.op){
+        case Op::Declare:case Op::Import:case Op::Define:case Op::Enum:case Op::Closure:
+        case Op::For:case Op::While:case Op::Each:case Op::Try:case Op::WebBlock:return false;
+        default:break;
+        }
+        if(i.fn)return false;
+        if(i.site){if(!scope_free(i.site->receiver))return false;for(auto& a:i.site->args)if(!scope_free(a.code)||!scope_free(a.callback_name)||!scope_free(a.callback_args))return false;}
+        for(auto& b:i.blocks)if(!scope_free(b))return false;
+    }
+    return true;
+}
 inline void disassemble(const P& p,ostream& out,int depth=0){
     if(!p)return;string pad(depth*2,' ');
     for(size_t j=0;j<p->ins.size();j++){
@@ -151,7 +188,7 @@ inline void disassemble(const P& p,ostream& out,int depth=0){
         if(i.op==Op::Jump||i.op==Op::JumpFalse||i.op==Op::JumpTrue)out<<" -> "<<i.target;
         if(i.constant)out<<" "<<show(i.constant);if(i.site&&!i.site->name.empty())out<<" "<<i.site->name;
         out<<"\n";
-        if(i.fn){out<<pad<<"  function "<<i.fn->name<<"\n";for(auto& a:i.fn->params)disassemble(a.fallback,out,depth+1);disassemble(i.fn->body,out,depth+1);}
+        if(i.fn){out<<pad<<"  function "<<i.fn->name<<"\n";if(i.fn->fast_body){out<<pad<<"  indexed fast body\n";disassemble(i.fn->fast_body,out,depth+1);}for(auto& a:i.fn->params)disassemble(a.fallback,out,depth+1);disassemble(i.fn->body,out,depth+1);}
         if(i.site){disassemble(i.site->receiver,out,depth+1);for(auto& a:i.site->args){disassemble(a.code,out,depth+1);if(a.callback_name){disassemble(a.callback_name,out,depth+1);disassemble(a.callback_args,out,depth+1);}}}
         for(auto& b:i.blocks)disassemble(b,out,depth+1);
     }

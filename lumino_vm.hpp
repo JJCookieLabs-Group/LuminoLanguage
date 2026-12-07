@@ -12,8 +12,13 @@ inline R recipe(N n){
 }
 using Reg=lumino_lvs::IntRegister;
 using StringReg=lumino_lvs::StringValue;
-enum class Op:unsigned char {Move,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,Eq,Ne,Jump,Halt,StrMove,StrConcat,StrTrim,StrLTrim,StrRTrim,StrUpper,StrLower,StrCapitalize,StrSwapcase,StrReplace,StrFind,StrRFind,FloatMove,FloatAdd,FloatSub,FloatMul,FloatDiv,IntToFloat,FloatLess,FloatLessEq,FloatGreater,FloatGreaterEq,FloatEq,FloatNe,BoolMove,BoolNot,BoolFalseJump,BoolTrueJump,Mod,FloorDiv,BitAnd,BitOr,BitXor};
-struct Instruction {Op op;size_t d=0,a=0,b=0,c=0;};
+enum class Op:unsigned char {Move,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,Eq,Ne,Jump,Halt,StrMove,StrConcat,StrTrim,StrLTrim,StrRTrim,StrUpper,StrLower,StrCapitalize,StrSwapcase,StrReplace,StrFind,StrRFind,FloatMove,FloatAdd,FloatSub,FloatMul,FloatDiv,IntToFloat,FloatLess,FloatLessEq,FloatGreater,FloatGreaterEq,FloatEq,FloatNe,BoolMove,BoolNot,BoolFalseJump,BoolTrueJump,Mod,FloorDiv,BitAnd,BitOr,BitXor,AddJump,ListGetInt,ListAppendInt,ListSetInt,DictGetInt,DictSetInt};
+struct Instruction {
+    Op op;uint32_t d,a,b,c;
+    Instruction(Op op_,size_t d_=0,size_t a_=0,size_t b_=0,size_t c_=0):op(op_),d(static_cast<uint32_t>(d_)),a(static_cast<uint32_t>(a_)),b(static_cast<uint32_t>(b_)),c(static_cast<uint32_t>(c_)){
+        if(d_>UINT32_MAX||a_>UINT32_MAX||b_>UINT32_MAX||c_>UINT32_MAX)throw Error("LVM register program too large");
+    }
+};
 struct Plan {
     S context;
     vector<Instruction> code;
@@ -33,7 +38,30 @@ struct Plan {
     vector<Binding*> bool_bindings;
     vector<unsigned char> bool_dirty;
     map<string,size_t> bool_slots;
+    vector<V> collections;
+    map<string,size_t> collection_slots;
     bool smanip_ready;
+    bool resolve_collection(const string& name,size_t& id){
+        if(slots.count(name))return false;
+        auto found=collection_slots.find(name);if(found!=collection_slots.end()){id=found->second;return true;}
+        auto b=lookup(name);if(!b)return false;auto v=b->v;
+        // A specialization is valid only for integer sequences or string->integer dictionaries.
+        // No arbitrary calls or collection rebinding can occur in the same typed plan.
+        if(b->type=="lst"&&v->type_id==LVSId::List){
+            for(const auto& item:v->a())if(!item->is_integer())return false;
+        }else if(b->type=="dct"&&v->type_id==LVSId::Dict){
+            for(const auto& item:v->dict())if(item.first->type_id!=LVSId::String||!item.second->is_integer())return false;
+        }else return false;
+        id=collections.size();collections.push_back(v);collection_slots.emplace(name,id);return true;
+    }
+    static V box_int(const Reg& r){return r.wide()?integer(r.value()):integer_small(r.small.value);}
+    static void unbox_int(Reg& r,const V& v){if(v->type_id==LVSId::SmallInt)r.set(v->small_value());else r.set(asint(v));}
+    static size_t list_index(const Reg& index,size_t n){
+        if(index.wide())throw Error("integer too large for index");
+        auto j=index.small.value;
+        if(j<0){if(n>static_cast<size_t>(INT64_MAX))throw Error("IndexError: index out of bounds");j+=static_cast<int64_t>(n);}
+        if(j<0||static_cast<uint64_t>(j)>=n)throw Error("IndexError: index out of bounds");return static_cast<size_t>(j);
+    }
     size_t freg(double v=0,Binding* b=nullptr){size_t id=floats.size();floats.push_back({v});float_bindings.push_back(b);float_dirty.push_back(0);return id;}
     size_t breg(bool v=false,Binding* b=nullptr){size_t id=bools.size();bools.push_back({v});bool_bindings.push_back(b);bool_dirty.push_back(0);return id;}
     Binding* lookup(const string& name){
@@ -65,6 +93,7 @@ struct Plan {
             if(x=="string"&&y=="string"&&t=="+")return "string";
             if((x=="int"||x=="float")&&(y=="int"||y=="float"))return t=="/"||x=="float"||y=="float"?"float":"int";
         }
+        if(k=="index"&&n->a().size()==2&&n->a()[0]->k()=="name"){size_t c;if(resolve_collection(n->a()[0]->t,c))return "int";}
         if(k=="call"&&n->a().size()>=1){auto f=n->a()[0];if(f->k()=="attr"){if(f->t=="find"||f->t=="rfind")return "int";return "string";}}
         return "";
     }
@@ -198,6 +227,12 @@ struct Plan {
         if(!n)return false;
         if(n->k()=="name")return resolve(n->t,id);
         cpp_int v;if(literal(n,v)){id=reg(std::move(v));return true;}
+        if(n->k()=="index"&&n->a().size()==2&&n->a()[0]->k()=="name"){
+            size_t c,key;if(!resolve_collection(n->a()[0]->t,c))return false;
+            if(collections[c]->type_id==LVSId::List){if(!expression(n->a()[1],key))return false;id=reg();code.push_back({Op::ListGetInt,id,c,key});}
+            else {if(!string_expression(n->a()[1],key))return false;id=reg();code.push_back({Op::DictGetInt,id,c,key});}
+            return true;
+        }
         if(n->k()=="call"&&n->a().size()==2){
             auto f=n->a()[0];if(f->k()!="attr"||f->a().size()!=1)return false;
             auto base=f->a()[0];bool explicit_module=base->k()=="attr"&&base->t=="smanip"&&base->a().size()==1;
@@ -233,6 +268,19 @@ struct Plan {
             }
             for(size_t j:ends)code[j].d=code.size();return true;
         }
+        if(n->k()=="expr"&&n->a().size()==1){
+            auto e=n->a()[0];if(e->k()!="call"||e->a().size()!=2)return false;
+            auto fn=e->a()[0];if(fn->k()!="attr"||fn->t!="append"||fn->a().size()!=1||fn->a()[0]->k()!="name")return false;
+            size_t c,src;if(!resolve_collection(fn->a()[0]->t,c)||collections[c]->type_id!=LVSId::List||!expression(e->a()[1],src))return false;
+            code.push_back({Op::ListAppendInt,c,src});return true;
+        }
+        if(n->k()=="assign"&&n->t=="="&&n->a().size()==2&&n->a()[0]->k()=="index"){
+            auto lhs=n->a()[0];if(lhs->a().size()!=2||lhs->a()[0]->k()!="name")return false;
+            size_t c,src,key;if(!expression(n->a()[1],src)||!resolve_collection(lhs->a()[0]->t,c))return false;
+            if(collections[c]->type_id==LVSId::List){if(!expression(lhs->a()[1],key))return false;code.push_back({Op::ListSetInt,c,key,src});}
+            else{if(!string_expression(lhs->a()[1],key))return false;code.push_back({Op::DictSetInt,c,key,src});}
+            return true;
+        }
         if(n->k()!="assign"||n->a().size()!=2||n->a()[0]->k()!="name")return false;
         size_t dst,src;if(!resolve(n->a()[0]->t,dst)){if(resolve_string(n->a()[0]->t,dst))return string_statement(n,dst);if(resolve_float(n->a()[0]->t,dst))return float_statement(n,dst);if(resolve_bool(n->a()[0]->t,dst))return bool_statement(n,dst);return false;}if(!expression(n->a()[1],src))return false;
         if(bindings[dst]&&bindings[dst]->constant)return false;
@@ -251,12 +299,28 @@ struct Plan {
         if(!condition(n->a()[isfor?1:0],branch))return false;
         for(auto& st:n->a()[isfor?3:1]->a())if(!statement(st))return false;
         if(isfor&&!statement(n->a()[2]))return false;
+        // Fuse the final integer increment and the back-edge, retaining the
+        // original jump slot so existing branch targets remain valid.
+        if(isfor&&!code.empty()&&code.back().op==Op::Add){auto& last=code.back();last.op=Op::AddJump;last.c=static_cast<uint32_t>(top);}
         code.push_back({Op::Jump,top});
-        code[branch].d=code.size();code.push_back({Op::Halt});return true;
+        code[branch].d=static_cast<uint32_t>(code.size());code.push_back({Op::Halt});return true;
     }
     static int compare(const Reg& a,const Reg& b){
         if(!a.wide()&&!b.wide())return a.small.value<b.small.value?-1:a.small.value>b.small.value?1:0;
         auto x=a.value(),y=b.value();return x<y?-1:x>y?1:0;
+    }
+    template<Op O> static inline void basic_arithmetic(Reg& dest,const Reg& a,const Reg& b){
+#if defined(__GNUC__) || defined(__clang__)
+        if(!a.wide()&&!b.wide()){
+            int64_t r=0;bool overflow;
+            if constexpr(O==Op::Add)overflow=__builtin_add_overflow(a.small.value,b.small.value,&r);
+            else if constexpr(O==Op::Sub)overflow=__builtin_sub_overflow(a.small.value,b.small.value,&r);
+            else overflow=__builtin_mul_overflow(a.small.value,b.small.value,&r);
+            if(!overflow){dest.small.value=r;if(dest.wide())dest.large.reset();return;}
+        }
+#endif
+        auto x=a.value(),y=b.value();
+        if constexpr(O==Op::Add)dest.set(cpp_int(x+y));else if constexpr(O==Op::Sub)dest.set(cpp_int(x-y));else dest.set(cpp_int(x*y));
     }
     static void arithmetic(Op op,Reg& dest,const Reg& a,const Reg& b){
 #if defined(__GNUC__) || defined(__clang__)
@@ -329,8 +393,25 @@ struct Plan {
             case Op::Move:
                 if(ins.d!=ins.a){if(regs[ins.a].wide())regs[ins.d].set(regs[ins.a].value());else regs[ins.d].set(regs[ins.a].small.value);}
                 dirty[ins.d]=1;break;
-            case Op::Add:case Op::Sub:case Op::Mul:case Op::Mod:case Op::FloorDiv:case Op::BitAnd:case Op::BitOr:case Op::BitXor:
+            case Op::Add:basic_arithmetic<Op::Add>(regs[ins.d],regs[ins.a],regs[ins.b]);dirty[ins.d]=1;break;
+            case Op::Sub:basic_arithmetic<Op::Sub>(regs[ins.d],regs[ins.a],regs[ins.b]);dirty[ins.d]=1;break;
+            case Op::Mul:basic_arithmetic<Op::Mul>(regs[ins.d],regs[ins.a],regs[ins.b]);dirty[ins.d]=1;break;
+            case Op::AddJump:basic_arithmetic<Op::Add>(regs[ins.d],regs[ins.a],regs[ins.b]);dirty[ins.d]=1;pc=ins.c;break;
+            case Op::Mod:case Op::FloorDiv:case Op::BitAnd:case Op::BitOr:case Op::BitXor:
                 arithmetic(ins.op,regs[ins.d],regs[ins.a],regs[ins.b]);dirty[ins.d]=1;break;
+            case Op::ListGetInt:{const auto& items=collections[ins.a]->a();unbox_int(regs[ins.d],items[list_index(regs[ins.b],items.size())]);dirty[ins.d]=1;break;}
+            case Op::ListSetInt:{auto& items=collections[ins.d]->a();items[list_index(regs[ins.a],items.size())]=box_int(regs[ins.b]);break;}
+            case Op::ListAppendInt:collections[ins.d]->a().push_back(box_int(regs[ins.a]));break;
+            case Op::DictGetInt:{
+                const auto& items=collections[ins.a]->dict();const auto& key=strings[ins.b].value;bool found=false;
+                for(const auto& entry:items)if(entry.first->s()==key){unbox_int(regs[ins.d],entry.second);found=true;break;}
+                if(!found)throw Error("KeyError: "+key);dirty[ins.d]=1;break;
+            }
+            case Op::DictSetInt:{
+                auto& items=collections[ins.d]->dict();const auto& key=strings[ins.a].value;auto value=box_int(regs[ins.b]);bool found=false;
+                for(auto& entry:items)if(entry.first->s()==key){entry.second=value;found=true;break;}
+                if(!found)items.push_back({text(key),std::move(value)});break;
+            }
             case Op::StrMove:case Op::StrConcat:case Op::StrTrim:case Op::StrLTrim:case Op::StrRTrim:case Op::StrUpper:case Op::StrLower:case Op::StrCapitalize:case Op::StrSwapcase:case Op::StrReplace:
                 execute_string(ins);break;
             case Op::StrFind:case Op::StrRFind:{
@@ -340,10 +421,13 @@ struct Plan {
                 dirty[ins.d]=1;break;
             }
             case Op::IntToFloat:{auto& r=regs[ins.a];floats[ins.d].value=r.wide()?r.value().convert_to<double>():static_cast<double>(r.small.value);float_dirty[ins.d]=1;break;}
-            case Op::FloatMove:case Op::FloatAdd:case Op::FloatSub:case Op::FloatMul:case Op::FloatDiv:{
+            case Op::FloatAdd:floats[ins.d].value=floats[ins.a].value+floats[ins.b].value;float_dirty[ins.d]=1;break;
+            case Op::FloatSub:floats[ins.d].value=floats[ins.a].value-floats[ins.b].value;float_dirty[ins.d]=1;break;
+            case Op::FloatMul:floats[ins.d].value=floats[ins.a].value*floats[ins.b].value;float_dirty[ins.d]=1;break;
+            case Op::FloatMove:case Op::FloatDiv:{
                 double x=floats[ins.a].value,y=floats[ins.b].value;
                 if(ins.op==Op::FloatDiv&&y==0.0)throw Error("ZeroDivisionError: division by zero");
-                floats[ins.d].value=ins.op==Op::FloatMove?x:ins.op==Op::FloatAdd?x+y:ins.op==Op::FloatSub?x-y:ins.op==Op::FloatMul?x*y:x/y;
+                floats[ins.d].value=ins.op==Op::FloatMove?x:x/y;
                 float_dirty[ins.d]=1;break;
             }
             case Op::FloatLess:case Op::FloatLessEq:case Op::FloatGreater:case Op::FloatGreaterEq:case Op::FloatEq:case Op::FloatNe:{
@@ -356,10 +440,15 @@ struct Plan {
             case Op::BoolTrueJump:if(bools[ins.a].value)pc=ins.d;break;
             case Op::Jump:pc=ins.d;break;
             case Op::Halt:return;
+            case Op::Less:if(compare(regs[ins.a],regs[ins.b])>=0)pc=ins.d;break;
+            case Op::LessEq:if(compare(regs[ins.a],regs[ins.b])>0)pc=ins.d;break;
+            case Op::Greater:if(compare(regs[ins.a],regs[ins.b])<=0)pc=ins.d;break;
+            case Op::GreaterEq:if(compare(regs[ins.a],regs[ins.b])<0)pc=ins.d;break;
+            case Op::Eq:if(compare(regs[ins.a],regs[ins.b])!=0)pc=ins.d;break;
+            case Op::Ne:if(compare(regs[ins.a],regs[ins.b])==0)pc=ins.d;break;
             default:{
-                int c=compare(regs[ins.a],regs[ins.b]);
-                bool yes=ins.op==Op::Less?c<0:ins.op==Op::LessEq?c<=0:ins.op==Op::Greater?c>0:ins.op==Op::GreaterEq?c>=0:ins.op==Op::Eq?c==0:c!=0;
-                if(!yes)pc=ins.d;break;
+                throw Error("invalid typed LVM opcode");
+
             }
             }
         }

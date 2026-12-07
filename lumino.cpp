@@ -46,7 +46,7 @@ while(true){q=p();if(q=="."){take();a=node("attr",id(),{a});continue;}if(q=="(")
 #include "filemgr.hpp"
 #include "os_module.hpp"
 #include "native_loader.hpp"
-struct Runtime{rescon_impl::Controller resources;bool vm_enabled=lumino_vm::enabled();uint64_t vm_loops=0,lvm_instructions=0,lvm_generic_loops=0;map<string,shared_ptr<NativeModule>> extensions;S root=scope();map<string,V> modules;set<string> loading;fs::path source,base;mt19937_64 rng{random_device{}()};int line=0;Runtime(fs::path s,fs::path b):source(s),base(b){builtins(root);}void builtins(S s){for(string n:{"tuple","set","bytes","complex","byte","char"})declare(s,n,"any",native([n](A a){if(n=="byte"||n=="char"){if(a.size()!=1)throw Error("expected one argument");return check(a[0],n);}if(n=="complex"){if(a.size()>2)throw Error("expected at most two arguments");auto v=val("complex");v->z()={a.empty()?0:real(a[0]),a.size()<2?0:real(a[1])};return v;}if(a.size()>1)throw Error("expected at most one argument");A b=a.empty()?A{}:iterable(a[0]);if(n=="set"){A r;for(auto&x:b){bool found=false;for(auto&y:r)found|=equal(x,y);if(!found)r.push_back(x);}b=r;}if(n=="bytes")for(auto&x:b)check(x,"byte");return arr(b,n);}));}
+struct Runtime{rescon_impl::Controller resources;bool vm_enabled=lumino_vm::enabled();uint64_t vm_loops=0,lvm_instructions=0,lvm_generic_loops=0,lvm_fast_calls=0;map<string,shared_ptr<NativeModule>> extensions;S root=scope();map<string,V> modules;set<string> loading;fs::path source,base;mt19937_64 rng{random_device{}()};int line=0;Runtime(fs::path s,fs::path b):source(s),base(b){builtins(root);}void builtins(S s){for(string n:{"tuple","set","bytes","complex","byte","char"})declare(s,n,"any",native([n](A a){if(n=="byte"||n=="char"){if(a.size()!=1)throw Error("expected one argument");return check(a[0],n);}if(n=="complex"){if(a.size()>2)throw Error("expected at most two arguments");auto v=val("complex");v->z()={a.empty()?0:real(a[0]),a.size()<2?0:real(a[1])};return v;}if(a.size()>1)throw Error("expected at most one argument");A b=a.empty()?A{}:iterable(a[0]);if(n=="set"){A r;for(auto&x:b){bool found=false;for(auto&y:r)found|=equal(x,y);if(!found)r.push_back(x);}b=r;}if(n=="bytes")for(auto&x:b)check(x,"byte");return arr(b,n);}));}
 V functionv(const shared_ptr<lvm::Function>& f,S s){
     auto v=val(f->cls?"class":"function");v->s()=f->name;v->bytecode()=f;v->scope()=s;return v;
 }
@@ -59,7 +59,12 @@ V call(V f,A a){
         obj->scope()->cleanup();if(obj->scope()->data.count("init"))call(obj->scope()->get("init"),std::move(a));else if(!a.empty())throw Error("class has no constructor");return obj;
     }
     if(f->k()!="function")throw Error("not callable");
-    auto def=f->bytecode();auto s=scope(f->scope());const auto& ps=def->params;
+    auto def=f->bytecode();
+    if(def->fast_body&&a.size()==def->params.size()){
+        for(size_t j=0;j<a.size();j++)a[j]=check(a[j],def->fast_types[j]);
+        ++lvm_fast_calls;return check(execute(def->fast_body,nullptr,{},false,&a),def->ret);
+    }
+    auto s=scope(f->scope());const auto& ps=def->params;
     if(a.size()>ps.size())throw Error("too many arguments");
     for(size_t i=0;i<ps.size();i++){const auto& p=ps[i];if(i>=a.size()&&!p.fallback)throw Error("missing argument "+p.name);declare(s,p.name,dtype(p.types),i<a.size()?a[i]:execute(p.fallback,s),has(p.types,"const"),has(p.types,"tmp"));}
     V r=val();try{execute(def->body,s);}catch(Jump& j){if(j.k!="return"){s->cleanup();throw Error("loop target not inside this function");}r=j.v;}catch(...){s->cleanup();throw;}s->cleanup();return check(r,def->ret);
@@ -86,6 +91,7 @@ else if(n=="rescon"){
     add("lvm_enabled",native([](A a){rescon_impl::arity(a,0);return make_lumino_bool(true);}));
     add("lvm_instructions",native([this](A a){rescon_impl::arity(a,0);return integer(lvm_instructions);}));
     add("lvm_generic_loops",native([this](A a){rescon_impl::arity(a,0);return integer(lvm_generic_loops);}));
+    add("lvm_fast_calls",native([this](A a){rescon_impl::arity(a,0);return integer(lvm_fast_calls);}));
     add("is_initialized",native([this](A a){rescon_impl::arity(a,1);auto i=modules.find(stringval(a[0]));return make_lumino_bool(i!=modules.end()&&i->second->ready());}));
 }
 else {throw Error("unknown native module "+n);}
@@ -197,19 +203,25 @@ void set_attr(V o,const string& name,V v){
     if(o->k()!="instance"||!o->scope()->data.count(name))throw Error("unknown attribute");put(o->scope(),name,v);
 }
 void blockrun(const lvm::P& p,S parent){auto s=scope(parent);try{execute(p,s);}catch(...){s->cleanup();throw;}s->cleanup();}
-string loop(const lvm::P& p,S s,const string& k){
-    try{execute(p,s);}catch(Jump& j){s->cleanup();if(j.target==k&&(j.k=="break"||j.k=="continue"))return j.k;throw;}catch(...){s->cleanup();throw;}s->cleanup();return "";
+string loop(const lvm::P& p,S s,const string& k,bool reuse=false){
+    try{execute(p,s);}catch(Jump& j){if(!reuse)s->cleanup();if(j.target==k&&(j.k=="break"||j.k=="continue"))return j.k;throw;}catch(...){if(!reuse)s->cleanup();throw;}if(!reuse)s->cleanup();return "";
 }
-V execute(const lvm::P& p,S s,A stack={},bool class_body=false){
+V execute(const lvm::P& p,S s,A stack={},bool class_body=false,const A* locals=nullptr){
     using O=lvm::Op;
+    if(!p)throw Error("missing LVM program");
+    if(stack.empty()&&p->ins.size()==1){
+        const auto& i=p->ins[0];if(i.op==O::Const||i.op==O::Load||i.op==O::LoadLocal){++lvm_instructions;if(i.line)line=i.line;
+            if(i.op==O::Const)return i.constant;if(i.op==O::LoadLocal){if(!locals)throw Error("missing local frame");return locals->at(i.count);}return s->get(i.t);}
+    }
     auto pop=[&](){if(stack.empty())throw Error("LVM stack underflow");V v=std::move(stack.back());stack.pop_back();return v;};
     auto take=[&](size_t n){if(n>stack.size())throw Error("LVM stack underflow");A r(stack.end()-n,stack.end());stack.resize(stack.size()-n);return r;};
-    if(!p)throw Error("missing LVM program");size_t pc=0;
+    size_t pc=0;
     while(pc<p->ins.size()){
         const auto& i=p->ins[pc++];++lvm_instructions;if(i.line)line=i.line;
         switch(i.op){
         case O::Const:stack.push_back(i.constant);break;
         case O::Load:stack.push_back(s->get(i.t));break;
+        case O::LoadLocal:if(!locals)throw Error("missing local frame");stack.push_back(locals->at(i.count));break;
         case O::Unary:{auto v=pop();if(i.t=="NOT"||i.t=="!")stack.push_back(make_lumino_bool(!truth(v)));else if(i.t=="BNOT")stack.push_back(integer(~asint(v)));else if(i.t=="+")stack.push_back(v);else stack.push_back(op("-",integer_small(0),v));break;}
         case O::Binary:{auto b=pop(),a=pop();stack.push_back(op(i.t,a,b));break;}
         case O::Truth:{auto v=pop();stack.push_back(make_lumino_bool(truth(v)));break;}
@@ -230,9 +242,10 @@ V execute(const lvm::P& p,S s,A stack={},bool class_body=false){
         }
         case O::Call:case O::Select:stack.push_back(invoke_site(*i.site,s));break;
         case O::CallNamed:{auto args=pop(),name=pop();stack.push_back(call(s->get(stringval(name)),tupleargs(args)));break;}
+        case O::CallNamedDirect:{auto args=take(i.count);stack.push_back(call(s->get(i.t),std::move(args)));break;}
         case O::Closure:stack.push_back(functionv(i.fn,s));break;
         case O::Store:put(s,i.t,pop());break;
-        case O::CompoundName:{auto rhs=pop();put(s,i.t,op(i.u,s->get(i.t),rhs));break;}
+        case O::CompoundName:{auto rhs=pop();auto& b=s->binding(i.t);if(b.v->type_id==LVSId::Unset)throw Error("uninitialized variable "+i.t);auto result=op(i.u,b.v,rhs);if(b.constant)throw Error("Cannot modify constant "+i.t);b.v=check(result,b.type);break;}
         case O::SetIndex:{auto k=pop(),o=pop(),v=pop();set_index(o,k,v);break;}
         case O::SetAttr:{auto o=pop(),v=pop();set_attr(o,i.t,v);break;}
         case O::Multi:{
@@ -260,8 +273,8 @@ V execute(const lvm::P& p,S s,A stack={},bool class_body=false){
             // Typed compiler may decline; both paths execute bytecode only.
             if(vm_enabled&&i.typed_recipe&&lumino_vm::try_loop(i.typed_recipe,s,modules.count("smanip")&&modules.at("smanip")->ready())){++vm_loops;break;}
             ++lvm_generic_loops;
-            if(i.op==O::While){while(truth(execute(i.blocks[0],s)))if(loop(i.blocks[1],scope(s),"while")=="break")break;}
-            else{auto q=scope(s);execute(i.blocks[0],q);while(truth(execute(i.blocks[1],q))){if(loop(i.blocks[3],scope(q),"for")=="break")break;execute(i.blocks[2],q);}q->cleanup();}
+            if(i.op==O::While){bool reuse=lvm::scope_free(i.blocks[1]);while(truth(execute(i.blocks[0],s)))if(loop(i.blocks[1],reuse?s:scope(s),"while",reuse)=="break")break;}
+            else{auto q=scope(s);execute(i.blocks[0],q);bool reuse=lvm::scope_free(i.blocks[3]);while(truth(execute(i.blocks[1],q))){if(loop(i.blocks[3],reuse?q:scope(q),"for",reuse)=="break")break;execute(i.blocks[2],q);}q->cleanup();}
             break;
         }
         case O::Each:{++lvm_generic_loops;for(auto& v:iterable(execute(i.blocks[0],s))){auto q=scope(s);declare(q,i.t,dtype(i.names),v);if(loop(i.blocks[1],q,"for")=="break")break;}break;}
@@ -299,7 +312,7 @@ int main(int argc,char**argv){
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8); SetConsoleCP(CP_UTF8);
 #endif
-    fs::path base=executable_dir(argv[0]);lpm_paths::installation_root()=base;try{vector<string>a(argv+1,argv+argc);if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.4.4 — full LVM console\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a()){if(st->k()=="expr"){auto v=r.execute(lvm::Compiler().expression(st->a()[0]),r.root);if(v->k()!="void")cout<<show(v)<<'\n';}else r.execute(lvm::Compiler().statement(st),r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<e.what()<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
+    fs::path base=executable_dir(argv[0]);lpm_paths::installation_root()=base;try{vector<string>a(argv+1,argv+argc);if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.4.5 — full LVM console\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a()){if(st->k()=="expr"){auto v=r.execute(lvm::Compiler().expression(st->a()[0]),r.root);if(v->k()!="void")cout<<show(v)<<'\n';}else r.execute(lvm::Compiler().statement(st),r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<e.what()<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
     if(a.size()!=1)throw Error("--benchmark takes no arguments");
     Runtime r(fs::current_path(),base);
     auto ready=chrono::steady_clock::now();
@@ -339,7 +352,7 @@ lumlan.cprint("CPU time (s): ",rescon.cpu_time(),"\n")
     cout<<"Engine initialization since main (ms): "<<chrono::duration<double,milli>(ready-main_start).count()<<"\n";
     cout<<"Benchmark lex + parse (ms): "<<chrono::duration<double,milli>(parsed-ready).count()<<"\n";
     r.run(code,r.root);cout<<"VM loops executed: "<<r.vm_loops<<"\nGeneric LVM loops: "<<r.lvm_generic_loops<<"\nGeneric LVM instructions: "<<r.lvm_instructions<<"\n";return 0;
-}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.4.4 (full LVM + unified LVS, native C++17)\n";return 0;}if(a[0]=="--lvm-opcodes"){cout<<"Generic LVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::Nop);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTyped LVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor\n";return 0;}if(a[0]=="--lvm-disassemble"){
+}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.4.5 (optimized LVM + unified LVS, native C++17)\n";return 0;}if(a[0]=="--lvm-opcodes"){cout<<"Generic LVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::Nop);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTyped LVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt\n";return 0;}if(a[0]=="--lvm-disassemble"){
     if(a.size()!=2)throw Error("--lvm-disassemble requires FILE.lmno");
     auto p=lvm::Compiler().block(Parser(readfile(fs::u8path(a[1]))).seq());
     lvm::disassemble(p,cout);return 0;

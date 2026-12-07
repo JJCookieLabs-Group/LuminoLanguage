@@ -1,3 +1,11 @@
+## 2.4.5 LVM optimization
+
+- Compact typed opcodes, specialized arithmetic handlers, fused integer back-edge.
+- Typed integer list get/set/append and string-key integer dictionary get/set.
+- Indexed parameters for simple functions, direct named calls and fewer temporary scopes.
+- New rescon fast-call counter and regression tests in both LVM modes.
+- No syntax changes; ABI v5 retained.
+
 ## 2.4.4 Full LVM
 
 - Removed AST execution; generic stack bytecode for the entire parser grammar.

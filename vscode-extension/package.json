@@ -2,7 +2,7 @@
   "name": "lumino-syntax",
   "displayName": "Lumino Language",
   "description": "Lumino native runtime with smanip, LPM 0.2 and module development SDK",
-  "version": "2.4.4",
+  "version": "2.4.5",
   "publisher": "jjcookielabs",
   "engines": {
     "vscode": "^1.85.0"
