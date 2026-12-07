@@ -1,0 +1,35 @@
+addm //rescon//
+rescon.init()
+var a:(int)=0
+for(i:(int)=0,i<100000,i++):{a+=i}
+assert(a==4999950000)
+var i:(int)=77
+for(i:(int)=0,i<3,i++):{a-=i}
+assert(i==77)
+assert(a==4999949997)
+var x:(int)=9223372036854775807
+for(j:(int)=0,j<2,j++):{x+=1}
+assert(x==9223372036854775809)
+for(j:(int)=0,j<3,j++):{x-=1}
+assert(x==9223372036854775806)
+var y:(int)=-9223372036854775808
+for(j:(int)=0,j<1,j++):{y-=1}
+assert(y==-9223372036854775809)
+var z:(int)=4611686018427387904
+for(j:(int)=0,j<2,j++):{z*=2}
+assert(z==18446744073709551616)
+var q:(int)=0
+while(q<7):{q=q+1}
+assert(q==7)
+var count:(int)=0
+for(j:(int)=0,j<0,j++):{count+=1}
+assert(count==0)
+var c:(const int)=7
+for(j:(int)=0,j<0,j++):{c+=1}
+assert(c==7)
+try:{for(j:(int)=0,j<1,j++):{c+=1} raise("expected const error")} except():{assert(c==7)}
+var message:(string)=""
+for(j:(int)=0,j<3,j++):{message+="x"}
+assert(message=="xxx")
+if(rescon.vm_enabled()):{assert(rescon.vm_loops()==8)}
+else():{assert(rescon.vm_loops()==0)}

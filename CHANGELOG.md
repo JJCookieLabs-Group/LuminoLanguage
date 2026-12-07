@@ -1,3 +1,11 @@
+## 2.4-dev1 — experimental LuminoVM / VS Code 2.4.2
+
+- Compile eligible integer for/while loops into in-memory register bytecode.
+- Checked 64-bit arithmetic with arbitrary precision overflow fallback; no native ABI changes.
+- Unsupported constructs use the original AST interpreter. Set LUMINO_VM=0 to disable the VM.
+- rescon retains process-wide monitoring and exposes VM loop counts. No hard resource caps yet.
+- Added parity/overflow tests and comparative CI benchmark.
+
 ## 2.4-dev1 — VS Code 2.4.1 benchmark
 
 - `lumino --benchmark` measures loop iterations, string transformations, process memory, module initialization, internal startup and lex/parse times.
