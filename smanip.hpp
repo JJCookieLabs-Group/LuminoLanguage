@@ -11,7 +11,7 @@ inline bool space(unsigned char c){return c==' '||c=='\t'||c=='\n'||c=='\r'||c==
 inline char upper(unsigned char c){return low(c)?char(c-'a'+'A'):char(c);}
 inline char lower(unsigned char c){return up(c)?char(c-'A'+'a'):char(c);}
 inline V apply(V v,const string& n,const A& a){
-    const string& s=v->s;
+    const string& s=v->s();
     if(conversion(n)){arity(a,0,0);return lumino_data::convert(s,n);}
     if(n=="len"){arity(a,0,0);return integer(iterable(v).size());}
     if(n=="contains"||n=="find"||n=="rfind"||n=="count"||n=="startswith"||n=="endswith"||n=="removeprefix"||n=="removesuffix"){
@@ -29,7 +29,7 @@ inline V apply(V v,const string& n,const A& a){
     if(n=="upper"||n=="lower"||n=="capitalize"||n=="swapcase"){
         arity(a,0,0);string r=s;for(size_t i=0;i<r.size();++i){unsigned char c=r[i];r[i]=n=="upper"?upper(c):n=="lower"?lower(c):n=="capitalize"?(i==0?upper(c):lower(c)):(up(c)?lower(c):upper(c));}return text(r);
     }
-    if(n=="reverse"){arity(a,0,0);auto chars=iterable(v);string r;for(auto i=chars.rbegin();i!=chars.rend();++i)r+=(*i)->s;return text(r);}
+    if(n=="reverse"){arity(a,0,0);auto chars=iterable(v);string r;for(auto i=chars.rbegin();i!=chars.rend();++i)r+=(*i)->s();return text(r);}
     if(n=="isdigit"||n=="isalpha"||n=="isalnum"||n=="isspace"||n=="islower"||n=="isupper"){
         arity(a,0,0);if(s.empty())return make_lumino_bool(false);bool seen=false;for(unsigned char c:s){bool u=up(c),l=low(c),d=digit(c);if(n=="islower"||n=="isupper"){if((n=="islower"&&u)||(n=="isupper"&&l))return make_lumino_bool(false);seen|=u||l;continue;}if(!(n=="isdigit"?d:n=="isalpha"?(u||l):n=="isalnum"?(u||l||d):space(c)))return make_lumino_bool(false);}return make_lumino_bool(n=="islower"||n=="isupper"?seen:true);
     }

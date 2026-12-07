@@ -1,0 +1,213 @@
+#pragma once
+// Shared runtime objects: one tag and only the fields used by that type.
+using LVSId=lumino_lvs::TypeID;
+using LVSDict=vector<pair<V,V>>;
+using LVSNativeFn=function<V(A)>;
+struct Value {
+    const LVSId type_id;
+    explicit Value(LVSId id):type_id(id){}
+    virtual ~Value()=default;
+    virtual V clone() const=0;
+    const string& k() const {
+        static const string names[]={"void","int","int","float","string","bool","lst","tuple","set","bytes","dct","complex","native","function","class","instance","module","enum","enumval","unset","named","smanip_view","web_callback","web_element"};
+        return names[static_cast<unsigned>(type_id)];
+    }
+    bool is_integer() const {return type_id==LVSId::SmallInt||type_id==LVSId::BigInt;}
+    bool has_sequence() const {switch(type_id){case LVSId::List:case LVSId::Tuple:case LVSId::Set:case LVSId::Bytes:case LVSId::Named:case LVSId::WebCallback:case LVSId::WebElement:return true;default:return false;}}
+    virtual cpp_int i() const {throw Error("expected integer storage");}
+    virtual int64_t small_value() const {throw Error("expected small integer storage");}
+    virtual string label() const {return "";}
+    virtual string& s(){throw Error("invalid LVS field: s for "+k());}
+    virtual double& d(){throw Error("invalid LVS field: d for "+k());}
+    virtual bool& b(){throw Error("invalid LVS field: b for "+k());}
+    virtual A& a(){throw Error("invalid LVS field: a for "+k());}
+    virtual LVSDict& dict(){throw Error("invalid LVS field: dict for "+k());}
+    virtual S& scope(){throw Error("invalid LVS field: scope for "+k());}
+    virtual N& code(){throw Error("invalid LVS field: code for "+k());}
+    virtual V& parent(){throw Error("invalid LVS field: parent for "+k());}
+    virtual LVSNativeFn& fn(){throw Error("invalid LVS field: fn for "+k());}
+    virtual complex<double>& z(){throw Error("invalid LVS field: z for "+k());}
+    virtual bool& ready(){throw Error("invalid LVS field: ready for "+k());}
+};
+template<class T,LVSId ID> struct LVSObject:Value {
+    LVSObject():Value(ID){}
+    V clone() const override {return make_shared<T>(static_cast<const T&>(*this));}
+};
+struct LVSVoid:LVSObject<LVSVoid,LVSId::Void> {
+
+
+};
+struct LVSSmallInt:LVSObject<LVSSmallInt,LVSId::SmallInt> {
+    int64_t value_=0;
+
+    cpp_int i() const override {return cpp_int(value_);}
+    int64_t small_value() const override {return value_;}
+};
+struct LVSBigInt:LVSObject<LVSBigInt,LVSId::BigInt> {
+    cpp_int value_=0;
+
+    cpp_int i() const override {return cpp_int(value_);}
+};
+struct LVSFloat:LVSObject<LVSFloat,LVSId::Float> {
+    double d_=0;
+    double& d() override {return d_;}
+};
+struct LVSString:LVSObject<LVSString,LVSId::String> {
+    string s_={};
+    string& s() override {return s_;}
+    string label() const override {return s_;}
+};
+struct LVSBool:LVSObject<LVSBool,LVSId::Bool> {
+    bool b_=false;
+    bool& b() override {return b_;}
+};
+struct LVSList:LVSObject<LVSList,LVSId::List> {
+    A a_={};
+    A& a() override {return a_;}
+};
+struct LVSTuple:LVSObject<LVSTuple,LVSId::Tuple> {
+    A a_={};
+    A& a() override {return a_;}
+};
+struct LVSSet:LVSObject<LVSSet,LVSId::Set> {
+    A a_={};
+    A& a() override {return a_;}
+};
+struct LVSBytes:LVSObject<LVSBytes,LVSId::Bytes> {
+    A a_={};
+    A& a() override {return a_;}
+};
+struct LVSDict:LVSObject<LVSDict,LVSId::Dict> {
+    LVSDict dict_={};
+    LVSDict& dict() override {return dict_;}
+};
+struct LVSComplex:LVSObject<LVSComplex,LVSId::Complex> {
+    complex<double> z_={};
+    complex<double>& z() override {return z_;}
+};
+struct LVSNative:LVSObject<LVSNative,LVSId::Native> {
+    LVSNativeFn fn_={};
+    LVSNativeFn& fn() override {return fn_;}
+};
+struct LVSFunction:LVSObject<LVSFunction,LVSId::Function> {
+    string s_={};
+    S scope_={};
+    N code_={};
+    V parent_={};
+    string& s() override {return s_;}
+    S& scope() override {return scope_;}
+    N& code() override {return code_;}
+    V& parent() override {return parent_;}
+    string label() const override {return s_;}
+};
+struct LVSClass:LVSObject<LVSClass,LVSId::Class> {
+    string s_={};
+    S scope_={};
+    N code_={};
+    V parent_={};
+    string& s() override {return s_;}
+    S& scope() override {return scope_;}
+    N& code() override {return code_;}
+    V& parent() override {return parent_;}
+    string label() const override {return s_;}
+};
+struct LVSInstance:LVSObject<LVSInstance,LVSId::Instance> {
+    string s_={};
+    S scope_={};
+    V parent_={};
+    string& s() override {return s_;}
+    S& scope() override {return scope_;}
+    V& parent() override {return parent_;}
+    string label() const override {return s_;}
+};
+struct LVSModule:LVSObject<LVSModule,LVSId::Module> {
+    string s_={};
+    S scope_={};
+    N code_={};
+    bool ready_=false;
+    string& s() override {return s_;}
+    S& scope() override {return scope_;}
+    N& code() override {return code_;}
+    bool& ready() override {return ready_;}
+    string label() const override {return s_;}
+};
+struct LVSEnum:LVSObject<LVSEnum,LVSId::Enum> {
+    S scope_={};
+    S& scope() override {return scope_;}
+};
+struct LVSEnumValue:LVSObject<LVSEnumValue,LVSId::EnumValue> {
+    string s_={};
+    uint64_t value_=0;
+    string& s() override {return s_;}
+    string label() const override {return s_;}
+    cpp_int i() const override {return cpp_int(value_);}
+};
+struct LVSUnset:LVSObject<LVSUnset,LVSId::Unset> {
+
+
+};
+struct LVSNamed:LVSObject<LVSNamed,LVSId::Named> {
+    string s_={};
+    A a_={};
+    string& s() override {return s_;}
+    A& a() override {return a_;}
+    string label() const override {return s_;}
+};
+struct LVSStringView:LVSObject<LVSStringView,LVSId::StringView> {
+    V parent_={};
+    V& parent() override {return parent_;}
+};
+struct LVSWebCallback:LVSObject<LVSWebCallback,LVSId::WebCallback> {
+    V parent_={};
+    A a_={};
+    V& parent() override {return parent_;}
+    A& a() override {return a_;}
+};
+struct LVSWebElement:LVSObject<LVSWebElement,LVSId::WebElement> {
+    string s_={};
+    S scope_={};
+    A a_={};
+    bool b_=false;
+    string& s() override {return s_;}
+    S& scope() override {return scope_;}
+    A& a() override {return a_;}
+    bool& b() override {return b_;}
+    string label() const override {return s_;}
+};
+inline V val(string k="void"){
+    if(k=="void")return make_shared<LVSVoid>();
+    if(k=="int")return make_shared<LVSSmallInt>();
+    if(k=="float")return make_shared<LVSFloat>();
+    if(k=="string")return make_shared<LVSString>();
+    if(k=="bool")return make_shared<LVSBool>();
+    if(k=="lst")return make_shared<LVSList>();
+    if(k=="tuple")return make_shared<LVSTuple>();
+    if(k=="set")return make_shared<LVSSet>();
+    if(k=="bytes")return make_shared<LVSBytes>();
+    if(k=="dct")return make_shared<LVSDict>();
+    if(k=="complex")return make_shared<LVSComplex>();
+    if(k=="native")return make_shared<LVSNative>();
+    if(k=="function")return make_shared<LVSFunction>();
+    if(k=="class")return make_shared<LVSClass>();
+    if(k=="instance")return make_shared<LVSInstance>();
+    if(k=="module")return make_shared<LVSModule>();
+    if(k=="enum")return make_shared<LVSEnum>();
+    if(k=="enumval")return make_shared<LVSEnumValue>();
+    if(k=="unset")return make_shared<LVSUnset>();
+    if(k=="named")return make_shared<LVSNamed>();
+    if(k=="smanip_view")return make_shared<LVSStringView>();
+    if(k=="web_callback")return make_shared<LVSWebCallback>();
+    if(k=="web_element")return make_shared<LVSWebElement>();
+    throw Error("unknown LVS type "+k);
+}
+inline V integer_small(int64_t i){auto v=make_shared<LVSSmallInt>();v->value_=i;return v;}
+inline V integer(cpp_int i){
+    if(i>=INT64_MIN&&i<=INT64_MAX)return integer_small(i.convert_to<int64_t>());
+    auto v=make_shared<LVSBigInt>();v->value_=std::move(i);return v;
+}
+inline V num(double d){auto v=make_shared<LVSFloat>();v->d_=d;return v;}
+inline V make_lumino_bool(bool b){auto v=make_shared<LVSBool>();v->b_=b;return v;}
+inline V text(string s){auto v=make_shared<LVSString>();v->s_=std::move(s);return v;}
+inline V arr(A a={},string k="lst"){auto v=val(k);v->a()=std::move(a);return v;}
+inline V native(LVSNativeFn f){auto v=make_shared<LVSNative>();v->fn_=std::move(f);return v;}
+inline V enum_value(string s,uint64_t i){auto v=make_shared<LVSEnumValue>();v->s_=std::move(s);v->value_=i;return v;}

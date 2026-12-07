@@ -1,7 +1,7 @@
 #pragma once
-// Internal value representation; the public native module ABI still uses Val.
+// Shared LVS type IDs and unboxed VM register representation.
 namespace lumino_lvs {
-enum class TypeID: uint8_t {Void=0,SmallInt=1,BigInt=2,Float=3,String=4,Bool=5};
+enum class TypeID: uint8_t {Void=0,SmallInt=1,BigInt=2,Float=3,String=4,Bool=5,List=6,Tuple=7,Set=8,Bytes=9,Dict=10,Complex=11,Native=12,Function=13,Class=14,Instance=15,Module=16,Enum=17,EnumValue=18,Unset=19,Named=20,StringView=21,WebCallback=22,WebElement=23};
 // The bank/structure determines the type, so no redundant per-value tag.
 struct SmallInt {static constexpr TypeID type_id=TypeID::SmallInt;int64_t value=0;};
 struct BigInt {static constexpr TypeID type_id=TypeID::BigInt;cpp_int value;};

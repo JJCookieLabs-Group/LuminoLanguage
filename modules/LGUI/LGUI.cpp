@@ -28,13 +28,13 @@ string utf8(const wstring& w){
 void argc(const A& a,size_t lo,size_t hi){if(a.size()<lo||a.size()>hi)throw Error("LGUI: incorrect number of arguments");}
 int number(V v,int lo,int hi){auto x=asint(v);if(x<lo||x>hi)throw Error("LGUI: integer out of range");return x.convert_to<int>();}
 int argnum(const A& a,size_t i,int fallback,int lo,int hi){return i<a.size()?number(a[i],lo,hi):fallback;}
-bool boolean(V v){if(v->k!="bool")throw Error("LGUI: expected bool");return v->b;}
+bool boolean(V v){if(v->k()!="bool")throw Error("LGUI: expected bool");return v->b();}
 struct Widget{HWND h;string kind;};
 struct Event{int id;string kind;};
 struct Callback{V fn;A args;};
 Callback bindCallback(const A& a,size_t pos){
     auto f=a.at(pos);
-    if(f->k!="function"&&f->k!="native")throw Error("LGUI: pass a function reference without calling it");
+    if(f->k()!="function"&&f->k()!="native")throw Error("LGUI: pass a function reference without calling it");
     return {f,a.size()>pos+1?tupleargs(a[pos+1]):A{}};
 }
 struct State {
@@ -132,7 +132,7 @@ struct State {
         require();argc(a,3,5);
         // Dropdown takes a list of strings; slider/progressbar take an integer value.
         wstring caption;vector<wstring> choices;int value=0;
-        if(kind=="dropdown"){if(a[0]->k!="lst"&&a[0]->k!="tuple")throw Error("LGUI: dropdown requires a list or tuple of strings");for(auto& x:a[0]->a)choices.push_back(wide(stringval(x)));if(choices.size()>10000)throw Error("LGUI: too many choices");}
+        if(kind=="dropdown"){if(a[0]->k()!="lst"&&a[0]->k()!="tuple")throw Error("LGUI: dropdown requires a list or tuple of strings");for(auto& x:a[0]->a())choices.push_back(wide(stringval(x)));if(choices.size()>10000)throw Error("LGUI: too many choices");}
         else if(kind=="slider"||kind=="progressbar")value=number(a[0],0,100);
         else caption=wide(stringval(a[0]));
         int x=number(a[1],-8192,8192),y=number(a[2],-8192,8192),w=argnum(a,3,kind=="label"?240:180,1,8192),h=argnum(a,4,kind=="textarea"?100:kind=="dropdown"?180:28,1,8192);
@@ -218,7 +218,7 @@ struct State {
         if(k=="stopTimer"){argc(a,1,1);require();if(!timers.erase(n))throw Error("LGUI: invalid timer");KillTimer(window,n);callbacks.erase(n);return val();}
         if(k=="on"||k=="onClick"){
             argc(a,2,3);require();if(!timers.count(n))widget(n);
-            if(a[1]->k=="void"){if(a.size()==3&&!tupleargs(a[2]).empty())throw Error("LGUI: unbind requires an empty tuple");callbacks.erase(n);}
+            if(a[1]->k()=="void"){if(a.size()==3&&!tupleargs(a[2]).empty())throw Error("LGUI: unbind requires an empty tuple");callbacks.erase(n);}
             else{auto cb=bindCallback(a,1);callbacks.insert_or_assign(n,move(cb));}return val();
         }
         auto& w=widget(n);HWND h=w.h;

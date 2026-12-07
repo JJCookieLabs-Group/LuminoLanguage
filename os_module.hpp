@@ -58,7 +58,7 @@ inline map<string,V> os_functions(){
     f["remove"]=files.at("delete"); f["unlink"]=f["remove"];
     add("mkdir",1,[](A a){if(!fs::create_directory(file_path(a[0])))throw Error("FileExistsError: directory exists");return val();});
     f["makedirs"]=native([](A a){if(a.empty()||a.size()>2)throw Error("OS.makedirs(path, exist_ok)");auto p=file_path(a[0]);bool ok=a.size()==2&&truth(a[1]);if(!fs::create_directories(p)&&!ok)throw Error("FileExistsError: directory exists");return val();});
-    f["listdir"]=native([files](A a){if(a.empty())a={text(".")};return files.at("listdir")->fn(a);});
+    f["listdir"]=native([files](A a){if(a.empty())a={text(".")};return files.at("listdir")->fn()(a);});
     f["getenv"]=native([](A a){if(a.empty()||a.size()>2)throw Error("OS.getenv(name, default)");auto n=stringval(a[0]);if(n.empty()||n.find('=')!=string::npos||n.find('\0')!=string::npos)throw Error("invalid environment name");auto p=getenv(n.c_str());return p?text(p):(a.size()==2?a[1]:val());});
     auto envname=[](V v){auto n=stringval(v);if(n.empty()||n.find('=')!=string::npos||n.find('\0')!=string::npos)throw Error("invalid environment name");return n;};
     add("putenv",2,[envname](A a){auto n=envname(a[0]),v=stringval(a[1]);if(v.find('\0')!=string::npos)throw Error("invalid environment value");
@@ -83,8 +83,8 @@ inline map<string,V> os_functions(){
 #endif
         if(env)for(auto p=env;*p;++p){string entry=*p;auto i=entry.find('=',1);if(i!=string::npos)dictput(d,text(entry.substr(0,i)),text(entry.substr(i+1)));}return d;});
     add("system",1,[](A a){auto cmd=stringval(a[0]);if(cmd.find('\0')!=string::npos)throw Error("invalid command");return integer(std::system(cmd.c_str()));});
-    auto path=val("module");path->s="OS.path";path->scope=scope();path->ready=true;
-    auto pathadd=[&](string n,V v){declare(path->scope,n,"any",v,true);};
+    auto path=val("module");path->s()="OS.path";path->scope()=scope();path->ready()=true;
+    auto pathadd=[&](string n,V v){declare(path->scope(),n,"any",v,true);};
     for(auto n:{"exists","isfile","isdir","islink","basename","dirname","join"})pathadd(n,files.at(n));
     pathadd("abspath",files.at("absolute"));pathadd("realpath",files.at("resolve"));pathadd("isabs",files.at("isabsolute"));pathadd("getsize",files.at("size"));pathadd("getmtime",files.at("modified"));pathadd("getatime",files.at("accessed"));
     pathadd("normpath",native([](A a){if(a.size()!=1)throw Error("normpath expects one argument");auto p=file_path(a[0]);return text(p.empty()?".":p.lexically_normal().make_preferred().u8string());}));
@@ -97,7 +97,7 @@ inline map<string,V> os_functions(){
         auto h=getenv("HOME");
 #endif
         if(h&&*h)return text(string(h)+s.substr(1));}return text(s);}));
-    f["environ"]=f["getenviron"]->fn({});
+    f["environ"]=f["getenviron"]->fn()({});
     f["path"]=path;
     return f;
 }
