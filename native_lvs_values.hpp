@@ -1,7 +1,7 @@
 #pragma once
 // Shared runtime objects: one tag and only the fields used by that type.
 using LVSId=lumino_lvs::TypeID;
-using LVSDict=vector<pair<V,V>>;
+using LVSDictEntries=vector<pair<V,V>>;
 using LVSNativeFn=function<V(A)>;
 struct Value {
     const LVSId type_id;
@@ -21,7 +21,7 @@ struct Value {
     virtual double& d(){throw Error("invalid LVS field: d for "+k());}
     virtual bool& b(){throw Error("invalid LVS field: b for "+k());}
     virtual A& a(){throw Error("invalid LVS field: a for "+k());}
-    virtual LVSDict& dict(){throw Error("invalid LVS field: dict for "+k());}
+    virtual LVSDictEntries& dict(){throw Error("invalid LVS field: dict for "+k());}
     virtual S& scope(){throw Error("invalid LVS field: scope for "+k());}
     virtual N& code(){throw Error("invalid LVS field: code for "+k());}
     virtual V& parent(){throw Error("invalid LVS field: parent for "+k());}
@@ -78,8 +78,8 @@ struct LVSBytes:LVSObject<LVSBytes,LVSId::Bytes> {
     A& a() override {return a_;}
 };
 struct LVSDict:LVSObject<LVSDict,LVSId::Dict> {
-    LVSDict dict_={};
-    LVSDict& dict() override {return dict_;}
+    LVSDictEntries dict_={};
+    LVSDictEntries& dict() override {return dict_;}
 };
 struct LVSComplex:LVSObject<LVSComplex,LVSId::Complex> {
     complex<double> z_={};
