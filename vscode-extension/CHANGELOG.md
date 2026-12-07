@@ -1,3 +1,7 @@
+## VS Code 2.3.3
+
+- Integrated smanip namespace, completion, hover and documentation.
+
 # Changelog
 
 ## VS Code 2.3.2

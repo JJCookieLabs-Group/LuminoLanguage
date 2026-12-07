@@ -1,4 +1,4 @@
-# Lumino 2.3-dev3 language reference
+# Lumino 2.3-dev1 language reference
 
 This reference covers the native development preview. See NATIVE.md for compatibility gaps and FILEMGR.md for file operations. The 2.2 Python release remains the reference for features not yet ported.
 
@@ -51,7 +51,7 @@ m.init()
 var pi:(float)=m.pi
 ```
 
-`addm` registers only. `.init()` makes all public members available and keeps state. `from #module# use {...}` can access a member without initializing the entire module. Standard modules: lumlan, math, random, time, filemgr, OS (automatically initialized). Custom modules can live beside the entry source or in modules/. See NATIVE.md for selective-loading limitations. lumWebsite is an external native module installed using LPM 0.2. See WEBSITE.md and NATIVE-SDK.md.
+`addm` registers only. `.init()` makes all public members available and keeps state. `from #module# use {...}` can access a member without initializing the entire module. Standard modules: lumlan, math, random, time, filemgr, OS, smanip. Custom modules can live beside the entry source or in modules/. See NATIVE.md for selective-loading limitations. lumWebsite is not ported.
 
 ## Commands
 
@@ -71,3 +71,7 @@ var pair:(tuple)="(1,2)".tuple()
 ```
 
 `.dict()` / `.dct()`, `.list()` / `.lst()`, `.tuple()`, `.set()`, `.bytes()`, `.int()`, `.float()`, `.bool()`, `.byte()`, `.char()`, `.complex()`, `.str()`, `.string()` and `.value()` are available. `.value()` infers the type of the parsed data. `dict` and `list` are method aliases only; declarations still use `dct` and `lst`. JSON booleans/null and Lumino TRUE/FALSE/VOID are accepted. Tuples, sets, single-quoted data and nested literals are supported. `.bytes()` expects integers 0–255, `.complex()` accepts a number or a pair (real, imaginary), `.char()` requires one character, and `.bool()` accepts boolean literals or 0/1. Old `.int`, `.float`, `.bool`, `.str` and `.string` property conversions retain their previous semantics; in particular `.bool` uses truthiness, but `.bool()` parses text. No code, expressions, variable references or function calls are evaluated. Malformed input and type mismatches raise errors. Data parser limits: 1 MiB, depth 64, 10,000 nodes, 4,096 characters per numeric literal.
+
+## String manipulation module
+
+Import `addm //smanip//` and call `smanip.init()` to use `value.smanip.method(...)`. See [SMANIP.md](SMANIP.md) for all methods, conversions and compatibility notes.

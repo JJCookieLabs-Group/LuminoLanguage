@@ -44,7 +44,7 @@ The included `.github/workflows/native-windows.yml` builds, tests and uploads `L
 
 ## Status
 
-Implemented core types, big integers, control flow, tuple arguments, classes, interpolation, REPL and six built-in modules: lumlan, math, random, time, filemgr and OS; lumWebsite is an installable native plug-in. Delayed initialization and selective imports are supported, with limitations described in NATIVE.md.
+Implemented core types, big integers, control flow, tuple arguments, classes, interpolation, REPL and seven built-in modules: lumlan, math, random, time, filemgr, OS and smanip; lumWebsite is an installable native plug-in. Delayed initialization and selective imports are supported, with limitations described in NATIVE.md.
 
 ## lumWebsite
 
@@ -55,3 +55,5 @@ Install the matching native package with `lpm install lumWebsite` once published
 ## Native packages and OS
 
 See [NATIVE-SDK.md](NATIVE-SDK.md) for the private C++17 preview ABI and [OS.md](OS.md) for Python-inspired system functions. Native packages execute with user privileges. Use matched builds only.
+
+See [SMANIP.md](SMANIP.md) for the built-in string manipulation namespace.

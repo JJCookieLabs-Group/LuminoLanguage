@@ -1,3 +1,7 @@
+## 2.3-dev3 — smanip / VS Code 2.3.3
+
+- Integrated smanip namespace for string processing and data conversions, explicitly initialized. Existing direct string methods remain compatible.
+
 ## 2.3-dev3 / LPM 0.2.0-dev1
 
 ## String conversions / VS Code 2.3.1

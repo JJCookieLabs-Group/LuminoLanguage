@@ -1,14 +1,15 @@
 'use strict';
-const {modules,docs,apiMethods}=require('./members.json');
+const {modules,docs,apiMethods,stringMethods}=require('./members.json');
 const keywords='addm as from use var if else while for in break continue pass return try except finally default switch case raise assert exit enum lambda extends class self AND OR NOT BAND BOR XOR BNOT LSHIFT RSHIFT TRUE FALSE VOID NULL int float string str bool lst dct void any tmp global const byte bytes char tuple set complex function'.split(' ');
 function aliases(source){const map=Object.create(null);for(const m of source.matchAll(/\baddm\s+\/\/([A-Za-z_]\w*)\/\/(?:\s+as\s+\/\/([A-Za-z_]\w*)\/\/)?/g))map[m[2]||m[1]]=m[1];return map;}
 const conversions={dict:'Parse a data object into dct',dct:'Alias of dict()',list:'Parse a sequence into lst',lst:'Alias of list()',tuple:'Convert parsed collection to tuple',set:'Convert parsed collection to unique values',bytes:'Convert collection of integers 0–255 into bytes',int:'Parse a decimal integer',float:'Parse a finite number',bool:'Parse TRUE/FALSE, true/false, 0/1',byte:'Parse an integer 0–255',char:'Require exactly one character',complex:'Parse a number or pair (real, imaginary)',value:'Parse any supported literal without executing code',str:'Return the string unchanged',string:'Return the string unchanged'};
-function conversionItems(){return Object.entries(conversions).map(([name,doc])=>({name,kind:'member',doc:name+'() — '+doc+' (Lumino string)'}));}
+function conversionItems(){return [{name:'smanip',kind:'member',doc:'Integrated string manipulation namespace (initialize smanip first)'},...Object.entries(conversions).map(([name,doc])=>({name,kind:'member',doc:name+'() — '+doc+' (legacy direct string conversion)'}))];}
 function isString(source,name){return [...source.matchAll(/\bvar\s+([A-Za-z_]\w*)\s*:\s*\((?:const\s+|tmp\s+|global\s+)*(?:string|str)\)/g)].some(m=>m[1]===name)||[...source.matchAll(/\bvar\s+([A-Za-z_]\w*)\s*=\s*["']/g)].some(m=>m[1]===name);}
 function candidates(source,prefix,local={}){
  const map=aliases(source),names=[...new Set([...Object.keys(modules).filter(x=>!x.includes('.')),...Object.keys(local)])];
  const entry=(name,mod)=>({name,kind:'member',doc:docs[`${mod}.${name}`]||`${mod}.${name} — Lumino 2.3-dev3`});
  if(/\baddm\s+\/\/\w*$/.test(prefix)||/\bfrom\s+#\w*$/.test(prefix))return names.map(name=>({name,kind:'module'}));
+ if(/\.smanip\.\w*$/.test(prefix))return stringMethods.map(n=>entry(n,'smanip'));
  if(/\b[A-Za-z_]\w*\.api\.\w*$/.test(prefix))return apiMethods.map(name=>({name,kind:'member',doc:docs[`api.${name}`]}));
  const p=prefix.match(/\b([A-Za-z_]\w*)\.path\.\w*$/);if(p&&(map[p[1]]||p[1])==='OS')return modules['OS.path'].map(n=>entry(n,'OS.path'));
  if(/['"]\.\w*$/.test(prefix))return conversionItems();
@@ -17,5 +18,5 @@ function candidates(source,prefix,local={}){
  const symbols=[...source.matchAll(/\bvar\s+([A-Za-z_]\w*)/g)].map(m=>m[1]);const funcs=[...source.matchAll(/\bdefin\s*\(\s*(?:name\s*:\s*\(string\)\s*=\s*)?"([A-Za-z_]\w*)"/g)].map(m=>m[1]);
  return [...new Set(keywords)].map(name=>({name,kind:'keyword'})).concat(Object.keys(map).map(name=>({name,kind:'module'})),[...new Set(symbols)].map(name=>({name,kind:'variable'})),[...new Set(funcs)].map(name=>({name,kind:'member'})));
 }
-function hover(source,word,prefix){if(conversions[word]&&/['"]\.$/.test(prefix))return word+'() — '+conversions[word];if(/\b[A-Za-z_]\w*\.api\.$/.test(prefix))return docs[`api.${word}`];const a=aliases(source),p=prefix.match(/\b([A-Za-z_]\w*)\.path\.$/);if(p&&(a[p[1]]||p[1])==='OS')return docs[`OS.path.${word}`];const m=prefix.match(/\b([A-Za-z_]\w*)\.$/);if(!m)return;const mod=a[m[1]]||m[1];if(isString(source,m[1])&&conversions[word]&&!a[m[1]])return word+'() — '+conversions[word];return docs[`${mod}.${word}`]||((modules[mod]||[]).includes(word)?`${mod}.${word} — Lumino 2.3-dev3`:undefined);}
+function hover(source,word,prefix){if(/\.smanip\.$/.test(prefix))return docs[`smanip.${word}`];if(conversions[word]&&/['"]\.$/.test(prefix))return word+'() — '+conversions[word];if(/\b[A-Za-z_]\w*\.api\.$/.test(prefix))return docs[`api.${word}`];const a=aliases(source),p=prefix.match(/\b([A-Za-z_]\w*)\.path\.$/);if(p&&(a[p[1]]||p[1])==='OS')return docs[`OS.path.${word}`];const m=prefix.match(/\b([A-Za-z_]\w*)\.$/);if(!m)return;const mod=a[m[1]]||m[1];if(isString(source,m[1])&&conversions[word]&&!a[m[1]])return word+'() — '+conversions[word];return docs[`${mod}.${word}`]||((modules[mod]||[]).includes(word)?`${mod}.${word} — Lumino 2.3-dev3`:undefined);}
 module.exports={aliases,candidates,hover};

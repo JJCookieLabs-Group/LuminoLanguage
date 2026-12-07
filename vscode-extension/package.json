@@ -1,8 +1,8 @@
 {
   "name": "lumino-syntax",
   "displayName": "Lumino Language",
-  "description": "Lumino 2.3-dev3 native runtime with string conversions, LPM 0.2 and module development SDK; automatic Windows user PATH setup",
-  "version": "2.3.2",
+  "description": "Lumino native runtime with smanip, LPM 0.2 and module development SDK",
+  "version": "2.3.3",
   "publisher": "jjcookielabs",
   "engines": {
     "vscode": "^1.85.0"

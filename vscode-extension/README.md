@@ -1,6 +1,6 @@
-# Lumino Language 2.3.2 — Module Developer Preview
+# Lumino Language 2.3.3 — Module Developer Preview
 
-This VSIX updates `jjcookielabs.lumino-syntax` to the **Lumino 2.3-dev3** engine and **LPM 0.2.0-dev1**. The extension version is 2.3.2; the engine is still a development preview. Windows x64 bundles the matching GitHub Actions native distribution, including GCC runtime DLLs and an optional local lumWebsite package. No Python required. Linux and other hosts must supply compatible `lumino` and `lpm` executables via PATH or settings; native plug-ins currently target Windows/Linux only.
+This VSIX updates `jjcookielabs.lumino-syntax` to the **Lumino 2.3-dev3** engine and **LPM 0.2.0-dev1**. The extension version is 2.3.3; the engine is still a development preview. Windows x64 bundles the matching GitHub Actions native distribution, including GCC runtime DLLs and an optional local lumWebsite package. No Python required. Linux and other hosts must supply compatible `lumino` and `lpm` executables via PATH or settings; native plug-ins currently target Windows/Linux only.
 
 ## Usage
 
@@ -60,3 +60,7 @@ var pair:(tuple)="(1,2)".tuple()
 ## Windows terminal PATH (2.3.2)
 
 After installing or updating the VSIX, reload VS Code in a trusted local Windows x64 window. The extension adds its bundled `runtime/windows-x64` directory to the current user's PATH, without administrator rights, copying binaries, or using setx. New terminals launched from refreshed Windows Explorer can run `lumino` and `lpm` from any folder. Restart existing terminal hosts if necessary. The previous managed entry is replaced on extension upgrade; independently configured entries are preserved. Windows machine PATH entries may take precedence. `Lumino: Add Bundled Runtime to PATH` repairs the entry. `Lumino: Remove Bundled Runtime from PATH` removes the managed entry and disables automatic setup; use this before uninstalling. VS Code has no install/uninstall lifecycle hook for this action: setup runs on activation/startup, not merely when the VSIX file is copied. Remote hosts and untrusted workspaces are skipped.
+
+## smanip (2.3.3)
+
+Import `addm //smanip//`, initialize `smanip.init()`, and use `text.smanip.upper()` and other methods. See [SMANIP.md](docs/SMANIP.md).
