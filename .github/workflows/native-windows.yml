@@ -50,6 +50,7 @@ jobs:
           ctest --test-dir build --output-on-failure
           cmake --install build --prefix dist
           ./dist/lumino.exe --version
+          ./dist/lumino.exe --benchmark
           ./dist/lpm.exe --version
           objdump -p dist/lpm.exe | grep 'DLL Name'
           objdump -p dist/lumino.exe | grep 'DLL Name' || true
@@ -68,12 +69,12 @@ jobs:
       - name: Package tested VS Code extension
         shell: pwsh
         run: |
-          python scripts/package_vsix.py dist lumino-syntax-2.4.0-dev1.vsix
+          python scripts/package_vsix.py dist lumino-syntax-2.4.1-dev1.vsix
           if ($LASTEXITCODE -ne 0) { throw 'VSIX packaging failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-VSIX-2.4.0-dev1-windows-x64
-          path: lumino-syntax-2.4.0-dev1.vsix
+          name: Lumino-VSIX-2.4.1-dev1-windows-x64
+          path: lumino-syntax-2.4.1-dev1.vsix
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:

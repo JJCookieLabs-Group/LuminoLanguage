@@ -1,3 +1,8 @@
+## 2.4-dev1 — VS Code 2.4.1 benchmark
+
+- `lumino --benchmark` measures loop iterations, string transformations, process memory, module initialization, internal startup and lex/parse times.
+- VS Code command `Lumino: Run Benchmark`. Measurements depend on hardware; lex/parse is not C++ compilation time.
+
 ## 2.4-dev1 — Resource Control Update (preview)
 
 - Portable package layout: internal metadata in `packages/int`, LPM installs in `packages/ext` (empty on fresh distributions).

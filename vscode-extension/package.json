@@ -2,7 +2,7 @@
   "name": "lumino-syntax",
   "displayName": "Lumino Language",
   "description": "Lumino native runtime with smanip, LPM 0.2 and module development SDK",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "publisher": "jjcookielabs",
   "engines": {
     "vscode": "^1.85.0"
@@ -162,6 +162,11 @@
       {
         "command": "lumino.removeFromPath",
         "title": "Remove Bundled Runtime from PATH",
+        "category": "Lumino"
+      },
+      {
+        "command": "lumino.benchmark",
+        "title": "Run Benchmark",
         "category": "Lumino"
       }
     ],
@@ -359,7 +364,8 @@
     "onCommand:lumino.sdk",
     "onStartupFinished",
     "onCommand:lumino.addToPath",
-    "onCommand:lumino.removeFromPath"
+    "onCommand:lumino.removeFromPath",
+    "onCommand:lumino.benchmark"
   ],
   "keywords": [
     "lumino",

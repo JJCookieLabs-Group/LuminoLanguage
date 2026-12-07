@@ -1,0 +1,31 @@
+addm //lumlan//
+addm //rescon//
+lumlan.init()
+rescon.init()
+var baseline:(int)=rescon.memory()
+var start:(float)=rescon.elapsed()
+addm //math//
+math.init()
+var module_ms:(float)=(rescon.elapsed()-start)*1000
+var n:(int)=100000
+var total:(int)=0
+start=rescon.elapsed()
+for(i:(int)=0,i<n,i++):{total+=i}
+var loop_seconds:(float)=rescon.elapsed()-start
+assert(total==4999950000)
+addm //smanip//
+smanip.init()
+var sample:(string)="  Lumino Resource Control  "
+var result:(string)=""
+start=rescon.elapsed()
+for(j:(int)=0,j<10000,j++):{result=sample.smanip.trim().smanip.upper()}
+var string_seconds:(float)=rescon.elapsed()-start
+assert(result=="LUMINO RESOURCE CONTROL")
+lumlan.cprint("LUMINO BENCHMARK\n")
+lumlan.cprint("Loop iterations/s: ",n/loop_seconds,"\n")
+lumlan.cprint("String transformations/s: ",10000/string_seconds,"\n")
+lumlan.cprint("Baseline RAM (bytes): ",baseline,"\n")
+lumlan.cprint("Peak RAM (bytes): ",rescon.memory_peak(),"\n")
+lumlan.cprint("Math import + init (ms): ",module_ms,"\n")
+lumlan.cprint("Runtime elapsed (s): ",rescon.elapsed(),"\n")
+lumlan.cprint("CPU time (s): ",rescon.cpu_time(),"\n")

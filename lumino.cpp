@@ -151,7 +151,48 @@ fs::path executable_dir(const char* arg){
     return fs::absolute(arg).parent_path();
 }
 int main(int argc,char**argv){
+    const auto main_start=chrono::steady_clock::now();
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8); SetConsoleCP(CP_UTF8);
 #endif
-    fs::path base=executable_dir(argv[0]);lpm_paths::installation_root()=base;try{vector<string>a(argv+1,argv+argc);if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.4-dev1 — native C++17 console\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a){if(st->k=="expr"){auto v=r.ev(st->a[0],r.root);if(v->k!="void")cout<<show(v)<<'\n';}else r.step(st,r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<e.what()<<'\n';buf.clear();}}return 0;}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.4-dev1 (native C++17)\n";return 0;}if(a[0]=="--help"||a[0]=="-h"){cout<<"lumino [run|check] FILE.lmno [--check]\nlumino new PROJECT | docs | --version\nNo arguments: interactive console.\n";return 0;}if(a[0]=="docs"){auto p=base/"LANGUAGE.md";if(!fs::exists(p))p=base.parent_path()/"LANGUAGE.md";cout<<readfile(p);return 0;}if(a[0]=="new"){if(a.size()!=2||fs::exists(a[1]))throw Error("new requires a nonexistent directory");fs::create_directories(a[1]);ofstream f(fs::path(a[1])/"main.lmno");f<<"addm //lumlan//\nlumlan.init()\nlumlan.cprint(\"Hello World!\\n\")\n";return 0;}bool checkonly=a[0]=="check"||find(a.begin(),a.end(),"--check")!=a.end();if(a[0]=="run"||a[0]=="check")a.erase(a.begin());if(a.empty())throw Error("expected source file");fs::path path=fs::absolute(fs::u8path(a[0]));if(path.extension()!=".lmno")throw Error("expected .lmno file");auto tree=Parser(readfile(path)).seq();if(checkonly){cout<<"Syntax OK\n";return 0;}Runtime r(path.parent_path(),base);r.run(tree,r.root);return 0;}catch(Exit&e){return e.code;}catch(Jump&j){cerr<<"LuminoError: invalid "<<j.k<<" target "<<j.target<<'\n';}catch(exception&e){cerr<<"LuminoError: "<<e.what()<<'\n';}return 1;}
+    fs::path base=executable_dir(argv[0]);lpm_paths::installation_root()=base;try{vector<string>a(argv+1,argv+argc);if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.4-dev1 — native C++17 console\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a){if(st->k=="expr"){auto v=r.ev(st->a[0],r.root);if(v->k!="void")cout<<show(v)<<'\n';}else r.step(st,r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<e.what()<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
+    if(a.size()!=1)throw Error("--benchmark takes no arguments");
+    Runtime r(fs::current_path(),base);
+    auto ready=chrono::steady_clock::now();
+    auto code=Parser(R"LMBENCH(addm //lumlan//
+addm //rescon//
+lumlan.init()
+rescon.init()
+var baseline:(int)=rescon.memory()
+var start:(float)=rescon.elapsed()
+addm //math//
+math.init()
+var module_ms:(float)=(rescon.elapsed()-start)*1000
+var n:(int)=100000
+var total:(int)=0
+start=rescon.elapsed()
+for(i:(int)=0,i<n,i++):{total+=i}
+var loop_seconds:(float)=rescon.elapsed()-start
+assert(total==4999950000)
+addm //smanip//
+smanip.init()
+var sample:(string)="  Lumino Resource Control  "
+var result:(string)=""
+start=rescon.elapsed()
+for(j:(int)=0,j<10000,j++):{result=sample.smanip.trim().smanip.upper()}
+var string_seconds:(float)=rescon.elapsed()-start
+assert(result=="LUMINO RESOURCE CONTROL")
+lumlan.cprint("LUMINO BENCHMARK\n")
+lumlan.cprint("Loop iterations/s: ",n/loop_seconds,"\n")
+lumlan.cprint("String transformations/s: ",10000/string_seconds,"\n")
+lumlan.cprint("Baseline RAM (bytes): ",baseline,"\n")
+lumlan.cprint("Peak RAM (bytes): ",rescon.memory_peak(),"\n")
+lumlan.cprint("Math import + init (ms): ",module_ms,"\n")
+lumlan.cprint("Runtime elapsed (s): ",rescon.elapsed(),"\n")
+lumlan.cprint("CPU time (s): ",rescon.cpu_time(),"\n")
+)LMBENCH").seq();
+    auto parsed=chrono::steady_clock::now();
+    cout<<"Engine initialization since main (ms): "<<chrono::duration<double,milli>(ready-main_start).count()<<"\n";
+    cout<<"Benchmark lex + parse (ms): "<<chrono::duration<double,milli>(parsed-ready).count()<<"\n";
+    r.run(code,r.root);return 0;
+}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.4-dev1 (native C++17)\n";return 0;}if(a[0]=="--help"||a[0]=="-h"){cout<<"lumino [run|check] FILE.lmno [--check]\nlumino new PROJECT | docs | --version | --benchmark\nNo arguments: interactive console.\n";return 0;}if(a[0]=="docs"){auto p=base/"LANGUAGE.md";if(!fs::exists(p))p=base.parent_path()/"LANGUAGE.md";cout<<readfile(p);return 0;}if(a[0]=="new"){if(a.size()!=2||fs::exists(a[1]))throw Error("new requires a nonexistent directory");fs::create_directories(a[1]);ofstream f(fs::path(a[1])/"main.lmno");f<<"addm //lumlan//\nlumlan.init()\nlumlan.cprint(\"Hello World!\\n\")\n";return 0;}bool checkonly=a[0]=="check"||find(a.begin(),a.end(),"--check")!=a.end();if(a[0]=="run"||a[0]=="check")a.erase(a.begin());if(a.empty())throw Error("expected source file");fs::path path=fs::absolute(fs::u8path(a[0]));if(path.extension()!=".lmno")throw Error("expected .lmno file");auto tree=Parser(readfile(path)).seq();if(checkonly){cout<<"Syntax OK\n";return 0;}Runtime r(path.parent_path(),base);r.run(tree,r.root);return 0;}catch(Exit&e){return e.code;}catch(Jump&j){cerr<<"LuminoError: invalid "<<j.k<<" target "<<j.target<<'\n';}catch(exception&e){cerr<<"LuminoError: "<<e.what()<<'\n';}return 1;}
