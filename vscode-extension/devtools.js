@@ -2,7 +2,7 @@
 const fs=require('node:fs');
 const path=require('node:path');
 const os=require('node:os');
-const BUILTINS=['lumlan','math','random','time','filemgr','OS'];
+const BUILTINS=['lumlan','math','random','time','filemgr','OS','smanip','rescon'];
 const NAME=/^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const VERSION=/^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$/;
 const RESERVED=new Set([...BUILTINS.map(n=>n.toLowerCase()),'con','prn','aux','nul',...Array.from({length:9},(_,i)=>'com'+(i+1)),...Array.from({length:9},(_,i)=>'lpt'+(i+1))]);

@@ -7,9 +7,9 @@
 inline fs::path native_package_path(const string& n){
     if(!regex_match(n,regex("[A-Za-z][A-Za-z0-9_]{0,63}")))throw Error("invalid native module name");
 #ifdef _WIN32
-    return lpm_paths::home()/"packages"/n/(n+".dll");
+    return lpm_paths::external()/n/(n+".dll");
 #else
-    return lpm_paths::home()/"packages"/n/(n+".so");
+    return lpm_paths::external()/n/(n+".so");
 #endif
 }
 inline shared_ptr<NativeModule> open_native(const string& name,const fs::path& path,const NativeHost& host){

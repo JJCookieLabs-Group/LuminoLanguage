@@ -30,7 +30,7 @@ Save as `test.lmno` and use `./lumino.exe test.lmno`. Expect `Hello from LPM!` a
 
 `install NAME[@VERSION]`, `install FILE.lmpkg`, `uninstall NAME`, `update NAME`, `update --all`, `search [NAME]`, `info NAME`, `list`, `verify [NAME]`, `init NAME`, `build`, `--version`.
 
-`LUMINO_HOME` overrides the shared storage location. By default: `%LOCALAPPDATA%/Lumino` (Windows), `$XDG_DATA_HOME/lumino` or `~/.local/share/lumino` (Linux). Each installed package is stored as `packages/NAME/NAME.lmno`, `package.lmpkg`, and `sha256`. One active version per module. Project-local modules take precedence over installed modules. Use the same `LUMINO_HOME` for both executables.
+`LUMINO_HOME` overrides the shared storage location. A 2.4 installation with `packages/int` uses its executable directory by default; standalone development binaries retain the previous user-data root. Each installed external package is stored as `packages/ext/NAME/NAME.lmno`, `package.lmpkg`, and `sha256`. The external directory is empty on fresh installations. Reinstall legacy packages or migrate their verified directories manually; no automatic migration occurs. One active version per module. Project-local modules take precedence over installed modules. Use the same `LUMINO_HOME` for both executables.
 
 ## Create a package
 

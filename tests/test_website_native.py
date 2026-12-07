@@ -69,7 +69,7 @@ with tempfile.TemporaryDirectory() as td:
         (registry/"registry.json").write_text(json.dumps({"format":"lpr-1","packages":{"lumWebsite":{"latest":"1.0.0","versions":{"1.0.0":{"platforms":{platform:{"sha256":hashlib.sha256(pkg.read_bytes()).hexdigest()}}}}}}}))
         assert "Installed lumWebsite" in lpmrun("install","lumWebsite")
         assert "lumWebsite 1.0.0 OK" in lpmrun("verify")
-        installed=d/"home"/"packages"/"lumWebsite"/plugin.name
+        installed=d/"home"/"packages"/"ext"/"lumWebsite"/plugin.name
         original=installed.read_bytes(); installed.write_bytes(original+b"tamper")
         missing.write_text("addm //lumWebsite//\nlumWebsite.init()\n")
         p=subprocess.run([EXE,str(missing)],env=ENV,capture_output=True,text=True)

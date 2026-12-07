@@ -1,3 +1,10 @@
+## 2.4-dev1 — Resource Control Update (preview)
+
+- Portable package layout: internal metadata in `packages/int`, LPM installs in `packages/ext` (empty on fresh distributions).
+- `rescon`: process memory, CPU/time metrics, module state and reports.
+- Native built-ins remain compiled into the executable for this first stage; DLL migration and strict budgets are not yet implemented.
+- Existing native package format and ABI retained for compatibility; old external store requires reinstall or manual migration.
+
 ## 2.3-dev3 — smanip / VS Code 2.3.3
 
 - Integrated smanip namespace for string processing and data conversions, explicitly initialized. Existing direct string methods remain compatible.

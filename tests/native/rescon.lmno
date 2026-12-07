@@ -1,0 +1,18 @@
+addm //rescon//
+rescon.init()
+assert(rescon.memory()>0)
+assert(rescon.memory_peak()>0)
+assert(rescon.memory_total()>0)
+assert(rescon.memory_available()>=0)
+assert(rescon.elapsed()>=0)
+assert(rescon.cpu_time()>=0)
+assert(rescon.cpu()>=0)
+assert(rescon.is_loaded("rescon"))
+assert(rescon.is_initialized("rescon"))
+addm //math//
+assert(rescon.is_loaded("math"))
+assert(!rescon.is_initialized("math"))
+math.init()
+assert(rescon.is_initialized("math"))
+assert(rescon.modules()["math"]=="INITIALIZED")
+assert(rescon.report()["memory"]>0)

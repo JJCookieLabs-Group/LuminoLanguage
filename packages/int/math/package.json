@@ -1,0 +1,7 @@
+{
+  "name": "math",
+  "version": "2.4-dev1",
+  "type": "internal",
+  "implementation": "builtin",
+  "protected": true
+}
