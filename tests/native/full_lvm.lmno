@@ -1,0 +1,37 @@
+addm //lumlan//
+lumlan.init()
+addm //rescon//
+rescon.init()
+assert(rescon.lvm_enabled())
+lumlan.defin("fact",(n:(int)),int):{
+    if(n<=1):{return 1}
+    return n*function("fact",(n-1,))
+}
+assert(function("fact",(10,))==3628800)
+var a:(lst)=[1,2,3]
+var d:(dct)={"a":a}
+var sum:(int)=0
+for(i:(int)=0,i<3,i++):{sum+=a[i] d["last"]=i}
+assert(sum==6)
+assert(d["last"]==2)
+a[1]=7
+assert(d["a"][1]==7)
+var x:(int)=0
+var y:(int)=0
+x,y=4,5
+assert(x==4 AND y==5)
+assert((FALSE AND (1/0==0))==FALSE)
+var cleaned:(bool)=FALSE
+try:{raise("test")}except():{x=9}finally:{cleaned=TRUE}
+assert(x==9 AND cleaned)
+lumlan.class(name:(string)="Counter"):{
+var count:(int)=0
+lumlan.defin("inc",(),VOID):{self.count++}
+}
+var c:(Counter)=Counter()
+c.inc()
+assert(c.count==1)
+var fn:(any)=lambda(n):n+2
+assert(fn(3)==5)
+assert(rescon.lvm_generic_loops()>0)
+assert(rescon.lvm_instructions()>0)

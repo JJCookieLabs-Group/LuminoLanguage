@@ -1,0 +1,141 @@
+#pragma once
+// Generic LVM instruction compiler. Only this compiler and the typed loop
+// compiler consume syntax nodes. The executor consumes Code and Instruction.
+namespace lvm {
+enum class Op : uint8_t {
+    Const,Load,Unary,Binary,Truth,Jump,JumpFalse,JumpTrue,Pop,
+    Format,List,Tuple,Dict,GetAttr,GetIndex,Slice,Call,Select,Closure,
+    Store,SetIndex,SetAttr,Multi,Declare,Import,Define,Enum,
+    IfBlock,While,For,Each,Special,Signal,Switch,Try,WebBlock,Nop
+};
+struct Code; using P=shared_ptr<Code>;
+struct Function;
+struct Argument {
+    P code,callback_name,callback_args;
+    string name,variable;vector<string> types;
+    bool named=false,void_literal=false;
+};
+struct CallSite {
+    enum Kind {Direct,Member,Named,SelectValue,SelectCall} kind=Direct;
+    string name,receiver_name;P receiver;
+    vector<Argument> args;
+    bool direct_attr=false;
+};
+struct Instruction {
+    Op op;string t,u;size_t count=0,target=0;int line=0;
+    V constant;vector<string> names;vector<P> blocks;
+    shared_ptr<Function> fn;shared_ptr<CallSite> site;
+    N typed_recipe; // Compiler input only. Never interpreted by executor.
+    explicit Instruction(Op o,string t_=""):op(o),t(std::move(t_)){}
+};
+struct Code {vector<Instruction> ins;};
+struct Param {string name;vector<string> types;P fallback;};
+struct Function {string name,module,ret="any";bool cls=false;vector<Param> params;P body;};
+inline P program(){return make_shared<Code>();}
+inline Instruction& emit(P p,Op op,string t=""){p->ins.emplace_back(op,std::move(t));return p->ins.back();}
+inline const char* opname(Op x){
+    static const char* names[]={"CONST","LOAD","UNARY","BINARY","TRUTH","JUMP","JUMP_FALSE","JUMP_TRUE","POP","FORMAT","LIST","TUPLE","DICT","GET_ATTR","GET_INDEX","SLICE","CALL","SELECT","CLOSURE","STORE","SET_INDEX","SET_ATTR","MULTI","DECLARE","IMPORT","DEFINE","ENUM","IF_BLOCK","WHILE","FOR","EACH","SPECIAL","SIGNAL","SWITCH","TRY","WEB_BLOCK","NOP"};
+    return names[static_cast<unsigned>(x)];
+}
+struct Compiler {
+    P expression(N n){auto p=program();expr(n,p);return p;}
+    P statement(N n){auto p=program();stmt(n,p);return p;}
+    P block(N n){auto p=program();for(auto& x:n->a())stmt(x,p);return p;}
+    P setter(N n){auto p=program();if(n->k()=="name")emit(p,Op::Store,n->t);
+        else if(n->k()=="index"){expr(n->a()[0],p);expr(n->a()[1],p);emit(p,Op::SetIndex);}
+        else if(n->k()=="attr"){expr(n->a()[0],p);emit(p,Op::SetAttr,n->t);}
+        else throw Error("invalid assignment target");return p;}
+    void append(P dst,const P& src){
+        size_t off=dst->ins.size();for(auto i:src->ins){
+            if(i.op==Op::Jump||i.op==Op::JumpFalse||i.op==Op::JumpTrue)i.target+=off;
+            dst->ins.push_back(std::move(i));
+        }
+    }
+    Argument arg(N q){
+        Argument a;a.named=q->k()=="named";auto e=a.named?q->a()[0]:q;
+        if(a.named){a.name=q->t;a.types=q->names;}
+        a.code=expression(e);if(e->k()=="name")a.variable=e->t;
+        a.void_literal=e->k()=="literal"&&e->t=="VOID";
+        if(e->k()=="call"&&e->a().size()==3&&e->a()[0]->k()=="name"&&e->a()[0]->t=="function"){
+            a.callback_name=expression(e->a()[1]);a.callback_args=expression(e->a()[2]);
+        }
+        return a;
+    }
+    shared_ptr<CallSite> callsite(N n){
+        auto c=make_shared<CallSite>();auto f=n->a()[0];
+        if(f->k()=="name"&&f->t=="function"){c->kind=CallSite::Named;}
+        else if(f->k()=="attr"){c->kind=CallSite::Member;c->name=f->t;c->receiver=expression(f->a()[0]);if(f->a()[0]->k()=="name")c->receiver_name=f->a()[0]->t;}
+        else{c->kind=CallSite::Direct;c->receiver=expression(f);}
+        for(size_t i=1;i<n->a().size();i++)c->args.push_back(arg(n->a()[i]));
+        return c;
+    }
+    shared_ptr<Function> function_def(N n){
+        auto f=make_shared<Function>();f->name=n->t;f->module=n->u;f->cls=n->k()=="class";
+        if(!f->cls){f->ret=n->names.at(0);for(auto& a:n->a()[0]->a())f->params.push_back({a->t,a->names,a->a().empty()?nullptr:expression(a->a()[0])});}
+        f->body=block(n->a()[1]);return f;
+    }
+    void expr(N n,P p){
+        if(!n){emit(p,Op::Const).constant=val();return;}
+        const auto& k=n->k();const auto& t=n->t;const auto& a=n->a();
+        if(k=="num"){emit(p,Op::Const).constant=t.find_first_of(".eE")==string::npos?integer(parseint(t)):num(stod(t));return;}
+        if(k=="str"){emit(p,Op::Const).constant=text(t);return;}
+        if(k=="literal"){emit(p,Op::Const).constant=t=="TRUE"?make_lumino_bool(true):t=="FALSE"?make_lumino_bool(false):val();return;}
+        if(k=="name"){emit(p,Op::Load,t);return;}
+        if(k=="format"||k=="lst"||k=="tuple"||k=="dct"){for(auto& x:a)expr(x,p);emit(p,k=="format"?Op::Format:k=="lst"?Op::List:k=="tuple"?Op::Tuple:Op::Dict).count=a.size();return;}
+        if(k=="lambda"){
+            auto f=make_shared<Function>();f->name="<lambda>";f->body=expression(a[0]);
+            for(auto& x:n->names)f->params.push_back({x,{"any"},nullptr});
+            emit(f->body,Op::Signal,"return").count=1;emit(p,Op::Closure).fn=f;return;
+        }
+        if(k=="un"){expr(a[0],p);emit(p,Op::Unary,t);return;}
+        if(k=="bin"){
+            expr(a[0],p);
+            if(t=="AND"||t=="OR"){
+                emit(p,Op::Truth);size_t j=p->ins.size();emit(p,t=="AND"?Op::JumpFalse:Op::JumpTrue);
+                emit(p,Op::Pop);expr(a[1],p);emit(p,Op::Truth);p->ins[j].target=p->ins.size();
+            }else{expr(a[1],p);emit(p,Op::Binary,t);}return;
+        }
+        if(k=="attr"){expr(a[0],p);emit(p,Op::GetAttr,t);return;}
+        if(k=="index"){expr(a[0],p);expr(a[1],p);emit(p,Op::GetIndex);return;}
+        if(k=="slice"){expr(a[0],p);expr(a[1],p);expr(a[2],p);auto& i=emit(p,Op::Slice);i.count=(a[1]?1:0)|(a[2]?2:0);return;}
+        if(k=="call"){emit(p,Op::Call).site=callsite(n);return;}
+        if(k=="module"){
+            auto c=make_shared<CallSite>();c->receiver_name=t;auto e=a[0];
+            if(e->k()=="name"){c->kind=CallSite::SelectValue;c->name=e->t;}
+            else if(e->k()=="call"&&e->a()[0]->k()=="name"){c->kind=CallSite::SelectCall;c->name=e->a()[0]->t;for(size_t j=1;j<e->a().size();++j)c->args.push_back(arg(e->a()[j]));}
+            else throw Error("invalid module expression");
+            emit(p,Op::Select).site=c;return;
+        }
+        throw Error("unsupported LVM expression "+k);
+    }
+    void stmt(N n,P p){
+        auto k=n->k(),t=n->t;auto& a=n->a();size_t first=p->ins.size();
+        if(k=="import"){emit(p,Op::Import,t).u=n->u;}
+        else if(k=="decl"){if(a.empty())emit(p,Op::Const).constant=val("unset");else expr(a[0],p);auto& i=emit(p,Op::Declare,t);i.names=n->names;i.count=!a.empty();}
+        else if(k=="assign"){
+            expr(a[1],p);
+            if(t!="="){ // RHS must be evaluated before the original lvalue.
+                auto& i=emit(p,Op::Multi,t.substr(0,1));i.count=1;i.blocks={expression(a[0]),setter(a[0])};
+            }else append(p,setter(a[0]));
+        }
+        else if(k=="multi"){
+            for(auto& x:a[1]->a())expr(x,p);auto& i=emit(p,Op::Multi);i.count=a[1]->a().size();for(auto& x:a[0]->a())i.blocks.push_back(setter(x));
+        }
+        else if(k=="expr"){expr(a[0],p);emit(p,Op::Pop);}
+        else if(k=="pass"){emit(p,Op::Nop);}
+        else if(k=="jump"){if(!a.empty())expr(a[0],p);auto& i=emit(p,Op::Signal,t);i.u=n->u;i.count=a.size();}
+        else if(k=="if"){auto& i=emit(p,Op::IfBlock);for(size_t j=0;j<a.size();j+=2){i.blocks.push_back(a[j]?expression(a[j]):nullptr);i.blocks.push_back(block(a[j+1]));}}
+        else if(k=="while"){auto& i=emit(p,Op::While);i.blocks={expression(a[0]),block(a[1])};i.typed_recipe=n;}
+        else if(k=="for"){auto& i=emit(p,Op::For);i.blocks={statement(a[0]),expression(a[1]),statement(a[2]),block(a[3])};i.typed_recipe=n;}
+        else if(k=="each"){auto& i=emit(p,Op::Each,a[0]->t);i.names=a[0]->names;i.blocks={expression(a[1]),block(a[2])};}
+        else if(k=="special"){for(auto& x:a)expr(x,p);emit(p,Op::Special,t).count=a.size();}
+        else if(k=="switch"){expr(a[0],p);auto& i=emit(p,Op::Switch);for(size_t j=1;j<a.size();j++){i.blocks.push_back(a[j]->k()=="default"?nullptr:expression(a[j]->a()[0]));i.blocks.push_back(block(a[j]->a().back()));}}
+        else if(k=="def"||k=="class"){auto& i=emit(p,Op::Define,t);i.fn=function_def(n);if(k=="class"&&a[0])i.blocks.push_back(expression(a[0]));}
+        else if(k=="enum"){emit(p,Op::Enum,t).names=n->names;}
+        else if(k=="try"){auto& i=emit(p,Op::Try);i.blocks.push_back(block(a[0]));for(size_t j=1;j<a.size();j++){if(a[j]->k()=="finally"){i.blocks.push_back(block(a[j]->a()[0]));i.count=1;}else{i.names.push_back(a[j]->t);i.blocks.push_back(block(a[j]->a()[0]));}}}
+        else if(k=="webblock"){expr(a[0],p);emit(p,Op::WebBlock).blocks={block(a[1])};}
+        else throw Error("unsupported LVM statement "+k);
+        if(first<p->ins.size())p->ins[first].line=n->line;
+    }
+};
+}

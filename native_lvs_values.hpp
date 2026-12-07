@@ -3,6 +3,8 @@
 using LVSId=lumino_lvs::TypeID;
 using LVSDictEntries=vector<pair<V,V>>;
 using LVSNativeFn=function<V(A)>;
+namespace lvm {struct Function;}
+using LVMFunction=shared_ptr<lvm::Function>;
 struct Value {
     const LVSId type_id;
     explicit Value(LVSId id):type_id(id){}
@@ -24,6 +26,7 @@ struct Value {
     virtual LVSDictEntries& dict(){throw Error("invalid LVS field: dict for "+k());}
     virtual S& scope(){throw Error("invalid LVS field: scope for "+k());}
     virtual N& code(){throw Error("invalid LVS field: code for "+k());}
+    virtual LVMFunction& bytecode(){throw Error("invalid LVS field: bytecode for "+k());}
     virtual V& parent(){throw Error("invalid LVS field: parent for "+k());}
     virtual LVSNativeFn& fn(){throw Error("invalid LVS field: fn for "+k());}
     virtual complex<double>& z(){throw Error("invalid LVS field: z for "+k());}
@@ -92,22 +95,22 @@ struct LVSNative:LVSObject<LVSNative,LVSId::Native> {
 struct LVSFunction:LVSObject<LVSFunction,LVSId::Function> {
     string s_={};
     S scope_={};
-    N code_={};
+    LVMFunction bytecode_={};
     V parent_={};
     string& s() override {return s_;}
     S& scope() override {return scope_;}
-    N& code() override {return code_;}
+    LVMFunction& bytecode() override {return bytecode_;}
     V& parent() override {return parent_;}
     string label() const override {return s_;}
 };
 struct LVSClass:LVSObject<LVSClass,LVSId::Class> {
     string s_={};
     S scope_={};
-    N code_={};
+    LVMFunction bytecode_={};
     V parent_={};
     string& s() override {return s_;}
     S& scope() override {return scope_;}
-    N& code() override {return code_;}
+    LVMFunction& bytecode() override {return bytecode_;}
     V& parent() override {return parent_;}
     string label() const override {return s_;}
 };

@@ -18,5 +18,5 @@
 #define LUMINO_ARCH "unsupported"
 #endif
 // Internal preview ABI: same release, compiler, Boost and libstdc++ ABI required.
-inline const char* native_abi(){return "lumino-private-4-lvs/" LUMINO_PLATFORM "/" LUMINO_ARCH "/gcc-" __VERSION__ "/boost-" LUMINO_STRINGIFY(BOOST_VERSION) "/stdcpp-" LUMINO_STRINGIFY(__GLIBCXX__) "/cxx11-" LUMINO_STRINGIFY(_GLIBCXX_USE_CXX11_ABI);}
+inline const char* native_abi(){return "lumino-private-5-lvm/" LUMINO_PLATFORM "/" LUMINO_ARCH "/gcc-" __VERSION__ "/boost-" LUMINO_STRINGIFY(BOOST_VERSION) "/stdcpp-" LUMINO_STRINGIFY(__GLIBCXX__) "/cxx11-" LUMINO_STRINGIFY(_GLIBCXX_USE_CXX11_ABI);}
 inline std::string native_platform(){return LUMINO_PLATFORM "-" LUMINO_ARCH;}
