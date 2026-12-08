@@ -6,7 +6,7 @@ lw.init()
 lw.title("Lumino HTTP Demo")
 lw.navbar():{
     lw.link("/","Home")
-    lw.link("https://github.com/JJCookieLabs/LuminoLanguage","GitHub")
+    lw.link("https://github.com/JJCookieLabs-Group/LuminoLanguage","GitHub")
 }
 var count:(int)=0
 var label:(any)=lw.text("Count: 0",32,id="count")
@@ -15,6 +15,6 @@ lumlan.defin(name:(string)="clicked",(),return:(VOID)):{
     label.content="Count: \f{count}"
 }
 lw.button(onclick:(function)=function("clicked",()),content:(string)="+1")
-lw.markdown("## Lumino 2.3 Native\n\nServed over HTTP. Click to increment the counter.")
+lw.markdown("## Lumino 2.4.51 Native\n\nServed over HTTP. Click to increment the counter.")
 
 lw.httpserver("localhost","8080")

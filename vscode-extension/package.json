@@ -1,7 +1,7 @@
 {
   "name": "lumino-syntax",
   "displayName": "Lumino Language",
-  "description": "Lumino native runtime with smanip, LPM 0.2 and module development SDK",
+  "description": "Lumino 2.4.51 native LVM/LVS language support, run/check .lmno, rescon monitoring, LPM 0.2 and native SDK",
   "version": "2.4.51",
   "publisher": "jjcookielabs",
   "engines": {
@@ -297,7 +297,7 @@
           "type": "string",
           "default": "",
           "scope": "machine",
-          "description": "Optional path to Lumino 2.3-dev3. Empty uses bundled Windows x64 runtime or lumino from PATH on other systems."
+          "description": "Optional Lumino native engine path. Empty uses bundled Windows x64 runtime or lumino from PATH. Verify the bundled engine version with lumino --version."
         },
         "lumino.checkOnType": {
           "type": "boolean",
@@ -308,7 +308,7 @@
           "type": "string",
           "default": "",
           "scope": "machine",
-          "description": "Optional path to LPM 0.2. Empty uses bundled Windows x64 runtime or lpm from PATH on other systems."
+          "description": "Optional matching LPM 0.2 path. Empty uses bundled Windows x64 runtime or lpm from PATH."
         },
         "lumino.compilerPath": {
           "type": "string",

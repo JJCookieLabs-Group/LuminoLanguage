@@ -1,4 +1,6 @@
-# rescon — Resource Control (2.4-dev1)
+# rescon — Resource Control (Lumino 2.4.51 branch)
+
+Resource monitoring only: no enforced time or memory budgets, no GC, no resource-block syntax, and no native DLL unloading. Commands such as `limit_memory` and `limit_time` are **not implemented**.
 
 ```lmno
 addm //lumlan//
@@ -12,6 +14,10 @@ Memory functions return bytes: `memory()` is resident working set, `memory_peak(
 
 This stage supports Windows and Linux. It is monitoring only: no memory/time caps, garbage collector, DLL unloading or resource blocks. Internal code remains linked into lumino.exe. These metrics are not a security sandbox. The `packages/int` directories contain metadata; external packages live in `packages/ext` and are not preinstalled.
 
-## Experimental VM
+## LVM
 
-`rescon.vm_enabled()` indicates whether pure integer loop acceleration is enabled. `rescon.vm_loops()` counts completed accelerated loop invocations (not iterations). All process memory measurements include VM register and bytecode allocations. Set environment variable `LUMINO_VM=0` to compare with the original AST interpreter. This preview does not implement resource budgets.
+`rescon.lvm_enabled()` is always TRUE. `rescon.vm_enabled()` is the historical typed-specialization flag. `rescon.vm_loops()` counts completed specialized loop executions. `rescon.lvm_generic_loops()` counts entered generic loops. `rescon.lvm_instructions()` counts dispatched generic instructions (not typed opcodes). Set LUMINO_VM=0 to force generic LVM; there is no AST executor.
+
+2.4.5: `rescon.lvm_fast_calls()` returns completed-entry count for indexed fast function calls. The typed loop count now includes eligible integer collection loops.
+
+`rescon.lvm_tight_loops()` counts completed typed loop invocations using the checked tight arithmetic kernel, including those that resume normal LVM after BigInt promotion.
