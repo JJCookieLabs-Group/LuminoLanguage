@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Lumino 2.4.51 code playground — write, copy and download .lmno examples. Static editor, no runtime.">
+  <title>Lumino 2.4.51 — Playground</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div><strong class="brand">◈ LUMINO</strong><span class="version">2.4.51 · Native LVM</span></div>
+    <a href="../README.md" class="repo">Documentation ↗</a>
+  </header>
+  <main>
+    <section class="intro">
+      <div class="eyebrow">LEARN · WRITE · DOWNLOAD</div>
+      <h1>Write Lumino.<br><span>Make it yours.</span></h1>
+      <p>Un éditeur de code avec des exemples prêts à modifier. Copie ton programme ou télécharge un fichier <code>.lmno</code>, puis lance-le avec Lumino sur ton ordinateur.</p>
+      <p class="notice" role="status"><strong>Éditeur statique :</strong> ce site n'exécute pas de code Lumino. Pour exécuter : <code>lumino fichier.lmno</code>.</p>
+    </section>
+    <section class="workspace" aria-label="Éditeur Lumino">
+      <div class="toolbar">
+        <label for="example">Exemple</label>
+        <select id="example">
+          <option value="hello">Hello World</option>
+          <option value="math">Types et calcul</option>
+          <option value="loop">Boucles LVM</option>
+          <option value="rescon">Resource Control</option>
+          <option value="guess">Nombre mystère (interactif)</option>
+        </select>
+        <span class="filename" id="filename">hello.lmno</span>
+      </div>
+      <div class="editor-frame">
+        <div class="editor-label">LUMINO SOURCE · .LMNO</div>
+        <label class="sr-only" for="code">Code source Lumino</label>
+        <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Code source Lumino" wrap="off"></textarea>
+      </div>
+      <div class="actions">
+        <button id="copy" type="button">Copier</button>
+        <button id="download" type="button" class="primary">Télécharger .lmno ↓</button>
+        <button id="reset" type="button" class="quiet">Réinitialiser</button>
+      </div>
+      <p id="feedback" aria-live="polite" class="feedback"></p>
+    </section>
+    <section class="bottom">
+      <div><h2>Comment l'exécuter ?</h2><p>Ouvre un terminal dans le dossier contenant le fichier téléchargé.</p><pre>lumino hello.lmno</pre><p>Pour vérifier sans exécuter :</p><pre>lumino check hello.lmno</pre></div>
+      <div><h2>Le vrai moteur, pas une simulation</h2><p>Ce playground est volontairement un éditeur statique. Lumino 2.4.51 possède un moteur natif C++17, un bytecode VM et des modules système qui ne fonctionnent pas directement dans une page HTML.</p><p><a href="../Guide-Lumino-2.4.51.md">Lire le guide en français ↗</a></p></div>
+    </section>
+  </main>
+  <footer>JJCookieLabs-Group · Lumino development preview · <a href="https://github.com/JJCookieLabs-Group/LuminoLanguage/tree/native-2.4.51-lvm">GitHub</a></footer>
+  <script type="text/plain" id="source-hello">addm //lumlan//
+lumlan.init()
+var name:(string)="Lumino"
+lumlan.cprint("Hello, \f{name}!\n")
+</script>
+  <script type="text/plain" id="source-math">addm //lumlan//
+lumlan.init()
+var huge:(int)=2**100
+var number:(int)=5 XOR 3
+lumlan.cprint("Big integer: \f{huge}\n")
+lumlan.cprint("XOR result: \f{number}\n")
+</script>
+  <script type="text/plain" id="source-loop">addm //lumlan//
+lumlan.init()
+var total:(int)=0
+for (i:(int)=0,i<1000,i++):{
+    total+=i
+}
+lumlan.cprint("Sum: \f{total}\n")
+</script>
+  <script type="text/plain" id="source-rescon">addm //lumlan//
+addm //rescon//
+lumlan.init()
+rescon.init()
+lumlan.cprint(rescon.report(),"\n")
+lumlan.cprint("LVM instructions: ",rescon.lvm_instructions(),"\n")
+</script>
+  <script type="text/plain" id="source-guess">addm //lumlan//
+addm //random//
+lumlan.init()
+random.init()
+var answer:(int)=from #random# use {function("randint",(0,100))}
+var guess:(int)=-1
+var tries:(int)=0
+while (guess!=answer):{
+    lumlan.cprint("Guess: ")
+    lumlan.cscan(guess)
+    tries++
+    if (guess<answer):{
+        lumlan.cprint("Too low!\n")
+    }else (if (guess>answer)):{
+        lumlan.cprint("Too high!\n")
+    }else():{
+        lumlan.cprint("Correct!\n")
+    }
+}
+lumlan.cprint("Attempts: \f{tries}\n")
+</script>
+</body>
+</html>

@@ -1,59 +1,116 @@
-# Lumino 2.3-dev3 — Native Engine
+# Lumino — Native programming language
 
-Experimental C++17 port of Lumino 2.2. The engine is native code: it does not embed, invoke or require Python. Boost.Multiprecision is header-only and used for arbitrary precision integers. Windows uses shared GCC runtime DLLs alongside lumino.exe for native plug-in compatibility. Keep these files together.
+**Lumino 2.4.51 development snapshot** · Native C++17 runtime · LuminoVM (LVM) · Lumino Value System (LVS) · `.lmno` programs
 
-## Windows (MSYS2 UCRT64)
+> Write. Run. Create.  
+> This page documents the `native-2.4.51-lvm` branch. **2.4.51 is also the VS Code extension version**; the engine's historical documentation/version strings may use different development labels. This branch is a preview, not a stability promise.
 
-In the UCRT64 terminal, install the build tools once:
+Lumino is an experimental programming language with typed variables, arbitrary-precision integers, explicit module imports, first-class functions and classes, and a native bytecode VM. It runs **without a Python interpreter**. Lumino focuses on explicit language constructs, native extensibility and observable execution.
 
-```bash
+## Try Lumino
+
+~~~lmno
+addm //lumlan//
+lumlan.init()
+var name:(string)="Lumino"
+lumlan.cprint("Hello, \f{name}!\n")
+~~~
+
+Save as `hello.lmno` and run `lumino hello.lmno` (or `.\dist\lumino.exe hello.lmno` in Windows PowerShell when using the local build).
+
+**[Playground / code editor](playground/)** — edit ready-made examples, copy them or download `.lmno` files. **This static browser playground does not execute Lumino**; run the downloaded file with the real native engine.
+
+## What makes this branch interesting?
+
+| Feature | Actual state |
+| --- | --- |
+| **LuminoVM (LVM)** | The runtime uses compiled bytecode rather than interpreting AST nodes. Generic stack bytecode and specialized typed/register loops coexist. |
+| **Lumino Value System (LVS)** | Type-specific values and small-integer fast paths; arbitrary-precision promotion on overflow. |
+| **Resource observability (rescon)** | Monitor memory, CPU/time, module states and LVM counters. **No enforced memory/time limits yet.** |
+| **Packages (LPM 0.2 preview)** | Source packages and platform-specific native packages; DLL/SO binaries require a matching private ABI. |
+| **Built-in modules** | `lumlan`, `math`, `random`, `time`, `filemgr`, `OS`, `smanip` and `rescon`. |
+| **lumWebsite** | Optional native module installed separately through LPM; local development HTTP and static HTML export. |
+| **VS Code 2.4.51** | Syntax highlighting, run/check commands and running an individual saved `.lmno` file without a folder. |
+
+The VM is **not a JIT** and does not produce persistent bytecode files; performance depends on workload. Native modules run with the user's privileges and are not sandboxed.
+
+## Quick start
+
+### Windows (MSYS2 UCRT64)
+
+Install toolchain packages in the **MSYS2 UCRT64** shell:
+
+~~~bash
 pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-binutils mingw-w64-ucrt-x86_64-boost mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
-```
+~~~
 
-Then from PowerShell in this directory:
+In PowerShell, from the repository root:
 
-```powershell
+~~~powershell
 .\compile.bat
 .\dist\lumino.exe --version
 .\dist\lumino.exe examples\test.lmno
-.\dist\lumino.exe
-```
+.\dist\lumino.exe --benchmark
+~~~
 
-No Python is used by these commands. The standard modules are built into the native executable. Keep LANGUAGE.md beside the executable if you want to use the `docs` command. Custom .lmno modules can live beside your source program or in its modules/ directory.
+Keep compatible runtime DLLs alongside the Windows executable when your build supplies them. `lumWebsite` requires a matching external package; it is **not** preinstalled.
 
-## CMake and native tests
+### Linux
 
-Install CMake and Ninja (in UCRT64, packages `mingw-w64-ucrt-x86_64-cmake` and `mingw-w64-ucrt-x86_64-ninja`). Run `test.bat`, or on Linux:
+With CMake, a C++17 compiler and the project dependencies:
 
-```sh
+~~~bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ctest --test-dir build --output-on-failure
 cmake --install build --prefix dist
-```
+~~~
 
-The 15 core/LPM/OS CTest checks need no Python. A sixteenth integration test runs when a development Python interpreter is present. `tests/test_native.py` contains a separate, optional 35-test development harness; only that harness needs Python.
+Linux builds that include LPM need the documented development dependencies for libcurl/OpenSSL. See [native build notes](NATIVE.md).
 
-## Lumino Package Manager (LPM 0.2 development preview)
+### VS Code
 
-LPM is a native C++17 executable, independent of Python. The official package registry is intended to be `LuminoLanguage/LuminoPackageRegistry`. See [LPM.md](LPM.md) for the format, commands, local testing and publishing procedure. The public registry supplies source packages. Package compatibility remains `2.3-dev1` in the manifest to preserve installed packages. The engine now checks installed packages after project-local modules. On Linux, building LPM requires pkg-config, libcurl development headers (7.85+) and OpenSSL development headers.
+The extension source is under [`vscode-extension/`](vscode-extension/). On trusted workspaces, run with **Ctrl+F5**, check with **Ctrl+Shift+F5**. Version 2.4.51 also supports directly opening a saved `.lmno` file without a workspace folder. This branch's extension is not proof of a Marketplace publication or a new downloadable Windows binary.
 
-## GitHub Actions
+## Documentation
 
-The included `.github/workflows/native-windows.yml` builds, tests and uploads `Lumino-2.3-dev3-LPM-0.2-windows-x64`. Add these files to a separate native-development repository or branch, then open Actions → Lumino Native Windows → Run workflow (the workflow must be present on the default branch for manual dispatch). A qualifying push also triggers a build. On a successful run, download the artifact. The new web build is validated by CI on Windows; see Actions for its actual status.
+- **[Programming guide (French, 2.4.51)](Guide-Lumino-2.4.51.md)** — learn syntax step by step.
+- **[Language reference](LANGUAGE.md)** — expressions, data, functions and modules.
+- **[Playground](playground/)** and [playground instructions](playground/README.md).
+- **[VM & values](LVS.md)** · **[Resource control](RESCON.md)** · **[Package manager](LPM.md)**.
+- [File manager](FILEMGR.md) · [OS](OS.md) · [String manipulation](SMANIP.md).
+- [lumWebsite](WEBSITE.md) · [HTTP client](API.md) · [Native SDK](NATIVE-SDK.md).
+- [Version history](CHANGELOG.md) · [Native compatibility](NATIVE.md).
 
-## Status
+## Modules and packages
 
-Implemented core types, big integers, control flow, tuple arguments, classes, interpolation, REPL and seven built-in modules: lumlan, math, random, time, filemgr, OS and smanip; lumWebsite is an installable native plug-in. Delayed initialization and selective imports are supported, with limitations described in NATIVE.md.
+~~~lmno
+addm //math// as //m//
+var root:(float)=from #m# use {function("sqrt",(25,))}
+m.init()
+~~~
 
-## lumWebsite
+`addm` registers a module; `.init()` initializes its public members. Selective `from ... use` access is also supported. Named function calls use **tuple** arguments: `(25,)` is a one-element tuple, whereas `(25)` is just a grouped expression.
 
-Install the matching native package with `lpm install lumWebsite` once published, or install the `.lmpkg` from the build artifact directly. Native web components, local HTTP, server-side button callbacks and the 25 API client method names are available. See [WEBSITE.md](WEBSITE.md), [API.md](API.md) and `examples/httpserver.lmno`. No Python runtime is needed. Exported HTML is static; local callbacks work only while the server is running.
+LPM is intended to be available as the separate `lpm` executable:
 
-**Not yet complete:** full 2.2 behavioral parity, automatic cookies, general named arguments, custom HTTP server API routes, and VS Code native packaging. This is a development preview.
+~~~text
+lpm --version
+lpm search
+lpm install PACKAGE_NAME
+lpm list
+lpm verify
+~~~
 
-## Native packages and OS
+The registry and installation must actually be configured; package availability is not guaranteed. The 2.4 layout separates bundled metadata (`packages/int`) from installed external packages (`packages/ext`). Native packages must match the engine ABI and platform.
 
-See [NATIVE-SDK.md](NATIVE-SDK.md) for the private C++17 preview ABI and [OS.md](OS.md) for Python-inspired system functions. Native packages execute with user privileges. Use matched builds only.
+## Development status and safety
 
-See [SMANIP.md](SMANIP.md) for the built-in string manipulation namespace.
+- Resource limits, garbage collection, OS-level DLL unloading and sandboxing are **not implemented** by `rescon`.
+- `LUMINO_VM=0` disables typed specialization but **still uses generic LVM bytecode**, not AST interpretation.
+- `lumWebsite` development HTTP server is loopback-only, not production hosting; exported HTML is static.
+- The private native C++ ABI is **v5** in this branch; rebuild native extensions after incompatible changes.
+- General named arguments for arbitrary user functions, production web sessions, broad Unicode parity and stable binary portability are not promised.
+- Check **GitHub Actions** and run the test suites for real build status. Documentation updates alone do not validate runtime behavior.
+
+**Repository:** [JJCookieLabs-Group/LuminoLanguage](https://github.com/JJCookieLabs-Group/LuminoLanguage) · [This branch](https://github.com/JJCookieLabs-Group/LuminoLanguage/tree/native-2.4.51-lvm)

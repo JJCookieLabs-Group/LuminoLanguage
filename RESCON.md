@@ -1,5 +1,6 @@
-# rescon — Resource Control (2.4.4)
+# rescon — Resource Control (Lumino 2.4.51 branch)
 
+Resource monitoring only: no enforced time or memory budgets, no GC, no resource-block syntax, and no native DLL unloading. Commands such as `limit_memory` and `limit_time` are **not implemented**.
 
 ```lmno
 addm //lumlan//

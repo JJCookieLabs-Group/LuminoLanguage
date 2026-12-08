@@ -1,6 +1,6 @@
-# Lumino Language 2.3.3 — Module Developer Preview
+# Lumino Language 2.4.51 — Native LVM Developer Preview
 
-This VSIX updates `jjcookielabs.lumino-syntax` to the **Lumino 2.3-dev3** engine and **LPM 0.2.0-dev1**. The extension version is 2.3.3; the engine is still a development preview. Windows x64 bundles the matching GitHub Actions native distribution, including GCC runtime DLLs and an optional local lumWebsite package. No Python required. Linux and other hosts must supply compatible `lumino` and `lpm` executables via PATH or settings; native plug-ins currently target Windows/Linux only.
+The extension manifest in this branch declares **2.4.51**. Its native runtime is a development preview using LuminoVM (LVM) and LVS, with **LPM 0.2.0-dev1**. Engine version strings, bundled artifacts and Marketplace publication have their own timelines; do not infer a new binary release from this source documentation. See [README](../README.md), [Language](../LANGUAGE.md), [LVS](../LVS.md) and [French guide](../Guide-Lumino-2.4.51.md). Windows x64 bundles the matching GitHub Actions native distribution, including GCC runtime DLLs and an optional local lumWebsite package. No Python required. Linux and other hosts must supply compatible `lumino` and `lpm` executables via PATH or settings; native plug-ins currently target Windows/Linux only.
 
 ## Usage
 
@@ -38,7 +38,7 @@ The extension provides syntax highlighting, snippets, standard-library completio
 
 The old Python runtime is no longer used. Old list-style function arguments need migration to tuples. No automatic changes are made to your programs.
 
-## Bundled runtime provenance
+## Historical bundled runtime provenance (2.3-era build)
 
 Engine source revision `d76ba796b58a53a804e643f28fd5a60c37a56569` from JJCookieLabs-Group/LuminoLanguage; Actions run 47675618024, artifact 15998692299. Verified source archive SHA-256 `15b424d8e1b8cc34f847f7f7e636e622ceca7e61f3353d6359cb1aa5b14da107`. Includes GCC shared runtimes from the upstream MSYS2 build; see `THIRD-PARTY-NOTICES.md`. This is a local development preview, not a Marketplace publication.
 
@@ -68,3 +68,8 @@ Import `addm //smanip//`, initialize `smanip.init()`, and use `text.smanip.upper
 ## Running a single file (2.4.51)
 
 Open a saved `.lmno` file directly, without opening a folder, and choose Run Lumino or Ctrl+F5 in a trusted window. The runtime starts in the file's directory. The interactive terminal remains visible until Enter after the program exits. Stop closes an active Lumino terminal. Folder workspaces retain normal VS Code tasks. Restricted Mode remains enforced.
+
+
+## Browser playground
+
+The [2.4.51 playground](../playground/) edits and downloads .lmno examples but **does not execute** them. Use this extension or the Lumino CLI to run your program. The extension source itself is not a browser-based runtime.

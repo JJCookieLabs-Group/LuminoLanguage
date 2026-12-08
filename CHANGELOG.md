@@ -1,3 +1,10 @@
+## 2.4.51 — Documentation and static playground refresh
+
+- Updated public project presentation, language reference and French introduction for the native LVM/LVS branch.
+- Added a static example editor/playground that copies/downloads `.lmno` files; it does not execute Lumino in the browser.
+- Reconciled rescon monitoring, LPM, lumWebsite and VS Code documentation with this branch.
+- Documentation only: no new interpreter features, ABI updates or runtime tests are implied.
+
 ## 2.4.5 LVM optimization
 
 - Compact typed opcodes, specialized arithmetic handlers, fused integer back-edge, and checked tight arithmetic loop kernels.

@@ -1,4 +1,6 @@
-# Native API client — Lumino 2.3-dev2
+# Native API client — Lumino 2.4.51 branch (lumWebsite external plug-in)
+
+The matching `lumWebsite` native package must be installed via LPM (ABI v5). This interface originated in 2.3-dev2 and remains a development preview.
 
 ```lmno
 addm //lumlan//

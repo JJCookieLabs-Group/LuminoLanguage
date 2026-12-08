@@ -1,4 +1,6 @@
-# Lumino 2.4.4 — full LVM + unified LVS
+# Lumino 2.4.51 branch — full LVM + unified LVS
+
+This reference covers the full bytecode engine as of the 2.4.51 branch; the compiler optimizations documented below were introduced in 2.4.4 and 2.4.5. The version number 2.4.51 also denotes the VS Code extension build.
 
 LVS is shared by the generic stack bytecode executor and the typed register executor. The parser creates an AST which is consumed by the compiler; no runtime evaluates syntax nodes. The typed optimizer specializes a detached recipe for eligible loops, otherwise the already-compiled generic LVM executes the loop. Functions, methods, classes, native calls, collections, exceptions, selective modules and callbacks are compiled to generic instructions, with nested bytecode blocks for structured control flow. Functions retain compiled bodies and parameter defaults. Native functions are still C++ callbacks.
 
