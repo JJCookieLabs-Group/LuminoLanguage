@@ -70,15 +70,18 @@ jobs:
           name: Lumino-optional-lumWebsite-windows-x64
           path: external-artifacts/
           if-no-files-found: error
+      - name: Test standalone terminal arguments
+        shell: pwsh
+        run: node scripts/test_standalone.js
       - name: Package tested VS Code extension
         shell: pwsh
         run: |
-          python scripts/package_vsix.py dist lumino-syntax-2.4.5-optimized-lvm.vsix
+          python scripts/package_vsix.py dist lumino-syntax-2.4.6-standalone.vsix
           if ($LASTEXITCODE -ne 0) { throw 'VSIX packaging failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-VSIX-2.4.5-optimized-lvm-windows-x64
-          path: lumino-syntax-2.4.5-optimized-lvm.vsix
+          name: Lumino-VSIX-2.4.6-standalone-windows-x64
+          path: lumino-syntax-2.4.6-standalone.vsix
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:

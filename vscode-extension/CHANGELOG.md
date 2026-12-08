@@ -1,3 +1,9 @@
+## VS Code 2.4.6
+
+- Run saved Lumino files without opening a folder, using a dedicated terminal when VS Code workspace tasks are unavailable.
+- Preserve the source file directory as working directory, including paths containing spaces.
+- Keep Workspace Trust checks and Stop support. Bundled CLumino runtime remains 2.4.5.
+
 ## VS Code 2.3.3
 
 - Integrated smanip namespace, completion, hover and documentation.
