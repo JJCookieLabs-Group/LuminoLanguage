@@ -64,3 +64,7 @@ After installing or updating the VSIX, reload VS Code in a trusted local Windows
 ## smanip (2.3.3)
 
 Import `addm //smanip//`, initialize `smanip.init()`, and use `text.smanip.upper()` and other methods. See [SMANIP.md](docs/SMANIP.md).
+
+## Running a single file (2.4.51)
+
+Open a saved `.lmno` file directly, without opening a folder, and choose Run Lumino or Ctrl+F5 in a trusted window. The runtime starts in the file's directory. The interactive terminal remains visible until Enter after the program exits. Stop closes an active Lumino terminal. Folder workspaces retain normal VS Code tasks. Restricted Mode remains enforced.

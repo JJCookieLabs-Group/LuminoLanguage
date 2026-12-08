@@ -1,3 +1,9 @@
+## VS Code 2.4.51
+
+- Run standalone .lmno files without opening a folder; use a real interactive terminal in the file directory when no workspace folder owns that directory.
+- Keep workspace tasks, trust checks, save-before-run, Stop, and output visible until Enter.
+- Bundled native runtime remains 2.4.5 (ABI v5); extension-only fix.
+
 ## VS Code 2.3.3
 
 - Integrated smanip namespace, completion, hover and documentation.
