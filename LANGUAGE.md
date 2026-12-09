@@ -1,6 +1,6 @@
-# Lumino native language reference — 2.4.51 branch
+# Lumino native language reference — 2.4.52 branch
 
-This reference is for `native-2.4.51-lvm`, an experimental native C++17 implementation. **2.4.51 is the VS Code extension release number as well as this branch label**; older engine version strings in other files are historical. The grammar is not identical to the Python-era Lumino 2.1/2.2 grammar.
+This reference is for `native-2.4.52-lvm`, an experimental native C++17 implementation. **2.4.52 is the runtime and VS Code extension version**; older engine version strings in other files are historical. The grammar is not identical to the Python-era Lumino 2.1/2.2 grammar.
 
 ## Basics
 
@@ -148,10 +148,12 @@ lumino --version
 lumino --benchmark
 ~~~
 
-No-argument `lumino` opens the interactive console. On Windows the binary is `lumino.exe`. A saved `.lmno` file can be launched directly by the VS Code 2.4.51 extension (trusted window, Ctrl+F5).
+No-argument `lumino` opens the interactive console. On Windows the binary is `lumino.exe`. A saved `.lmno` file can be launched directly by the VS Code 2.4.52 extension (trusted window, Ctrl+F5).
 
 ## Known limitations
 
 Native DLL/SO packages require the matching **private ABI v5** and toolchain. They run with the user's privileges, and neither the loader nor `rescon` provides a security sandbox. `lumWebsite` supports local development HTTP, not production hosting. Unicode semantics and some Python-era behaviors are incomplete. See [NATIVE.md](NATIVE.md), [WEBSITE.md](WEBSITE.md) and [NATIVE-SDK.md](NATIVE-SDK.md).
 
 **Beginner-friendly walkthrough:** [Guide-Lumino-2.4.51.md](Guide-Lumino-2.4.51.md). **Static code playground:** [playground/](playground/).
+
+In 2.4.52, `.smanip.encode(encoding)` produces Base64/Hex text or bytes for UTF-8, UTF-16, UTF-32, ASCII and Latin-1. See [SMANIP.md](SMANIP.md).

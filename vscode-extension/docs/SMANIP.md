@@ -25,7 +25,36 @@ var d:(dct)='{"a":1}'.smanip.dict()
 | `isdigit()`, `isalpha()`, `isalnum()`, `isspace()`, `islower()`, `isupper()` | ASCII character classification |
 | `int()`, `float()`, `bool()`, `byte()`, `char()` | Convert strings to scalar values |
 | `dict()` / `dct()`, `list()` / `lst()`, `tuple()`, `set()`, `bytes()`, `complex()` | Parse data literals into collections or complex values |
+| `encode(encoding)` | Encode text as Base64, Hex or character-encoding bytes (see below) |
 | `value()` | Data-only parser, never evaluates code |
 | `str()` / `string()` | Return the string |
 
 See LANGUAGE.md for conversion semantics. Full Unicode case mapping, Unicode classification and grapheme segmentation are not implemented. Legacy `find()` offsets are preserved (bytes, not character indices).
+
+## Encoding (2.4.52)
+
+`s.smanip.encode(encoding)` encodes a string without changing it. The encoding name is case-insensitive; hyphens and underscores are ignored. The module must be imported and initialized.
+
+| Encoding | Return type | Behavior |
+|---|---|---|
+| `base64`, `base64url` | `string` | RFC 4648, padded with `=`, no line breaks |
+| `hex`, `base16` | `string` | Lowercase hexadecimal of UTF-8 storage bytes |
+| `utf-8`, `utf-8-sig` | `bytes` | UTF-8, optional BOM for sig |
+| `utf-16le`, `utf-16be`, `utf-16` | `bytes` | Explicit byte order without BOM; plain utf-16 is LE with BOM |
+| `utf-32le`, `utf-32be`, `utf-32` | `bytes` | Explicit byte order without BOM; plain utf-32 is LE with BOM |
+| `ascii`, `us-ascii` | `bytes` | Strict ASCII |
+| `latin-1`, `iso-8859-1` | `bytes` | Strict ISO-8859-1 |
+
+```lmno
+addm //lumlan//
+addm //smanip//
+lumlan.init()
+smanip.init()
+var encoded:(string)="Hello World!".smanip.encode("base64")
+var octets:(bytes)="é".smanip.encode("utf-8")
+assert(encoded=="SGVsbG8gV29ybGQh")
+assert(octets[0]==195)
+assert(octets[1]==169)
+```
+
+Base64 and Hex transform the underlying bytes; the character encodings validate UTF-8 and reject unrepresentable characters with `UnicodeError` (including byte offset). An unknown name raises `ValueError`; a non-string name raises `TypeError`. Incorrect argument counts are rejected. This method is not encryption or hashing. Decoding is not part of this release.
