@@ -157,3 +157,22 @@ Native DLL/SO packages require the matching **private ABI v5** and toolchain. Th
 **Beginner-friendly walkthrough:** [Guide-Lumino-2.4.51.md](Guide-Lumino-2.4.51.md). **Static code playground:** [playground/](playground/).
 
 In 2.4.52, `.smanip.encode(encoding)` produces Base64/Hex text or bytes for UTF-8, UTF-16, UTF-32, ASCII and Latin-1. See [SMANIP.md](SMANIP.md).
+
+## Explicit control targets and default parameters (2.4.52)
+
+```lmno
+lumlan.defin("power",(x:(int),n:(int).default(2)),return:(int)):{
+    <"power">:return x**n
+}
+assert(function("power",(5))==25)
+assert(function("power",(5,3))==125)
+
+for(i:(int)=0,i<10,i++):{
+    if(i==2):{<"for">:continue}
+    if(i==8):{<"for">:break}
+}
+```
+
+The suffix `.default(expression)` declares a parameter fallback, evaluated when that argument is omitted using the existing default-argument semantics. The old `default(n:(int)=2)` syntax remains supported. The type notation `:(type)` is unchanged.
+
+A named return is checked against the enclosing function at parse time. `<"f">:return` returns without a value. Ordinary `return value` and `return` remain valid. For break and continue, the quoted target is either `"for"` or `"while"` and selects the nearest enclosing loop of that kind in the same function. The previous `break:<"for">` and `continue:<"while">` forms are retained. The change does not add arbitrary loop labels or bare break/continue.
