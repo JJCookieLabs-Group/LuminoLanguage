@@ -61,7 +61,7 @@ lumlan.defin("sum",(a:(int),b:(int)),int):{
 var answer:(int)=function("sum",(2,3))
 ~~~
 
-Named functions take a tuple of arguments: `()` zero, `(2,)` one, `(2,3)` two. `(2)` is **not** a tuple. Return declarations may be `return:(VOID)`, `return` or a concrete type. Default parameters, lambdas and recursion are supported. General named call arguments are **not** supported for arbitrary user functions; `lumWebsite` has its own supported named-argument syntax.
+Named functions accept `()` for zero arguments, `(2)` or `(2,)` for one argument, and `(2,3)` for two arguments. The single-argument shorthand applies only to `function(...)` calls (including `lumlan.function` and selective imports); outside this context `(2)` remains an integer, not a tuple. Existing tuple variables remain valid argument packs: `function("sum",args)` and `function("sum",(args))` unpack a tuple. To pass a tuple itself as one argument, use `(args,)`. A list may be passed as a single argument with `function("f",([1,2]))`, but a bare list is not an argument pack. A bare scalar such as `function("f",2)` remains invalid. Return declarations may be `return:(VOID)`, `return` or a concrete type. Default parameters, lambdas and recursion are supported. General named call arguments are **not** supported for arbitrary user functions; `lumWebsite` has its own supported named-argument syntax.
 
 ## Classes
 

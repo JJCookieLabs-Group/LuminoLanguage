@@ -1,0 +1,45 @@
+addm //lumlan//
+lumlan.init()
+lumlan.defin("square",(x:(int)),int):{return x*x}
+lumlan.defin("sum",(x:(int),default(y:(int)=4)),int):{return x+y}
+lumlan.defin("echo",(x:(any)),any):{return x}
+lumlan.defin("zero",(),int):{return 42}
+lumlan.defin("fib",(n:(int)),int):{
+    if(n<=1):{return n}
+    return function("fib",(n-1))+function("fib",(n-2))
+}
+var n:(int)=5
+assert(function("square",(n))==25)
+assert(function("square",(5))==25)
+assert(function("square",(2+3))==25)
+assert(function("square",((2+3)))==25)
+assert(function("square",(5,))==25)
+assert(function("sum",(3))==7)
+assert(function("sum",(3,6))==9)
+assert(function("zero",())==42)
+assert(function("fib",(10))==55)
+assert(function("echo",("hello"))=="hello")
+assert(function("echo",([1,2]))==[1,2])
+assert(function("echo",({"x":1}))=={"x":1})
+assert(function("echo",(TRUE))==TRUE)
+assert(function("echo",(VOID))==VOID)
+var items:(lst)=[1,2]
+assert(function("echo",(items))==items)
+var args:(tuple)=(3,6)
+assert(function("sum",args)==9)
+assert(function("sum",(args))==9)
+assert(function("echo",(args,))==args)
+assert(lumlan.function("square",(n))==25)
+assert((5)==5)
+assert((5).type()=="int")
+assert((5,).type()=="tuple")
+assert((5,).len()==1)
+assert(from #math# use {function("sqrt",(36))}==6)
+var calls:(int)=0
+lumlan.defin("once",(),int):{calls+=1 return 5}
+assert(function("square",(function("once",())))==25)
+assert(calls==1)
+var rejected:(bool)=FALSE
+try:{function("square",5)}except():{rejected=TRUE}
+assert(rejected)
+lumlan.cprint("relaxed function arguments OK\n")

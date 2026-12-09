@@ -117,3 +117,5 @@ The registry and installation must actually be configured; package availability 
 
 ### 2.4.52
 New `string.smanip.encode(encoding)` method: Base64/Base64url, Hex, UTF-8/16/32, ASCII and Latin-1. See [SMANIP.md](SMANIP.md).
+
+**Syntax convenience (2.4.52):** `function("f",(x))` now accepts a single argument without a trailing comma. The original `(x,)` spelling remains valid; ordinary tuples are unchanged.

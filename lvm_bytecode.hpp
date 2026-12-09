@@ -6,7 +6,7 @@ enum class Op : uint8_t {
     Const,Load,Unary,Binary,Truth,Jump,JumpFalse,JumpTrue,Pop,
     Format,List,Tuple,Dict,GetAttr,GetIndex,Slice,Call,Select,Closure,
     Store,SetIndex,SetAttr,Multi,Declare,Import,Define,Enum,
-    IfBlock,While,For,Each,Special,Signal,Switch,Try,WebBlock,CallNamed,CompoundName,CallNamedDirect,LoadLocal,CompoundAttrName,Nop
+    IfBlock,While,For,Each,Special,Signal,Switch,Try,WebBlock,CallNamed,CompoundName,CallNamedDirect,LoadLocal,CompoundAttrName,Nop,ArgPack
 };
 struct Code; using P=shared_ptr<Code>;
 struct Function;
@@ -34,7 +34,7 @@ struct Function {string name,module,ret="any";bool cls=false;vector<Param> param
 inline P program(){return make_shared<Code>();}
 inline Instruction& emit(P p,Op op,string t=""){p->ins.emplace_back(op,std::move(t));return p->ins.back();}
 inline const char* opname(Op x){
-    static const char* names[]={"CONST","LOAD","UNARY","BINARY","TRUTH","JUMP","JUMP_FALSE","JUMP_TRUE","POP","FORMAT","LIST","TUPLE","DICT","GET_ATTR","GET_INDEX","SLICE","CALL","SELECT","CLOSURE","STORE","SET_INDEX","SET_ATTR","MULTI","DECLARE","IMPORT","DEFINE","ENUM","IF_BLOCK","WHILE","FOR","EACH","SPECIAL","SIGNAL","SWITCH","TRY","WEB_BLOCK","CALL_NAMED","COMPOUND_NAME","CALL_NAMED_DIRECT","LOAD_LOCAL","COMPOUND_ATTR_NAME","NOP"};
+    static const char* names[]={"CONST","LOAD","UNARY","BINARY","TRUTH","JUMP","JUMP_FALSE","JUMP_TRUE","POP","FORMAT","LIST","TUPLE","DICT","GET_ATTR","GET_INDEX","SLICE","CALL","SELECT","CLOSURE","STORE","SET_INDEX","SET_ATTR","MULTI","DECLARE","IMPORT","DEFINE","ENUM","IF_BLOCK","WHILE","FOR","EACH","SPECIAL","SIGNAL","SWITCH","TRY","WEB_BLOCK","CALL_NAMED","COMPOUND_NAME","CALL_NAMED_DIRECT","LOAD_LOCAL","COMPOUND_ATTR_NAME","NOP","ARG_PACK"};
     return names[static_cast<unsigned>(x)];
 }
 struct Compiler {
@@ -117,6 +117,7 @@ struct Compiler {
         if(k=="literal"){emit(p,Op::Const).constant=t=="TRUE"?make_lumino_bool(true):t=="FALSE"?make_lumino_bool(false):val();return;}
         if(k=="name"){emit(p,Op::Load,t);return;}
         if(k=="format"&&all_of(a.begin(),a.end(),[](const N& x){return x->k()=="str";})){string r;for(auto& x:a)r+=x->t;emit(p,Op::Const).constant=text(std::move(r));return;}
+        if(k=="argpack"){expr(a[0],p);emit(p,Op::ArgPack);return;}
         if(k=="format"||k=="lst"||k=="tuple"||k=="dct"){for(auto& x:a)expr(x,p);emit(p,k=="format"?Op::Format:k=="lst"?Op::List:k=="tuple"?Op::Tuple:Op::Dict).count=a.size();return;}
         if(k=="lambda"){
             auto f=make_shared<Function>();f->name="<lambda>";f->body=expression(a[0]);
