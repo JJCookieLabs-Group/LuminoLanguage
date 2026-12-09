@@ -77,7 +77,7 @@ struct Plan {
         auto b=lookup(name);if(!b)return false;auto v=b->v;
         // A specialization is valid only for integer sequences or string->integer dictionaries.
         // No arbitrary calls or collection rebinding can occur in the same typed plan.
-        if(b->type=="lst"&&v->type_id==LVSId::List){
+        if(b->type=="lst"&&v->type_id==LVSId::List&&!dynamic_cast<const LVSTypedList*>(v.get())){
             for(const auto& item:v->a())if(!item->is_integer())return false;
         }else if(b->type=="dct"&&v->type_id==LVSId::Dict){
             for(const auto& item:v->dict())if(item.first->type_id!=LVSId::String||!item.second->is_integer())return false;

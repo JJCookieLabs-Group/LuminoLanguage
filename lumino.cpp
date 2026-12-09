@@ -21,7 +21,32 @@ struct Parser{vector<Tok> ts;size_t i=0;string current_function;bool inside_func
 N seq(string end="<EOF>"){auto n=node("block");while(p()!=end){if(accept(";"))continue;int l=ts[i].line;auto st=stmt();st->line=l;n->a().push_back(st);}if(end!="<EOF>")need(end);return n;}N block(){need(":");need("{");return seq("}");}
 vector<string> types(){accept(":");need("(");vector<string> r;while(p()!=")"){r.push_back(id());if(p()!=")")accept(",");}need(")");if(r.empty())err("missing type");set<string> q(r.begin(),r.end());int count=0;for(auto&t:r){if(t=="list"||t=="long")err("unknown type "+t);if(t!="const"&&t!="tmp"&&t!="global")count++;}if(q.size()!=r.size()||count>1||(q.count("global")&&q.count("tmp")))err("invalid type modifiers");return r;}
 N decl(){accept("var");auto n=node("decl",id());n->names=p()==":"||p()=="("?types():vector<string>{"infer"};if(accept("="))n->a().push_back(expr());return n;}
-N stmt(){string q=p();if(q=="addm"){take();auto t=take();if(t.k!="mod")err("expected //module//");auto n=node("import",t.s.substr(2,t.s.size()-4));n->u=n->t;if(accept("as")){t=take();if(t.k!="mod")err("expected alias");n->u=t.s.substr(2,t.s.size()-4);}return n;}
+N shortcut_decl(){
+    string keyword=take().s;
+    bool collection=keyword=="list"||keyword=="dict";
+    if(!collection&&p()=="var"&&ts[min(i+1,ts.size()-1)].k=="id")take();
+    auto n=node("decl",id());
+    if(keyword=="dict"){
+        if(p()==":"||p()=="(")err("dict declarations do not take a type");
+        n->names={"dct"};
+    }else if(keyword=="list"){
+        if(p()==":"||p()=="("){
+            auto element=types();
+            if(element.size()!=1||has({"const","tmp","global","infer"},element[0]))err("list expects a single element type");
+            n->names={element[0]=="any"?"lst":"lst:"+element[0]};
+        }else n->names={"lst"};
+    }else{
+        n->names=p()==":"||p()=="("?types():vector<string>{"infer"};
+        if(has(n->names,keyword))err("duplicate modifier "+keyword);
+        n->names.insert(n->names.begin(),keyword);
+        if(has(n->names,"global")&&has(n->names,"tmp"))err("invalid type modifiers");
+    }
+    if(accept("="))n->a().push_back(expr());
+    else if(collection)n->a().push_back(node(keyword=="list"?"lst":"dct"));
+    return n;
+}
+N stmt(){string q=p();
+if(has({"const","tmp","global","list","dict"},q)&&ts[min(i+1,ts.size()-1)].k=="id")return shortcut_decl();if(q=="addm"){take();auto t=take();if(t.k!="mod")err("expected //module//");auto n=node("import",t.s.substr(2,t.s.size()-4));n->u=n->t;if(accept("as")){t=take();if(t.k!="mod")err("expected alias");n->u=t.s.substr(2,t.s.size()-4);}return n;}
 if(q=="var"||(ts[i].k=="id"&&p(1)==":"&&p(2)=="("))return decl();
 if(q=="<"){
     take();string target=quoted(take());need(">");need(":");auto keyword=take();
@@ -98,7 +123,7 @@ V call(V f,A a){
 }
 V member(V v,string n){if(v->k()=="smanip_view")return smanip_impl::bind(v->parent(),n);if(v->k()=="string"&&n=="smanip"){auto it=modules.find("smanip");if(it==modules.end()||!it->second->ready())throw Error("smanip: use addm //smanip// and smanip.init() first");auto view=val("smanip_view");view->parent()=v;return view;}if(v->k()=="string"&&smanip_impl::legacy(n))return smanip_impl::bind(v,n);if(v->k()=="web_element"){if(n=="children")return arr(v->a());return v->scope()->get(n);}if(v->k()=="module"){if(n=="init")return native([this,v](A a){if(!a.empty())throw Error("init takes no arguments");initialize(v);return val();});if(!v->ready())throw Error("module "+v->s()+" not initialized");if(v->s()=="OS"&&n=="environ")return v->scope()->get("getenviron")->fn()({});if(n.empty()||n[0]=='_'||!v->scope()->data.count(n))throw Error("unknown module member "+n);return v->scope()->get(n);}if(v->k()=="instance"||v->k()=="enum"){if(v->scope()->data.count(n))return v->scope()->get(n);if(n!="type")throw Error("unknown attribute "+n);}if(v->k()=="enumval"&&n=="index")return integer(v->i());if(n=="int"){if(v->k()=="int")return v;if(v->k()=="float"&&isfinite(v->d()))return integer(cpp_int(v->d()));if(v->k()=="bool")return integer(v->b());return integer(parseint(stringval(v)));}if(n=="float")return num(v->k()=="string"?stod(v->s()):real(v));if(n=="str"||n=="string")return text(show(v));if(n=="bool")return make_lumino_bool(truth(v));if(n=="type")return native([v](A){return text(typenamev(v));});if(n=="len")return native([v](A){return integer(iterable(v).size());});if(n=="contains")return native([v](A a){return make_lumino_bool(contains(v,a.at(0)));});if(n=="copy"||n=="deepCopy")return native([v,n](A){function<V(V,int)> cp=[&](V x,int d){if(d>80)throw Error("copy nesting too deep");auto r=x->clone();if(n=="deepCopy"){if(r->has_sequence())for(auto&y:r->a())y=cp(y,d+1);if(r->type_id==LVSId::Dict)for(auto&p:r->dict()){p.first=cp(p.first,d+1);p.second=cp(p.second,d+1);}}return r;};return cp(v,0);});
 if(n=="find"||n=="count")return native([v,n](A a){auto x=a.at(0);auto b=iterable(v);long long c=0;for(size_t j=0;j<b.size();j++)if(equal(b[j],x)){if(n=="find")return integer(j);c++;}return integer(n=="find"?-1:c);});
-if(v->k()=="lst"||v->k()=="set"){if(n=="append"||n=="insert"||n=="add")return native([v,n](A a){if(n=="insert"&&a.size()==2){auto i=small(a[0]);if(i<0)i+=v->a().size();i=max(0LL,min(i,(long long)v->a().size()));v->a().insert(v->a().begin()+i,a[1]);}else{if(a.size()!=1)throw Error("expected one argument");if(v->k()!="set"||!contains(v,a[0]))v->a().push_back(a[0]);}return val();});if(n=="del"||n=="pop")return native([v](A a){auto i=idx(a.empty()?integer(-1):a.at(0),v->a().size());auto x=v->a()[i];v->a().erase(v->a().begin()+i);return x;});if(n=="sort")return native([v](A){stable_sort(v->a().begin(),v->a().end(),lessv);return val();});if(n=="reverse")return native([v](A){reverse(v->a().begin(),v->a().end());return val();});if(n=="clear")return native([v](A){v->a().clear();return val();});if(n=="discard")return native([v](A a){v->a().erase(remove_if(v->a().begin(),v->a().end(),[&](V x){return equal(x,a.at(0));}),v->a().end());return val();});if(n=="union"||n=="intersection"||n=="difference")return native([v,n](A a){auto b=a.at(0);A r;for(auto&x:v->a())if(n=="union"||(contains(b,x)==(n=="intersection")))r.push_back(x);if(n=="union")for(auto&x:iterable(b))if(!contains(v,x))r.push_back(x);return arr(r,"set");});}
+if(v->k()=="lst"||v->k()=="set"){if(n=="append"||n=="insert"||n=="add")return native([v,n](A a){if(n=="insert"&&a.size()==2){auto i=small(a[0]);if(i<0)i+=v->a().size();i=max(0LL,min(i,(long long)v->a().size()));v->a().insert(v->a().begin()+i,list_element(v,a[1]));}else{if(a.size()!=1)throw Error("expected one argument");if(v->k()!="set"||!contains(v,a[0]))v->a().push_back(list_element(v,a[0]));}return val();});if(n=="del"||n=="pop")return native([v](A a){auto i=idx(a.empty()?integer(-1):a.at(0),v->a().size());auto x=v->a()[i];v->a().erase(v->a().begin()+i);return x;});if(n=="sort")return native([v](A){stable_sort(v->a().begin(),v->a().end(),lessv);return val();});if(n=="reverse")return native([v](A){reverse(v->a().begin(),v->a().end());return val();});if(n=="clear")return native([v](A){v->a().clear();return val();});if(n=="discard")return native([v](A a){v->a().erase(remove_if(v->a().begin(),v->a().end(),[&](V x){return equal(x,a.at(0));}),v->a().end());return val();});if(n=="union"||n=="intersection"||n=="difference")return native([v,n](A a){auto b=a.at(0);A r;for(auto&x:v->a())if(n=="union"||(contains(b,x)==(n=="intersection")))r.push_back(x);if(n=="union")for(auto&x:iterable(b))if(!contains(v,x))r.push_back(x);return arr(r,"set");});}
 if(v->k()=="dct"){if(n=="add")return native([v](A a){dictput(v,a.at(0),a.at(1));return val();});if(n=="del")return native([v](A a){for(auto it=v->dict().begin();it!=v->dict().end();++it)if(equal(it->first,a.at(0))){auto x=it->second;v->dict().erase(it);return x;}throw Error("KeyError");});if(n=="clear")return native([v](A){v->dict().clear();return val();});if(n=="keys"||n=="values"||n=="items")return native([v,n](A){A r;for(auto&p:v->dict())r.push_back(n=="keys"?p.first:n=="values"?p.second:arr({p.first,p.second},"tuple"));return arr(r);});}
 
 throw Error("unknown member "+n);}
@@ -222,10 +247,10 @@ V invoke_site(const lvm::CallSite& c,S s){
     if(n=="del"&&!c.receiver_name.empty()&&c.args.empty()&&obj->k()!="lst"&&obj->k()!="dct"){
         auto owner=s->owner(c.receiver_name);auto& b=owner->data.at(c.receiver_name);if(b.constant)throw Error("Cannot delete constant "+c.receiver_name);owner->data.erase(c.receiver_name);return val();
     }
-    if(obj->k()=="lst"&&n=="append"&&c.args.size()==1&&!c.args[0].named){auto value=execute(c.args[0].code,s);obj->a().push_back(value);return val();}
+    if(obj->k()=="lst"&&n=="append"&&c.args.size()==1&&!c.args[0].named){auto value=execute(c.args[0].code,s);obj->a().push_back(list_element(obj,value));return val();}
     auto f=member(obj,n);return call(f,arguments(c.args,s));
 }
-void set_index(V o,V k,V v){if(o->k()=="lst")o->a()[idx(k,o->a().size())]=v;else if(o->k()=="dct")dictput(o,k,v);else throw Error("immutable object");}
+void set_index(V o,V k,V v){if(o->k()=="lst")o->a()[idx(k,o->a().size())]=list_element(o,v);else if(o->k()=="dct")dictput(o,k,v);else throw Error("immutable object");}
 void set_attr(V o,const string& name,V v){
     if(o->k()=="web_element"){if(name=="type"||name=="children"||!o->scope()->data.count(name))throw Error("unknown or read-only element property");put(o->scope(),name,v);return;}
     if(o->k()!="instance"||!o->scope()->data.count(name))throw Error("unknown attribute");put(o->scope(),name,v);
@@ -288,7 +313,8 @@ V execute(const lvm::P& p,S s,A stack={},bool class_body=false,const A* locals=n
             auto v=pop();string t=dtype(i.names);bool c=has(i.names,"const"),tmp=has(i.names,"tmp");auto dst=has(i.names,"global")?s->root.lock():s;
             if(c&&!i.count)throw Error("constant requires initialization");if(t=="infer"){if(!i.count)throw Error("inferred variable requires value");t=typenamev(v);}
             static const set<string> known={"any","int","float","bool","string","str","lst","dct","void","VOID","tuple","set","byte","bytes","complex","char"};
-            if(!known.count(t)&&s->get(t)->k()!="class")throw Error("unknown type "+t);
+            string base_type=t.compare(0,4,"lst:")==0?t.substr(4):t;
+            if(!known.count(base_type)&&s->get(base_type)->k()!="class")throw Error("unknown type "+base_type);
             declare(dst,i.t,t,v,c,tmp);break;
         }
         case O::Import:{auto m=load(i.t);if(i.t=="OS")initialize(m);if(!s->data.count(i.u)||s->data[i.u].v!=m)declare(s,i.u,"any",m);break;}

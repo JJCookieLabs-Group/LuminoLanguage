@@ -69,6 +69,12 @@ struct LVSList:LVSObject<LVSList,LVSId::List> {
     A a_={};
     A& a() override {return a_;}
 };
+// A constrained list extends the existing list layout, leaving existing LVS and plugin ABI intact.
+struct LVSTypedList:LVSList {
+    const string element_type;
+    explicit LVSTypedList(string t):element_type(std::move(t)){}
+    V clone() const override {return make_shared<LVSTypedList>(*this);}
+};
 struct LVSTuple:LVSObject<LVSTuple,LVSId::Tuple> {
     A a_={};
     A& a() override {return a_;}

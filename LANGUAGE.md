@@ -176,3 +176,20 @@ for(i:(int)=0,i<10,i++):{
 The suffix `.default(expression)` declares a parameter fallback, evaluated when that argument is omitted using the existing default-argument semantics. The old `default(n:(int)=2)` syntax remains supported. The type notation `:(type)` is unchanged.
 
 A named return is checked against the enclosing function at parse time. `<"f">:return` returns without a value. Ordinary `return value` and `return` remain valid. For break and continue, the quoted target is either `"for"` or `"while"` and selects the nearest enclosing loop of that kind in the same function. The previous `break:<"for">` and `continue:<"while">` forms are retained. The change does not add arbitrary loop labels or bare break/continue.
+
+## Declaration shortcuts (2.4.52)
+
+```lmno
+const PI:(float)=3.14159265
+tmp counter:(int)=0
+global score:(int)=0
+list numbers:(int)=[1,2,3]
+list mixed=[1,"hello",TRUE]
+list empty
+dict player={"name":"Lumino","score":0}
+dict empty_dict
+```
+
+The modifier declarations are aliases of `var name:(const type)`, `var name:(tmp type)`, and `var name:(global type)`; the optional `var` keyword is also accepted before the identifier. Existing modifier and scope semantics are preserved (const prevents rebinding, not mutation of a contained object). List declarations produce the existing `lst` type. With an element type, initialization, reassignment, indexed assignment, append, insert and add enforce that type using existing conversions. The constraint belongs to the resulting list object and is preserved by aliases. Assigning an unconstrained list to a typed binding creates a checked shallow copy. No element type or `:(any)` permits heterogeneous values. Without an initializer, list and dict declarations create empty collections. Dictionaries have no type annotation in this shorthand and use the existing `dct` semantics. Old declarations remain supported.
+
+Native extensions that directly modify the SDK's raw collection vector can bypass typed-list checks; this release does not change the existing native ABI. Typed lists are excluded from the specialized integer-list optimizer to preserve the constraints.

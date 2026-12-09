@@ -1,0 +1,62 @@
+addm //lumlan//
+lumlan.init()
+const limit:(int)=42
+const var greeting:(string)="hello"
+assert(limit==42)
+assert(greeting=="hello")
+var failures:(int)=0
+try:{limit=10}except():{failures++}
+tmp value:(int)=1
+value++
+assert(value==2)
+lumlan.defin("make_global",(),return:(VOID)):{
+    global answer:(int)=42
+    tmp temp:(int)=5
+    assert(temp==5)
+}
+function("make_global",())
+assert(answer==42)
+try:{lumlan.cprint(temp)}except():{failures++}
+list mixed=[1,"x",TRUE]
+assert(mixed.type()=="lst")
+mixed.append("y")
+assert(mixed[3]=="y")
+list empty
+assert(empty.len()==0)
+list numbers:(int)=[1,2,3]
+numbers.append(4)
+numbers.insert(0,0)
+numbers[1]=5
+assert(numbers==[0,5,2,3,4])
+try:{numbers.append("bad")}except():{failures++}
+try:{numbers.insert(0,"bad")}except():{failures++}
+try:{numbers[0]="bad"}except():{failures++}
+try:{numbers=["bad"]}except():{failures++}
+try:{list invalid:(int)=[1,"bad"]}except():{failures++}
+var alias:(lst)=numbers
+try:{alias.append(FALSE)}except():{failures++}
+for(i:(int)=0,i<2,i++):{alias.append(i)}
+assert(numbers.len()==7)
+numbers=[9,8]
+assert(numbers==[9,8])
+try:{numbers[0]="bad"}except():{failures++}
+list floats:(float)=[1,2.5]
+assert(floats[0].type()=="float")
+list unrestricted:(any)=[1,"hi"]
+assert(unrestricted.len()==2)
+list names:(string)
+names.append("Lumino")
+assert(names[0]=="Lumino")
+dict info={"version":"2.4.52","active":TRUE,1:42}
+assert(info[1]==42)
+dict blank
+blank["a"]=1
+assert(blank["a"]==1)
+var legacy:(const int)=7
+var legacy_list:(lst)=[1,"x"]
+var legacy_dict:(dct)={"a":1}
+assert(legacy==7)
+assert(legacy_list[1]=="x")
+assert(legacy_dict["a"]==1)
+assert(failures==9)
+lumlan.cprint("declaration shortcuts OK\n")

@@ -1,5 +1,5 @@
 {
-  "name": "Lumino 2.3",
+  "name": "Lumino 2.4.52",
   "scopeName": "source.lumino",
   "patterns": [
     {
@@ -72,6 +72,10 @@
     {
       "name": "entity.name.namespace.lum",
       "match": "//[A-Za-z_]\\w*//|#[A-Za-z_]\\w*#"
+    },
+    {
+      "name": "storage.type.declaration.lum",
+      "match": "\\b(?:list|dict)(?=\\s+[A-Za-z_]\\w*)"
     },
     {
       "name": "keyword.control.lum",
