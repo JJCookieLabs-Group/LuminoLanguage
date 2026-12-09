@@ -18,7 +18,7 @@ lumlan.cprint("Hello, \f{name}!\n")
 
 Save as `hello.lmno` and run `lumino hello.lmno` (or `.\dist\lumino.exe hello.lmno` in Windows PowerShell when using the local build).
 
-**[Playground / code editor](playground/)** — edit ready-made examples, copy them or download `.lmno` files. **This static browser playground does not execute Lumino**; run the downloaded file with the real native engine.
+**[Run Lumino online](https://jjcookielabs.github.io/index.html)** — select the published 2.4.51 C++ WebAssembly engine. The [repository editor](playground/) is a separate static editor. Browser execution has virtual files and restricted system capabilities.
 
 ## What makes this branch interesting?
 
@@ -74,7 +74,7 @@ The extension source is under [`vscode-extension/`](vscode-extension/). On trust
 
 ## Documentation
 
-- **[Programming guide (French, 2.4.51)](Guide-Lumino-2.4.51.md)** — learn syntax step by step.
+- **[Programming guide (French, 2.4.51)](Guide-Lumino.md)** — learn syntax step by step.
 - **[Language reference](LANGUAGE.md)** — expressions, data, functions and modules.
 - **[Playground](playground/)** and [playground instructions](playground/README.md).
 - **[VM & values](LVS.md)** · **[Resource control](RESCON.md)** · **[Package manager](LPM.md)**.

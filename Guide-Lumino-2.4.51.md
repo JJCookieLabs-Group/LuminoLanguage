@@ -2,6 +2,8 @@
 
 **Guide en français, fondé sur la branche `native-2.4.51-lvm`.** Il décrit la syntaxe disponible dans le moteur natif et la génération VS Code 2.4.51. Le moteur et l'extension n'emploient pas toujours le même numéro de version dans les anciens fichiers ; vérifie `lumino --version` pour ton exécutable.
 
+**[Playground exécutable en ligne](https://jjcookielabs.github.io/index.html)** · [Code source](https://github.com/JJCookieLabs-Group/LuminoLanguage/tree/native-2.4.51-lvm) · [Extension VS Code](https://marketplace.visualstudio.com/items?itemName=jjcookielabs.lumino-syntax)
+
 ## Sommaire
 
 1. Installation et exécution
@@ -21,6 +23,15 @@
 15. Exercices, playground et limites
 
 ## 1. Installer et lancer Lumino
+
+Pour essayer sans installation, ouvre le playground, sélectionne **2.4.51 · C++ / WASM**, puis clique sur Run. Le moteur navigateur est une compilation du C++ ; les fichiers sont virtuels, les DLL/SO externes et les commandes système ne sont pas disponibles. Les mesures de RAM physique de rescon ne sont pas accessibles.
+
+Pour installer localement, récupère la branche :
+
+~~~bash
+git clone --branch native-2.4.51-lvm https://github.com/JJCookieLabs-Group/LuminoLanguage.git
+cd LuminoLanguage
+~~~
 
 Sur Windows, compile le moteur depuis la racine du dépôt avec `.\compile.bat` (outils MSYS2 UCRT64 et Boost requis). Puis :
 
@@ -156,7 +167,7 @@ numbers.sort()
 numbers.append(4)
 var pair:(tuple)=(10,20)
 var data:(dct)={"language":"Lumino"}
-var unique:(set)=set([1,1,2])
+var unique:(set)="{1,2}".set()
 var name:(string)="  Lumino  "
 ~~~
 
@@ -166,7 +177,7 @@ Le module intégré `smanip` rend les manipulations explicites :
 addm //smanip//
 smanip.init()
 var cleaned:(string)=name.smanip.trim().smanip.upper()
-var number:(int)="42".smanip.int()
+var number:(int)="42".int()
 ~~~
 
 Certaines conversions existent également en méthodes directes sur les chaînes, par exemple `"42".int()` et `'{"x":1}'.dict()`. Ces conversions analysent des données et n'exécutent pas du code. Pour les limites Unicode et toutes les fonctions, lis [SMANIP.md](SMANIP.md).
@@ -233,7 +244,7 @@ try:{
 
 ## 12. rescon — Resource Control
 
-Le module intégré `rescon` **observe** les ressources :
+Le module intégré `rescon` **observe** les ressources. L'exemple suivant est destiné au moteur desktop ; dans le navigateur, utilise plutôt `rescon.elapsed()` ou les compteurs LVM :
 
 ~~~lmno
 addm //lumlan//
@@ -314,10 +325,12 @@ while (guess!=answer):{
 lumlan.cprint("Attempts: \f{attempts}\n")
 ~~~
 
-Enregistre le jeu sous `guess.lmno`, puis lance-le avec le **moteur natif**. Le [playground statique](playground/) permet d'éditer, copier et télécharger des exemples, mais ne peut pas exécuter `.lmno` dans le navigateur.
+Enregistre le jeu sous `guess.lmno`, puis lance-le avec le **moteur natif**. Le [playground public](https://jjcookielabs.github.io/index.html) dispose d'un moteur WebAssembly 2.4.51 publié. Sélectionne cette version et renseigne les entrées dans stdin avant Run. Le dossier [playground/](playground/) de ce dépôt reste un éditeur statique distinct.
 
 ## À retenir
 
 Lumino 2.4.51 est **en développement**. Les tests documentés d'autres versions ne garantissent pas la réussite de la compilation actuelle. Les modules natifs ne sont pas sandboxés ; `rescon` ne fixe pas de quotas stricts ; le serveur `lumWebsite` n'est pas destiné à la production.
+
+Les exemples pédagogiques de cette édition n'ont pas été exécutés individuellement.
 
 Sources : [LANGUAGE.md](LANGUAGE.md), [LVS.md](LVS.md), [RESCON.md](RESCON.md), [NATIVE.md](NATIVE.md), [LPM.md](LPM.md) et le dossier [examples/](examples/).
