@@ -1,9 +1,9 @@
 # Lumino — Native programming language
 
-**Lumino 2.4.52 development snapshot** · Native C++17 runtime · LuminoVM (LVM) · Lumino Value System (LVS) · `.lmno` programs
+**Lumino 2.4.53 development snapshot** · Native C++17 runtime · LuminoVM (LVM) · Lumino Value System (LVS) · `.lmno` programs
 
 > Write. Run. Create.  
-> This page documents the `native-2.4.52-lvm` branch. **2.4.52 is the runtime and VS Code extension version**; the engine's historical documentation/version strings may use different development labels. This branch is a preview, not a stability promise.
+> This page documents the `native-2.4.53-lvm` branch. **2.4.53 is the runtime and VS Code extension version**; the engine's historical documentation/version strings may use different development labels. This branch is a preview, not a stability promise.
 
 Lumino is an experimental programming language with typed variables, arbitrary-precision integers, explicit module imports, first-class functions and classes, and a native bytecode VM. It runs **without a Python interpreter**. Lumino focuses on explicit language constructs, native extensibility and observable execution.
 
@@ -30,7 +30,7 @@ Save as `hello.lmno` and run `lumino hello.lmno` (or `.\dist\lumino.exe hello.lm
 | **Packages (LPM 0.2 preview)** | Source packages and platform-specific native packages; DLL/SO binaries require a matching private ABI. |
 | **Built-in modules** | `lumlan`, `math`, `random`, `time`, `filemgr`, `OS`, `smanip` and `rescon`. |
 | **lumWebsite** | Optional native module installed separately through LPM; local development HTTP and static HTML export. |
-| **VS Code 2.4.52** | Syntax highlighting, run/check commands and running an individual saved `.lmno` file without a folder. |
+| **VS Code 2.4.53** | Syntax highlighting, run/check commands and running an individual saved `.lmno` file without a folder. |
 
 The VM is **not a JIT** and does not produce persistent bytecode files; performance depends on workload. Native modules run with the user's privileges and are not sandboxed.
 
@@ -70,7 +70,7 @@ Linux builds that include LPM need the documented development dependencies for l
 
 ### VS Code
 
-The extension source is under [`vscode-extension/`](vscode-extension/). On trusted workspaces, run with **Ctrl+F5**, check with **Ctrl+Shift+F5**. Version 2.4.52 also supports directly opening a saved `.lmno` file without a workspace folder. This branch's extension is not proof of a Marketplace publication or a new downloadable Windows binary.
+The extension source is under [`vscode-extension/`](vscode-extension/). On trusted workspaces, run with **Ctrl+F5**, check with **Ctrl+Shift+F5**. Version 2.4.53 also supports directly opening a saved `.lmno` file without a workspace folder. This branch's extension is not proof of a Marketplace publication or a new downloadable Windows binary.
 
 ## Documentation
 
@@ -113,9 +113,9 @@ The registry and installation must actually be configured; package availability 
 - General named arguments for arbitrary user functions, production web sessions, broad Unicode parity and stable binary portability are not promised.
 - Check **GitHub Actions** and run the test suites for real build status. Documentation updates alone do not validate runtime behavior.
 
-**Repository:** [JJCookieLabs-Group/LuminoLanguage](https://github.com/JJCookieLabs-Group/LuminoLanguage) · [This branch](https://github.com/JJCookieLabs-Group/LuminoLanguage/tree/native-2.4.52-lvm)
+**Repository:** [JJCookieLabs-Group/LuminoLanguage](https://github.com/JJCookieLabs-Group/LuminoLanguage) · [This branch](https://github.com/JJCookieLabs-Group/LuminoLanguage/tree/native-2.4.53-lvm)
 
-### 2.4.52
+### 2.4.53
 New `string.smanip.encode(encoding)` method: Base64/Base64url, Hex, UTF-8/16/32, ASCII and Latin-1. See [SMANIP.md](SMANIP.md).
 
-**Syntax convenience (2.4.52):** `function("f",(x))` now accepts a single argument without a trailing comma. The original `(x,)` spelling remains valid; ordinary tuples are unchanged.
+**Syntax convenience (2.4.53):** `function("f",(x))` now accepts a single argument without a trailing comma. The original `(x,)` spelling remains valid; ordinary tuples are unchanged.

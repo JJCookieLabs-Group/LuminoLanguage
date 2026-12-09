@@ -1,6 +1,6 @@
-# Lumino native language reference — 2.4.52 branch
+# Lumino native language reference — 2.4.53 branch
 
-This reference is for `native-2.4.52-lvm`, an experimental native C++17 implementation. **2.4.52 is the runtime and VS Code extension version**; older engine version strings in other files are historical. The grammar is not identical to the Python-era Lumino 2.1/2.2 grammar.
+This reference is for `native-2.4.53-lvm`, an experimental native C++17 implementation. **2.4.53 is the runtime and VS Code extension version**; older engine version strings in other files are historical. The grammar is not identical to the Python-era Lumino 2.1/2.2 grammar.
 
 ## Basics
 
@@ -148,7 +148,7 @@ lumino --version
 lumino --benchmark
 ~~~
 
-No-argument `lumino` opens the interactive console. On Windows the binary is `lumino.exe`. A saved `.lmno` file can be launched directly by the VS Code 2.4.52 extension (trusted window, Ctrl+F5).
+No-argument `lumino` opens the interactive console. On Windows the binary is `lumino.exe`. A saved `.lmno` file can be launched directly by the VS Code 2.4.53 extension (trusted window, Ctrl+F5).
 
 ## Known limitations
 
@@ -156,9 +156,9 @@ Native DLL/SO packages require the matching **private ABI v5** and toolchain. Th
 
 **Beginner-friendly walkthrough:** [Guide-Lumino-2.4.51.md](Guide-Lumino-2.4.51.md). **Static code playground:** [playground/](playground/).
 
-In 2.4.52, `.smanip.encode(encoding)` produces Base64/Hex text or bytes for UTF-8, UTF-16, UTF-32, ASCII and Latin-1. See [SMANIP.md](SMANIP.md).
+In 2.4.53, `.smanip.encode(encoding)` produces Base64/Hex text or bytes for UTF-8, UTF-16, UTF-32, ASCII and Latin-1. See [SMANIP.md](SMANIP.md).
 
-## Explicit control targets and default parameters (2.4.52)
+## Explicit control targets and default parameters (2.4.53)
 
 ```lmno
 lumlan.defin("power",(x:(int),n:(int).default(2)),return:(int)):{
@@ -177,7 +177,7 @@ The suffix `.default(expression)` declares a parameter fallback, evaluated when 
 
 A named return is checked against the enclosing function at parse time. `<"f">:return` returns without a value. Ordinary `return value` and `return` remain valid. For break and continue, the quoted target is either `"for"` or `"while"` and selects the nearest enclosing loop of that kind in the same function. The previous `break:<"for">` and `continue:<"while">` forms are retained. The change does not add arbitrary loop labels or bare break/continue.
 
-## Declaration shortcuts (2.4.52)
+## Declaration shortcuts (2.4.53)
 
 ```lmno
 const PI:(float)=3.14159265
@@ -193,3 +193,15 @@ dict empty_dict
 The modifier declarations are aliases of `var name:(const type)`, `var name:(tmp type)`, and `var name:(global type)`; the optional `var` keyword is also accepted before the identifier. Existing modifier and scope semantics are preserved (const prevents rebinding, not mutation of a contained object). List declarations produce the existing `lst` type. With an element type, initialization, reassignment, indexed assignment, append, insert and add enforce that type using existing conversions. The constraint belongs to the resulting list object and is preserved by aliases. Assigning an unconstrained list to a typed binding creates a checked shallow copy. No element type or `:(any)` permits heterogeneous values. Without an initializer, list and dict declarations create empty collections. Dictionaries have no type annotation in this shorthand and use the existing `dct` semantics. Old declarations remain supported.
 
 Native extensions that directly modify the SDK's raw collection vector can bypass typed-list checks; this release does not change the existing native ABI. Typed lists are excluded from the specialized integer-list optimizer to preserve the constraints.
+
+## Tuple and set declarations
+
+```lmno
+tuple coordinates:(int)=(1,2,3)
+tuple mixed=(1,"text",TRUE)
+set ids:(int)={1,2,3}
+set mixed_set={1,"text"}
+tuple empty_tuple
+set empty_set
+```
+The optional type constrains elements, including reassignment and set mutation. Tuples remain immutable. Set literals use braces without key/value pairs; ordinary `{}` remains a dictionary, except as an empty initializer of a set declaration. Existing `set(iterable)` and `tuple(iterable)` constructors and old declarations remain valid. Native SDK raw vector writes can bypass constraints as in 2.4.52.

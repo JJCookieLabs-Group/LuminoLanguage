@@ -1,3 +1,9 @@
+## VS Code 2.4.53
+
+- Typed or mixed list, tuple and set declarations, untyped dict declarations.
+- Short const/tmp/global declarations, explicit control targets, .default(), single-argument shorthand and smanip.encode().
+- Retain previous syntax and runtime ABI.
+
 ## VS Code 2.4.51
 
 - Run standalone .lmno files without opening a folder; use a real interactive terminal in the file directory when no workspace folder owns that directory.

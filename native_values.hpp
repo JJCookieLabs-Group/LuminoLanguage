@@ -64,24 +64,37 @@ double x=real(a),y=real(b);if(o=="+")return num(x+y);if(o=="-")return num(x-y);i
 struct Binding{V v;string type;bool constant=false,tmp=false;};struct Scope:enable_shared_from_this<Scope>{S parent_;S& parent(){return parent_;}weak_ptr<Scope> root;map<string,Binding> data;function<void(string)> resolver;Scope(S p=nullptr):parent_(p){if(p)root=p->root;}S owner(string n){if(data.count(n))return shared_from_this();if(resolver){resolver(n);if(data.count(n))return shared_from_this();}if(parent_)return parent_->owner(n);throw Error("undefined name "+n);}Binding& binding(const string& n){auto i=data.find(n);if(i!=data.end())return i->second;if(resolver){resolver(n);i=data.find(n);if(i!=data.end())return i->second;}if(parent_)return parent_->binding(n);throw Error("undefined name "+n);}V get(const string& n){auto v=binding(n).v;if(v->type_id==LVSId::Unset)throw Error("uninitialized variable "+n);return v;}void cleanup(){for(auto it=data.begin();it!=data.end();)if(it->second.tmp)it=data.erase(it);else ++it;}};
 S scope(S p=nullptr){auto s=make_shared<Scope>(p);if(!p)s->root=s;return s;}bool has(const vector<string>& a,const string& x){return find(a.begin(),a.end(),x)!=a.end();}string dtype(const vector<string>& a){for(auto&t:a)if(t!="const"&&t!="tmp"&&t!="global")return t;return "any";} string typenamev(V v){if(v->k()=="instance")return v->s();if(v->k()=="web_element"||v->k()=="native"||v->k()=="function"||v->k()=="class"||v->k()=="enumval"||v->k()=="module")return "any";return v->k();}
 V check(V v,string t){
-    if(t.compare(0,4,"lst:")==0){
+    auto sep=t.find(':');
+    if(sep!=string::npos){
+        string kind=t.substr(0,sep),element=t.substr(sep+1);
         if(v->k()=="unset")return v;
-        if(v->k()!="lst")throw Error("expected list, got "+v->k());
-        string element=t.substr(4);
-        auto typed=dynamic_cast<const LVSTypedList*>(v.get());
-        if(typed&&typed->element_type==element){
-            // Validate at binding boundaries as well, including lists returned from native modules.
-            for(const auto& item:v->a())check(item,element);
-            return v;
-        }
-        auto result=make_shared<LVSTypedList>(element);
+        if(v->k()!=kind)throw Error("expected "+kind+", got "+v->k());
+        V result;
+        if(kind=="lst"){
+            auto typed=dynamic_cast<const LVSTypedList*>(v.get());
+            if(typed&&typed->element_type==element){for(const auto& item:v->a())check(item,element);return v;}
+            result=make_shared<LVSTypedList>(element);
+        }else if(kind=="set"){
+            auto typed=dynamic_cast<const LVSTypedSet*>(v.get());
+            if(typed&&typed->element_type==element){for(const auto& item:v->a())check(item,element);return v;}
+            result=make_shared<LVSTypedSet>(element);
+        }else if(kind=="tuple"){
+            auto typed=dynamic_cast<const LVSTypedTuple*>(v.get());
+            if(typed&&typed->element_type==element){for(const auto& item:v->a())check(item,element);return v;}
+            result=make_shared<LVSTypedTuple>(element);
+        }else throw Error("unknown collection type "+kind);
         result->a().reserve(v->a().size());
-        for(const auto& item:v->a())result->a().push_back(check(item,element));
+        for(const auto& item:v->a()){
+            auto checked=check(item,element);
+            if(kind!="set"||none_of(result->a().begin(),result->a().end(),[&](V x){return equal(x,checked);}))result->a().push_back(checked);
+        }
         return result;
     }if(t=="VOID")t="void";if(t=="str")t="string";if(v->k()=="unset"||t=="any")return v;if(t=="float"&&v->k()=="int")return num(real(v));if(t=="byte"&&v->k()=="int"&&v->i()>=0&&v->i()<=255)return v;if(t=="char"&&v->k()=="string"&&iterable(v).size()==1)return v;if(v->k()=="instance"){for(auto c=v->parent();c;c=c->parent())if(c->s()==t)return v;}if(t==v->k())return v;throw Error("expected "+t+", got "+v->k());}
 inline V list_element(V list,V value){
     auto typed=dynamic_cast<const LVSTypedList*>(list.get());
-    return typed?check(value,typed->element_type):value;
+    if(typed)return check(value,typed->element_type);
+    auto typed_set=dynamic_cast<const LVSTypedSet*>(list.get());
+    return typed_set?check(value,typed_set->element_type):value;
 }
 void declare(S s,string n,string t,V v,bool constant=false,bool tmp=false){if(s->data.count(n))throw Error("already declared: "+n);s->data[n]={check(v,t),t,constant,tmp};}void put(S s,const string& n,V v){auto&b=s->binding(n);if(b.constant)throw Error("Cannot modify constant "+n);b.v=check(v,b.type);}struct Jump{string k,target;V v;};struct Exit{int code;};
 string readfile(fs::path p){ifstream f(p,ios::binary);if(!f)throw Error("cannot open "+p.string());string r((istreambuf_iterator<char>(f)),{});if(r.compare(0,3,"\xef\xbb\xbf")==0)r.erase(0,3);return r;}

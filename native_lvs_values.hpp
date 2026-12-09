@@ -83,6 +83,16 @@ struct LVSSet:LVSObject<LVSSet,LVSId::Set> {
     A a_={};
     A& a() override {return a_;}
 };
+struct LVSTypedSet:LVSSet {
+    const string element_type;
+    explicit LVSTypedSet(string t):element_type(std::move(t)){}
+    V clone() const override {return make_shared<LVSTypedSet>(*this);}
+};
+struct LVSTypedTuple:LVSTuple {
+    const string element_type;
+    explicit LVSTypedTuple(string t):element_type(std::move(t)){}
+    V clone() const override {return make_shared<LVSTypedTuple>(*this);}
+};
 struct LVSBytes:LVSObject<LVSBytes,LVSId::Bytes> {
     A a_={};
     A& a() override {return a_;}
