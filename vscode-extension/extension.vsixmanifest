@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
   <Metadata>
-    <Identity Language="en-US" Id="lumino-syntax" Version="2.4.55" Publisher="jjcookielabs" />
+    <Identity Language="en-US" Id="lumino-syntax" Version="2.4.56" Publisher="jjcookielabs" />
     <DisplayName>Lumino Language</DisplayName>
     <Description xml:space="preserve">Lumino native runtime with string conversions, LPM and SDK</Description>
     <Tags>lumino,lmno,language,syntax</Tags>

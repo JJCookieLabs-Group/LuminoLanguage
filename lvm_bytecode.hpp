@@ -30,7 +30,7 @@ struct Instruction {
 };
 struct Code {vector<Instruction> ins;};
 struct Param {string name;vector<string> types;P fallback;};
-struct Function {string name,module,ret="any";bool cls=false;vector<Param> params;P body,fast_body;vector<string> fast_types;shared_ptr<lumino_vm::InlineFunction> inline_int;};
+struct Function {string name,module,ret="any";bool cls=false;vector<Param> params;P body,fast_body;vector<string> fast_types;shared_ptr<lumino_vm::InlineFunction> inline_int;shared_ptr<const lce::Code> compact_call;};
 inline P program(){return make_shared<Code>();}
 inline Instruction& emit(P p,Op op,string t=""){p->ins.emplace_back(op,std::move(t));return p->ins.back();}
 inline const char* opname(Op x){
@@ -73,7 +73,7 @@ struct Compiler {
         if(f->cls||f->params.size()>16||!f->body||f->body->ins.empty()||f->body->ins.size()>64)return;
         const auto& last=f->body->ins.back();if(last.op!=Op::Signal||last.t!="return"||last.count!=1)return;
         vector<string> names,types;for(auto& x:f->params){
-            if(x.fallback||x.types.size()!=1||has({"const","tmp","global"},x.types[0])||has(names,x.name))return;
+            if(x.types.size()!=1||has({"const","tmp","global"},x.types[0])||has(names,x.name))return;
             names.push_back(x.name);types.push_back(x.types[0]);
         }
         auto p=program();
@@ -100,14 +100,16 @@ struct Compiler {
         auto body=n->a()[1];if(body->a().size()!=1)return;auto ret=body->a()[0];
         if(ret->k()!="jump"||ret->t!="return"||ret->a().size()!=1)return;
         auto result=make_shared<lumino_vm::InlineFunction>();
-        for(auto& x:f->params){if(x.types!=vector<string>{"int"})return;result->params.push_back(x.name);}
+        for(size_t j=0;j<f->params.size();++j){auto& x=f->params[j];if(x.types!=vector<string>{"int"})return;
+            auto a=n->a()[0]->a()[j];if(!a->a().empty()&&!pure_int(a->a()[0],result->params))return;
+            result->defaults.push_back(a->a().empty()?nullptr:lumino_vm::recipe(a->a()[0]));result->params.push_back(x.name);}
         if(!pure_int(ret->a()[0],result->params))return;
         result->expression=lumino_vm::recipe(ret->a()[0]);f->inline_int=std::move(result);
     }
     shared_ptr<Function> function_def(N n){
         auto f=make_shared<Function>();f->name=n->t;f->module=n->u;f->cls=n->k()=="class";
         if(!f->cls){f->ret=n->names.at(0);for(auto& a:n->a()[0]->a())f->params.push_back({a->t,a->names,a->a().empty()?nullptr:expression(a->a()[0])});}
-        f->body=block(n->a()[1]);fast_function(f);inline_function(f,n);return f;
+        f->body=block(n->a()[1]);fast_function(f);inline_function(f,n);f->compact_call=lce::Compiler().compile(n);return f;
     }
     void expr(N n,P p){
         if(!n){emit(p,Op::Const).constant=val();return;}

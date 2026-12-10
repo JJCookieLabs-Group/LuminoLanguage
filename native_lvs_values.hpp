@@ -75,6 +75,23 @@ struct LVSTypedList:LVSList {
     explicit LVSTypedList(string t):element_type(std::move(t)){}
     V clone() const override {return make_shared<LVSTypedList>(*this);}
 };
+inline V integer_small(int64_t i);
+struct CLVSNativeIntListStorage {
+    vector<int64_t> native_values;
+    bool packed=true;
+    explicit CLVSNativeIntListStorage(vector<int64_t> items={}):native_values(std::move(items)){}
+    A& materialize(A& a){if(packed){A result;result.reserve(native_values.size());for(auto n:native_values)result.push_back(integer_small(n));a=std::move(result);vector<int64_t>().swap(native_values);packed=false;}return a;}
+};
+struct LVSCompactIntList:LVSList,CLVSNativeIntListStorage {
+    explicit LVSCompactIntList(vector<int64_t> items={}):CLVSNativeIntListStorage(std::move(items)){}
+    A& a() override{return materialize(a_);}
+    V clone() const override{return make_shared<LVSCompactIntList>(*this);}
+};
+struct LVSCompactTypedIntList:LVSTypedList,CLVSNativeIntListStorage {
+    explicit LVSCompactTypedIntList(vector<int64_t> items={}):LVSTypedList("int"),CLVSNativeIntListStorage(std::move(items)){}
+    A& a() override{return materialize(a_);}
+    V clone() const override{return make_shared<LVSCompactTypedIntList>(*this);}
+};
 struct LVSTuple:LVSObject<LVSTuple,LVSId::Tuple> {
     A a_={};
     A& a() override {return a_;}
@@ -84,6 +101,20 @@ struct CLVSHashIndex {
     unordered_multimap<size_t,size_t> entries;
     size_t size=0;
     bool valid=false,scalar_only=true;
+    struct Slot {size_t hash=0,position=static_cast<size_t>(-1);};
+    vector<Slot> flat;
+    static constexpr size_t empty_slot=static_cast<size_t>(-1);
+    static size_t mixed(size_t h){
+        // Avalanche hash bits so powers of two and IEEE numeric keys distribute.
+        uint64_t x=h;x^=x>>30;x*=UINT64_C(0xbf58476d1ce4e5b9);x^=x>>27;x*=UINT64_C(0x94d049bb133111eb);x^=x>>31;return static_cast<size_t>(x);
+    }
+    void add_slot(size_t h,size_t pos){size_t i=mixed(h)&(flat.size()-1);while(flat[i].position!=empty_slot)i=(i+1)&(flat.size()-1);flat[i]={h,pos};}
+    void reset(size_t n){size_t cap=16;while(cap/2<n){if(cap>numeric_limits<size_t>::max()/2)throw Error("CLVS hash table too large");cap*=2;}flat.assign(cap,Slot{});}
+    void append(size_t h,size_t pos){if(flat.empty())reset(1);if(pos>=flat.size()/2){auto old=std::move(flat);reset(pos+1);for(auto& x:old)if(x.position!=empty_slot)add_slot(x.hash,x.position);}add_slot(h,pos);}
+    template<class Match> size_t find(size_t h,Match match) const {
+        if(flat.empty())return empty_slot;size_t i=mixed(h)&(flat.size()-1),best=empty_slot;
+        while(flat[i].position!=empty_slot){const auto& x=flat[i];if(x.hash==h&&x.position<best&&match(x.position))best=x.position;i=(i+1)&(flat.size()-1);}return best;
+    }
     void invalidate(){valid=false;}
 };
 struct LVSSet:LVSObject<LVSSet,LVSId::Set> {
@@ -149,8 +180,30 @@ struct LVSFixedTypedTuple:LVSTypedTuple,CLVSFixedTupleStorage {
     A& a() override{return materialize(a_);}
     V clone() const override{return make_shared<LVSFixedTypedTuple>(element_type,view(a_).copy());}
 };
+struct CLVSNativeIntTupleStorage {
+    size_t native_length=0;
+    unique_ptr<int64_t[]> native_values;
+    bool packed=true;
+    explicit CLVSNativeIntTupleStorage(const vector<int64_t>& items):native_length(items.size()),native_values(native_length?make_unique<int64_t[]>(native_length):nullptr){for(size_t i=0;i<native_length;++i)native_values[i]=items[i];}
+    vector<int64_t> copy_ints() const{if(!native_length)return {};return vector<int64_t>(native_values.get(),native_values.get()+native_length);}
+    void materialize_fixed(CLVSFixedTupleStorage& base){if(!packed)return;auto a=native_length?make_unique<V[]>(native_length):nullptr;for(size_t i=0;i<native_length;++i)a[i]=integer_small(native_values[i]);base.length=native_length;base.data=std::move(a);native_values.reset();packed=false;}
+};
+struct LVSCompactIntTuple:LVSFixedTuple,CLVSNativeIntTupleStorage {
+    explicit LVSCompactIntTuple(const vector<int64_t>& items):LVSFixedTuple(),CLVSNativeIntTupleStorage(items){}
+    A& a() override{materialize_fixed(*this);return LVSFixedTuple::a();}
+    V clone() const override{if(packed)return make_shared<LVSCompactIntTuple>(copy_ints());return LVSFixedTuple::clone();}
+};
+struct LVSCompactTypedIntTuple:LVSFixedTypedTuple,CLVSNativeIntTupleStorage {
+    explicit LVSCompactTypedIntTuple(const vector<int64_t>& items):LVSFixedTypedTuple("int"),CLVSNativeIntTupleStorage(items){}
+    A& a() override{materialize_fixed(*this);return LVSFixedTypedTuple::a();}
+    V clone() const override{if(packed)return make_shared<LVSCompactTypedIntTuple>(copy_ints());return LVSFixedTypedTuple::clone();}
+};
+inline CLVSNativeIntListStorage* clvs_native_list(const V& v){if(auto p=dynamic_cast<LVSCompactIntList*>(v.get());p&&p->packed)return p;if(auto p=dynamic_cast<LVSCompactTypedIntList*>(v.get());p&&p->packed)return p;return nullptr;}
+inline CLVSNativeIntTupleStorage* clvs_native_tuple(const V& v){if(auto p=dynamic_cast<LVSCompactIntTuple*>(v.get());p&&p->packed)return p;if(auto p=dynamic_cast<LVSCompactTypedIntTuple*>(v.get());p&&p->packed)return p;return nullptr;}
 inline CLVSSequenceView clvs_sequence(const V& v){
     if(v->type_id==LVSId::Tuple){
+        if(auto p=dynamic_cast<LVSCompactIntTuple*>(v.get()))p->materialize_fixed(*p);
+        if(auto p=dynamic_cast<LVSCompactTypedIntTuple*>(v.get()))p->materialize_fixed(*p);
         if(auto p=dynamic_cast<const LVSFixedTuple*>(v.get()))return p->view(p->a_);
         if(auto p=dynamic_cast<const LVSFixedTypedTuple*>(v.get()))return p->view(p->a_);
     }
@@ -169,6 +222,57 @@ struct LVSIndexedDict:LVSDict {
     LVSDictEntries& dict() override {index.invalidate();return dict_;}
     V clone() const override {auto r=make_shared<LVSIndexedDict>();r->dict_=dict_;return r;}
 };
+// Small-integer dictionary/set payloads remain unboxed until a generic
+// operation needs the legacy vector. The old SDK virtual interface survives.
+inline V integer_small(int64_t i);
+struct CLVSPackedIntTable {
+    bool packed=true;
+    vector<pair<int64_t,int64_t>> native_items;
+    CLVSHashIndex native_index;
+    bool dense_mode=true;
+    vector<size_t> dense;
+    size_t locate(int64_t key){
+        if(dense_mode)return key>=0&&static_cast<uint64_t>(key)<dense.size()?dense[static_cast<size_t>(key)]:CLVSHashIndex::empty_slot;
+        if(!native_index.valid){native_index.reset(native_items.size());for(size_t i=0;i<native_items.size();++i)native_index.add_slot(hash<int64_t>{}(native_items[i].first),i);native_index.valid=true;}
+        return native_index.find(hash<int64_t>{}(key),[&](size_t i){return native_items[i].first==key;});
+    }
+    void put(int64_t key,int64_t value){
+        if(dense_mode){
+            if(key<0||static_cast<uint64_t>(key)>=1048576||static_cast<uint64_t>(key)>max<size_t>(1024,native_items.size()*4+4)){
+                dense_mode=false;vector<size_t>().swap(dense);native_index.invalidate();
+            }else{size_t k=static_cast<size_t>(key);if(k>=dense.size()){size_t cap=max<size_t>(16,dense.size());while(cap<=k)cap*=2;dense.resize(cap,CLVSHashIndex::empty_slot);}
+                auto& pos=dense[k];if(pos!=CLVSHashIndex::empty_slot){native_items[pos].second=value;return;}size_t next=native_items.size();native_items.emplace_back(key,value);pos=next;return;}
+        }
+        size_t pos=locate(key);if(pos!=CLVSHashIndex::empty_slot){native_items[pos].second=value;return;}
+        pos=native_items.size();native_items.emplace_back(key,value);
+        try{native_index.append(hash<int64_t>{}(key),pos);}catch(...){native_items.pop_back();native_index.invalidate();throw;}}
+    void release(){vector<pair<int64_t,int64_t>>().swap(native_items);native_index=CLVSHashIndex();vector<size_t>().swap(dense);packed=false;}
+    void to_set(A& target){if(!packed)return;A a;a.reserve(native_items.size());for(auto& item:native_items)a.push_back(integer_small(item.first));target=std::move(a);release();}
+    void to_dict(LVSDictEntries& target){if(!packed)return;LVSDictEntries a;a.reserve(native_items.size());for(auto& item:native_items)a.emplace_back(integer_small(item.first),integer_small(item.second));target=std::move(a);release();}
+};
+struct LVSCompactIntDict:LVSIndexedDict,CLVSPackedIntTable {
+    LVSDictEntries& legacy_entries(){if(packed){to_dict(dict_);index.invalidate();}return dict_;}
+    LVSDictEntries& dict() override{index.invalidate();return legacy_entries();}
+    V clone() const override{return make_shared<LVSCompactIntDict>(*this);}
+};
+struct LVSCompactIntSet:LVSIndexedSet,CLVSPackedIntTable {
+    A& legacy_entries(){if(packed){to_set(a_);index.invalidate();}return a_;}
+    A& a() override{index.invalidate();return legacy_entries();}
+    V clone() const override{return make_shared<LVSCompactIntSet>(*this);}
+};
+struct LVSCompactTypedIntSet:LVSTypedSet,CLVSPackedIntTable {
+    LVSCompactTypedIntSet():LVSTypedSet("int"){}
+    A& legacy_entries(){if(packed){to_set(a_);index.invalidate();}return a_;}
+    A& a() override{index.invalidate();return legacy_entries();}
+    V clone() const override{return make_shared<LVSCompactTypedIntSet>(*this);}
+};
+inline size_t clvs_collection_size(const V& v){
+    if(v->type_id==LVSId::List)if(auto p=clvs_native_list(v))return p->native_values.size();
+    if(v->type_id==LVSId::Tuple)if(auto p=clvs_native_tuple(v))return p->native_length;
+    if(v->type_id==LVSId::Dict){if(auto p=dynamic_cast<LVSCompactIntDict*>(v.get());p&&p->packed)return p->native_items.size();return v->dict().size();}
+    if(v->type_id==LVSId::Set){if(auto p=dynamic_cast<LVSCompactIntSet*>(v.get());p&&p->packed)return p->native_items.size();if(auto p=dynamic_cast<LVSCompactTypedIntSet*>(v.get());p&&p->packed)return p->native_items.size();}
+    return clvs_sequence(v).size();
+}
 struct LVSComplex:LVSObject<LVSComplex,LVSId::Complex> {
     complex<double> z_={};
     complex<double>& z() override {return z_;}
@@ -272,9 +376,9 @@ inline V val(string k="void"){
     if(k=="bool")return make_shared<LVSBool>();
     if(k=="lst")return make_shared<LVSList>();
     if(k=="tuple")return make_shared<LVSFixedTuple>();
-    if(k=="set")return make_shared<LVSIndexedSet>();
+    if(k=="set")return make_shared<LVSCompactIntSet>();
     if(k=="bytes")return make_shared<LVSBytes>();
-    if(k=="dct")return make_shared<LVSIndexedDict>();
+    if(k=="dct")return make_shared<LVSCompactIntDict>();
     if(k=="complex")return make_shared<LVSComplex>();
     if(k=="native")return make_shared<LVSNative>();
     if(k=="function")return make_shared<LVSFunction>();

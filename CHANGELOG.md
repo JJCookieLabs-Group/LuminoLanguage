@@ -1,3 +1,10 @@
+## 2.4.56 — CLVS Compact / LCE
+
+- Pure integer call frames, guarded recursion and fast defaults.
+- Compact integer collections, native register loops, and 16-byte mixed scalar loop values.
+- Dense and open-addressed indexes; UTF-8 string indexing and string-list loop specialization.
+- Legacy fallback and regression tests for aliases, BigInt and SDK exposure.
+
 ## 2.4.51 — Documentation and static playground refresh
 
 - Updated public project presentation, language reference and French introduction for the native LVM/LVS branch.

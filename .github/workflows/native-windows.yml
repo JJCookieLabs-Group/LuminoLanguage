@@ -10,6 +10,8 @@ on:
       - 'rescon.hpp'
       - 'lumino_vm.hpp'
       - 'lvm_bytecode.hpp'
+      - 'lce.hpp'
+      - 'lvm_compact.hpp'
       - 'LVS.md'
       - 'packages/int/**'
       - 'RESCON.md'
@@ -76,14 +78,14 @@ jobs:
       - name: Package tested VS Code extension
         shell: pwsh
         run: |
-          python scripts/package_vsix.py dist lumino-syntax-2.4.55.vsix
+          python scripts/package_vsix.py dist lumino-syntax-2.4.56.vsix
           if ($LASTEXITCODE -ne 0) { throw 'VSIX packaging failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-VSIX-2.4.55-windows-x64
-          path: lumino-syntax-2.4.55.vsix
+          name: Lumino-VSIX-2.4.56-windows-x64
+          path: lumino-syntax-2.4.56.vsix
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-2.4.55-Optimized-LVM-windows-x64
+          name: Lumino-2.4.56-Optimized-LVM-windows-x64
           path: dist/
