@@ -79,14 +79,26 @@ struct LVSTuple:LVSObject<LVSTuple,LVSId::Tuple> {
     A a_={};
     A& a() override {return a_;}
 };
+// Keep the old public SDK types and virtual interface unchanged.
+struct CLVSHashIndex {
+    unordered_multimap<size_t,size_t> entries;
+    size_t size=0;
+    bool valid=false,scalar_only=true;
+    void invalidate(){valid=false;}
+};
 struct LVSSet:LVSObject<LVSSet,LVSId::Set> {
     A a_={};
     A& a() override {return a_;}
 };
-struct LVSTypedSet:LVSSet {
+struct LVSIndexedSet:LVSSet {
+    CLVSHashIndex index;
+    A& a() override {index.invalidate();return a_;}
+    V clone() const override {auto r=make_shared<LVSIndexedSet>();r->a_=a_;return r;}
+};
+struct LVSTypedSet:LVSIndexedSet {
     const string element_type;
     explicit LVSTypedSet(string t):element_type(std::move(t)){}
-    V clone() const override {return make_shared<LVSTypedSet>(*this);}
+    V clone() const override {auto r=make_shared<LVSTypedSet>(element_type);r->a_=a_;return r;}
 };
 struct LVSTypedTuple:LVSTuple {
     const string element_type;
@@ -100,6 +112,11 @@ struct LVSBytes:LVSObject<LVSBytes,LVSId::Bytes> {
 struct LVSDict:LVSObject<LVSDict,LVSId::Dict> {
     LVSDictEntries dict_={};
     LVSDictEntries& dict() override {return dict_;}
+};
+struct LVSIndexedDict:LVSDict {
+    CLVSHashIndex index;
+    LVSDictEntries& dict() override {index.invalidate();return dict_;}
+    V clone() const override {auto r=make_shared<LVSIndexedDict>();r->dict_=dict_;return r;}
 };
 struct LVSComplex:LVSObject<LVSComplex,LVSId::Complex> {
     complex<double> z_={};
@@ -204,9 +221,9 @@ inline V val(string k="void"){
     if(k=="bool")return make_shared<LVSBool>();
     if(k=="lst")return make_shared<LVSList>();
     if(k=="tuple")return make_shared<LVSTuple>();
-    if(k=="set")return make_shared<LVSSet>();
+    if(k=="set")return make_shared<LVSIndexedSet>();
     if(k=="bytes")return make_shared<LVSBytes>();
-    if(k=="dct")return make_shared<LVSDict>();
+    if(k=="dct")return make_shared<LVSIndexedDict>();
     if(k=="complex")return make_shared<LVSComplex>();
     if(k=="native")return make_shared<LVSNative>();
     if(k=="function")return make_shared<LVSFunction>();

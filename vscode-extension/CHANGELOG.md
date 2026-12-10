@@ -1,3 +1,9 @@
+## VS Code 2.4.54
+
+- CLVS ordered hash indexes for scalar dictionary keys and set members.
+- No-copy list and tuple membership; typed integer list and tuple-read LVM specialization.
+- Retain linear fallback for composite keys and native extensions, and the previous syntax.
+
 ## VS Code 2.4.53
 
 - Typed or mixed list, tuple and set declarations, untyped dict declarations.

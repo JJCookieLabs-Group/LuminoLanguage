@@ -77,10 +77,13 @@ struct Plan {
         auto b=lookup(name);if(!b)return false;auto v=b->v;
         // A specialization is valid only for integer sequences or string->integer dictionaries.
         // No arbitrary calls or collection rebinding can occur in the same typed plan.
-        if(b->type=="lst"&&v->type_id==LVSId::List&&!dynamic_cast<const LVSTypedList*>(v.get())){
+        if((b->type=="lst"||b->type=="lst:int")&&v->type_id==LVSId::List){
+            auto typed=dynamic_cast<const LVSTypedList*>(v.get());if(typed&&typed->element_type!="int")return false;
+            for(const auto& item:v->a())if(!item->is_integer())return false;
+        }else if(v->type_id==LVSId::Tuple&&(b->type=="tuple"||b->type.compare(0,6,"tuple:")==0)){
             for(const auto& item:v->a())if(!item->is_integer())return false;
         }else if(b->type=="dct"&&v->type_id==LVSId::Dict){
-            for(const auto& item:v->dict())if(item.first->type_id!=LVSId::String||!item.second->is_integer())return false;
+            for(const auto& item:clvs_dict_entries(v))if(item.first->type_id!=LVSId::String||!item.second->is_integer())return false;
         }else return false;
         id=collections.size();collections.push_back(v);collection_slots.emplace(name,id);return true;
     }
@@ -267,7 +270,7 @@ struct Plan {
         if(n->k()=="call"&&n->a().size()==3&&n->a()[0]->k()=="name"&&n->a()[0]->t=="function")return inline_call(n,id);
         if(n->k()=="index"&&n->a().size()==2&&n->a()[0]->k()=="name"){
             size_t c,key;if(!resolve_collection(n->a()[0]->t,c))return false;
-            if(collections[c]->type_id==LVSId::List){if(!expression(n->a()[1],key))return false;id=reg();code.push_back({Op::ListGetInt,id,c,key});}
+            if(collections[c]->type_id==LVSId::List||collections[c]->type_id==LVSId::Tuple){if(!expression(n->a()[1],key))return false;id=reg();code.push_back({Op::ListGetInt,id,c,key});}
             else {if(!string_expression(n->a()[1],key))return false;id=reg();code.push_back({Op::DictGetInt,id,c,key});}
             return true;
         }
@@ -316,7 +319,7 @@ struct Plan {
             auto lhs=n->a()[0];if(lhs->a().size()!=2||lhs->a()[0]->k()!="name")return false;
             size_t c,src,key;if(!expression(n->a()[1],src)||!resolve_collection(lhs->a()[0]->t,c))return false;
             if(collections[c]->type_id==LVSId::List){if(!expression(lhs->a()[1],key))return false;code.push_back({Op::ListSetInt,c,key,src});}
-            else{if(!string_expression(lhs->a()[1],key))return false;code.push_back({Op::DictSetInt,c,key,src});}
+            else if(collections[c]->type_id==LVSId::Dict){if(!string_expression(lhs->a()[1],key))return false;code.push_back({Op::DictSetInt,c,key,src});}else return false;
             return true;
         }
         if(n->k()!="assign"||n->a().size()!=2||n->a()[0]->k()!="name")return false;
@@ -504,14 +507,12 @@ struct Plan {
             case Op::ListSetInt:{auto& items=collections[ins.d]->a();items[list_index(regs[ins.a],items.size())]=box_int(regs[ins.b]);break;}
             case Op::ListAppendInt:collections[ins.d]->a().push_back(box_int(regs[ins.a]));break;
             case Op::DictGetInt:{
-                const auto& items=collections[ins.a]->dict();const auto& key=strings[ins.b].value;bool found=false;
-                for(const auto& entry:items)if(entry.first->s()==key){unbox_int(regs[ins.d],entry.second);found=true;break;}
-                if(!found)throw Error("KeyError: "+key);dirty[ins.d]=1;break;
+                auto v=collections[ins.a];const auto& key=strings[ins.b].value;
+                auto pos=clvs_dict_find(v,text(key));if(pos==clvs_missing)throw Error("KeyError: "+key);
+                unbox_int(regs[ins.d],clvs_dict_entries(v)[pos].second);dirty[ins.d]=1;break;
             }
             case Op::DictSetInt:{
-                auto& items=collections[ins.d]->dict();const auto& key=strings[ins.a].value;auto value=box_int(regs[ins.b]);bool found=false;
-                for(auto& entry:items)if(entry.first->s()==key){entry.second=value;found=true;break;}
-                if(!found)items.push_back({text(key),std::move(value)});break;
+                dictput(collections[ins.d],text(strings[ins.a].value),box_int(regs[ins.b]));break;
             }
             case Op::StrMove:case Op::StrConcat:case Op::StrTrim:case Op::StrLTrim:case Op::StrRTrim:case Op::StrUpper:case Op::StrLower:case Op::StrCapitalize:case Op::StrSwapcase:case Op::StrReplace:
                 execute_string(ins);break;

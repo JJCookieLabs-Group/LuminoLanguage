@@ -39,6 +39,7 @@
 #include <stdexcept>
 #include <thread>
 #include <vector>
+#include <unordered_map>
 using namespace std; using boost::multiprecision::cpp_int; namespace fs=std::filesystem;
 struct Error:runtime_error{using runtime_error::runtime_error;}; struct Incomplete:Error{using Error::Error;};
 struct Node; using N=shared_ptr<Node>; struct Node{string kind_,t,u; vector<N> children_; vector<string> names; int line=0;string& k(){return kind_;}vector<N>& a(){return children_;}};
@@ -52,7 +53,101 @@ bool equal(V a,V b,int depth=0){if(a==b)return true;if(depth>50)return false;if(
 bool lessv(V a,V b){if(a->is_integer()&&b->is_integer()){if(a->type_id==LVSId::SmallInt&&b->type_id==LVSId::SmallInt)return a->small_value()<b->small_value();return a->i()<b->i();}if(numeric(a)&&numeric(b))return real(a)<real(b);if(a->k()=="string"&&b->k()=="string")return a->s()<b->s();throw Error("incomparable types");}
 A tupleargs(V v){if(v->k()!="tuple")throw Error("function arguments must be a tuple; use () or (value,)");return v->a();}
 A iterable(V v){if(v->k()=="lst"||v->k()=="set"||v->k()=="tuple"||v->k()=="bytes")return v->a();A a;if(v->k()=="dct"){for(auto&x:v->dict())a.push_back(x.first);return a;}if(v->k()=="string"){for(size_t i=0;i<v->s().size();){size_t j=i+1;while(j<v->s().size()&&((unsigned char)v->s()[j]&0xc0)==0x80)j++;a.push_back(text(v->s().substr(i,j-i)));i=j;}return a;}throw Error("not iterable");}
-bool contains(V v,V x){if(v->k()=="string")return v->s().find(stringval(x))!=string::npos;for(auto&a:iterable(v))if(equal(a,x))return true;return false;} size_t idx(V k,size_t n){auto i=small(k);if(i<0)i+=static_cast<long long>(n);if(i<0||static_cast<unsigned long long>(i)>=n)throw Error("IndexError: index out of bounds");return size_t(i);} void dictput(V v,V k,V x){for(auto&p:v->dict())if(equal(p.first,k)){p.second=x;return;}v->dict().push_back({k,x});} V indexv(V v,V k){if(v->k()=="dct"){for(auto&p:v->dict())if(equal(p.first,k))return p.second;throw Error("KeyError: "+show(k));}if(v->k()=="set")throw Error("set is not indexable");if(v->k()=="lst"||v->k()=="tuple"||v->k()=="bytes"){const auto& a=v->a();return a.at(idx(k,a.size()));}auto a=iterable(v);return a.at(idx(k,a.size()));}
+// Ordered vectors remain the canonical collection representation. Only stable
+// scalar keys are indexed; mutable/composite keys retain the legacy scan.
+// The old SDK exposes mutable references (including to scalar payloads).
+// Disable host indexing for the rest of the process before loading a native DLL.
+inline bool clvs_external_native=false;
+inline bool clvs_hash_enabled(){
+    static const bool configured=[](){auto e=std::getenv("LUMINO_CLVS");return !e||string(e)!="0";}();
+    return configured&&!clvs_external_native;
+}
+inline bool clvs_hash(const V& key,size_t& h){
+    // Use the same numeric equivalence as equal(), including int/float
+    // and signed zero. Large integer collisions are resolved by equal().
+    if(numeric(key)){h=hash<double>{}(real(key));return true;}
+    switch(key->type_id){
+    case LVSId::String:h=hash<string>{}(key->s());return true;
+    case LVSId::Bool:h=key->b()?1:0;return true;
+    case LVSId::Void:h=2;return true;
+    default:return false;
+    }
+}
+inline constexpr size_t clvs_missing=static_cast<size_t>(-1);
+template<class KeyAt>
+size_t clvs_find(CLVSHashIndex* cache,size_t n,KeyAt key_at,const V& key){
+    size_t h;
+    if(cache&&clvs_hash_enabled()&&clvs_hash(key,h)){
+        if(!cache->valid||cache->size!=n){
+            cache->entries.clear();cache->scalar_only=true;
+            cache->entries.reserve(n);
+            for(size_t i=0;i<n;++i){size_t kh;if(!clvs_hash(key_at(i),kh)){cache->scalar_only=false;cache->entries.clear();break;}cache->entries.emplace(kh,i);}
+            cache->size=n;cache->valid=true;
+        }
+        if(cache->scalar_only){
+            size_t found=clvs_missing;
+            auto range=cache->entries.equal_range(h);
+            for(auto it=range.first;it!=range.second;++it)
+                if(it->second<found&&equal(key_at(it->second),key))found=it->second;
+            return found;
+        }
+    }
+    for(size_t i=0;i<n;++i)if(equal(key_at(i),key))return i;
+    return clvs_missing;
+}
+inline void clvs_append_index(CLVSHashIndex* cache,size_t position,const V& key){
+    if(!cache||!cache->valid||!clvs_hash_enabled())return;
+    if(cache->size!=position){cache->invalidate();return;}
+    size_t h;
+    if(cache->scalar_only){
+        if(clvs_hash(key,h))cache->entries.emplace(h,position);
+        else{cache->scalar_only=false;cache->entries.clear();}
+    }
+    ++cache->size;
+}
+inline LVSDictEntries& clvs_dict_entries(const V& v){
+    if(auto p=dynamic_cast<LVSIndexedDict*>(v.get()))return p->dict_;
+    return v->dict();
+}
+inline A& clvs_set_entries(const V& v){
+    if(auto p=dynamic_cast<LVSIndexedSet*>(v.get()))return p->a_;
+    return v->a();
+}
+inline size_t clvs_dict_find(const V& v,const V& key){
+    auto p=dynamic_cast<LVSIndexedDict*>(v.get());auto& entries=clvs_dict_entries(v);
+    return clvs_find(p?&p->index:nullptr,entries.size(),[&](size_t i)->const V&{return entries[i].first;},key);
+}
+inline size_t clvs_set_find(const V& v,const V& key){
+    auto p=dynamic_cast<LVSIndexedSet*>(v.get());auto& entries=clvs_set_entries(v);
+    return clvs_find(p?&p->index:nullptr,entries.size(),[&](size_t i)->const V&{return entries[i];},key);
+}
+inline void clvs_set_add(const V& v,V key){
+    if(clvs_set_find(v,key)!=clvs_missing)return;
+    auto p=dynamic_cast<LVSIndexedSet*>(v.get());auto& entries=clvs_set_entries(v);
+    size_t pos=entries.size();entries.push_back(key);
+    clvs_append_index(p?&p->index:nullptr,pos,key);
+}
+bool contains(V v,V x){
+    if(v->type_id==LVSId::String)return v->s().find(stringval(x))!=string::npos;
+    if(v->type_id==LVSId::Dict)return clvs_dict_find(v,x)!=clvs_missing;
+    if(v->type_id==LVSId::Set)return clvs_set_find(v,x)!=clvs_missing;
+    if(v->type_id==LVSId::List||v->type_id==LVSId::Tuple||v->type_id==LVSId::Bytes){for(const auto& item:v->a())if(equal(item,x))return true;return false;}
+    for(const auto& item:iterable(v))if(equal(item,x))return true;
+    return false;
+}
+size_t idx(V k,size_t n){auto i=small(k);if(i<0)i+=static_cast<long long>(n);if(i<0||static_cast<unsigned long long>(i)>=n)throw Error("IndexError: index out of bounds");return size_t(i);}
+void dictput(V v,V k,V x){
+    auto pos=clvs_dict_find(v,k);auto& entries=clvs_dict_entries(v);
+    if(pos!=clvs_missing){entries[pos].second=x;return;}
+    auto p=dynamic_cast<LVSIndexedDict*>(v.get());pos=entries.size();
+    entries.push_back({k,x});clvs_append_index(p?&p->index:nullptr,pos,k);
+}
+V indexv(V v,V k){
+    if(v->type_id==LVSId::Dict){auto pos=clvs_dict_find(v,k);if(pos!=clvs_missing)return clvs_dict_entries(v)[pos].second;throw Error("KeyError: "+show(k));}
+    if(v->type_id==LVSId::Set)throw Error("set is not indexable");
+    if(v->type_id==LVSId::List||v->type_id==LVSId::Tuple||v->type_id==LVSId::Bytes){const auto& a=v->a();return a.at(idx(k,a.size()));}
+    auto a=iterable(v);return a.at(idx(k,a.size()));
+}
 cpp_int parseint(string s){if(s.empty())throw Error("invalid integer");cpp_int r=0;size_t j=0;bool neg=false;if(s[0]=='-'||s[0]=='+'){neg=s[0]=='-';j++;}if(j==s.size())throw Error("invalid integer");for(;j<s.size();j++){if(!isdigit((unsigned char)s[j]))throw Error("invalid integer");r=r*10+(s[j]-'0');}return neg?-r:r;}
 V op(string o,V a,V b){if(o=="=="||o=="!=")return make_lumino_bool(equal(a,b)==(o=="=="));if(o=="<"||o==">"||o=="<="||o==">="){return make_lumino_bool(o=="<"?lessv(a,b):o==">"?lessv(b,a):o=="<="?!lessv(b,a):!lessv(a,b));}if(o=="in"||o=="NOT in")return make_lumino_bool(contains(b,a)==(o=="in"));if(a->k()=="set"&&b->k()=="set"&&(o=="BAND"||o=="BOR"||o=="XOR"||o=="-")){A r;for(auto&x:a->a())if(o=="BOR"||(contains(b,x)==(o=="BAND")))r.push_back(x);if(o=="BOR"||o=="XOR")for(auto&x:b->a())if(!contains(a,x))r.push_back(x);return arr(r,"set");}if(o=="+"&&a->k()=="string"&&b->k()=="string")return text(a->s()+b->s());if(o=="+"&&a->k()=="lst"&&b->k()=="lst"){auto x=a->a();x.insert(x.end(),b->a().begin(),b->a().end());return arr(x);}if(o=="*"&&(a->k()=="string"||a->k()=="lst")&&b->k()=="int"){auto n=small(b);if(a->k()=="string"){string r;for(long long j=0;j<n;j++)r+=a->s();return text(r);}A r;for(long long j=0;j<n;j++)r.insert(r.end(),a->a().begin(),a->a().end());return arr(r);}if(a->is_integer()&&b->is_integer()){
 #if defined(__GNUC__) || defined(__clang__)
@@ -86,7 +181,7 @@ V check(V v,string t){
         result->a().reserve(v->a().size());
         for(const auto& item:v->a()){
             auto checked=check(item,element);
-            if(kind!="set"||none_of(result->a().begin(),result->a().end(),[&](V x){return equal(x,checked);}))result->a().push_back(checked);
+            if(kind=="set")clvs_set_add(result,checked);else result->a().push_back(checked);
         }
         return result;
     }if(t=="VOID")t="void";if(t=="str")t="string";if(v->k()=="unset"||t=="any")return v;if(t=="float"&&v->k()=="int")return num(real(v));if(t=="byte"&&v->k()=="int"&&v->i()>=0&&v->i()<=255)return v;if(t=="char"&&v->k()=="string"&&iterable(v).size()==1)return v;if(v->k()=="instance"){for(auto c=v->parent();c;c=c->parent())if(c->s()==t)return v;}if(t==v->k())return v;throw Error("expected "+t+", got "+v->k());}
