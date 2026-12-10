@@ -105,6 +105,57 @@ struct LVSTypedTuple:LVSTuple {
     explicit LVSTypedTuple(string t):element_type(std::move(t)){}
     V clone() const override {return make_shared<LVSTypedTuple>(*this);}
 };
+// A tuple has a fixed-sized C++ array. Preserve the existing SDK base
+// classes and their virtual a() interface; only a caller explicitly asking
+// for a mutable legacy vector promotes the object to that representation.
+struct CLVSSequenceView {
+    const V* ptr=nullptr;
+    size_t count=0;
+    size_t size() const{return count;}
+    bool empty() const{return count==0;}
+    const V* begin() const{return ptr;}
+    const V* end() const{return count?ptr+count:ptr;}
+    const V& operator[](size_t i) const{return ptr[i];}
+    const V& at(size_t i) const{if(i>=count)throw out_of_range("tuple index");return ptr[i];}
+    A copy() const{if(!count)return {};return A(begin(),end());}
+};
+struct CLVSFixedTupleStorage {
+    size_t length=0;
+    unique_ptr<V[]> data;
+    bool legacy=false;
+    explicit CLVSFixedTupleStorage(A items={}):length(items.size()),data(length?make_unique<V[]>(length):nullptr){
+        for(size_t i=0;i<length;++i)data[i]=std::move(items[i]);
+    }
+    CLVSSequenceView view(const A& fallback) const{
+        return legacy?CLVSSequenceView{fallback.data(),fallback.size()}:CLVSSequenceView{data.get(),length};
+    }
+    A& materialize(A& fallback){
+        if(!legacy){
+            A tmp;
+            tmp.reserve(length);
+            for(size_t i=0;i<length;++i)tmp.push_back(std::move(data[i]));
+            fallback=std::move(tmp);data.reset();legacy=true;
+        }
+        return fallback;
+    }
+};
+struct LVSFixedTuple:LVSTuple,CLVSFixedTupleStorage {
+    explicit LVSFixedTuple(A items={}):CLVSFixedTupleStorage(std::move(items)){}
+    A& a() override{return materialize(a_);}
+    V clone() const override{return make_shared<LVSFixedTuple>(view(a_).copy());}
+};
+struct LVSFixedTypedTuple:LVSTypedTuple,CLVSFixedTupleStorage {
+    LVSFixedTypedTuple(string element,A items={}):LVSTypedTuple(std::move(element)),CLVSFixedTupleStorage(std::move(items)){}
+    A& a() override{return materialize(a_);}
+    V clone() const override{return make_shared<LVSFixedTypedTuple>(element_type,view(a_).copy());}
+};
+inline CLVSSequenceView clvs_sequence(const V& v){
+    if(v->type_id==LVSId::Tuple){
+        if(auto p=dynamic_cast<const LVSFixedTuple*>(v.get()))return p->view(p->a_);
+        if(auto p=dynamic_cast<const LVSFixedTypedTuple*>(v.get()))return p->view(p->a_);
+    }
+    const auto& a=v->a();return {a.data(),a.size()};
+}
 struct LVSBytes:LVSObject<LVSBytes,LVSId::Bytes> {
     A a_={};
     A& a() override {return a_;}
@@ -220,7 +271,7 @@ inline V val(string k="void"){
     if(k=="string")return make_shared<LVSString>();
     if(k=="bool")return make_shared<LVSBool>();
     if(k=="lst")return make_shared<LVSList>();
-    if(k=="tuple")return make_shared<LVSTuple>();
+    if(k=="tuple")return make_shared<LVSFixedTuple>();
     if(k=="set")return make_shared<LVSIndexedSet>();
     if(k=="bytes")return make_shared<LVSBytes>();
     if(k=="dct")return make_shared<LVSIndexedDict>();
@@ -247,6 +298,6 @@ inline V integer(cpp_int i){
 inline V num(double d){auto v=make_shared<LVSFloat>();v->d_=d;return v;}
 inline V make_lumino_bool(bool b){auto v=make_shared<LVSBool>();v->b_=b;return v;}
 inline V text(string s){auto v=make_shared<LVSString>();v->s_=std::move(s);return v;}
-inline V arr(A a={},string k="lst"){auto v=val(k);v->a()=std::move(a);return v;}
+inline V arr(A a={},string k="lst"){if(k=="tuple")return make_shared<LVSFixedTuple>(std::move(a));auto v=val(k);v->a()=std::move(a);return v;}
 inline V native(LVSNativeFn f){auto v=make_shared<LVSNative>();v->fn_=std::move(f);return v;}
 inline V enum_value(string s,uint64_t i){auto v=make_shared<LVSEnumValue>();v->s_=std::move(s);v->value_=i;return v;}

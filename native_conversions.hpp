@@ -16,13 +16,13 @@ inline V convert(const string& s,const string& n){
  if(n=="float"){auto r=check(v,n);if(!isfinite(r->d()))throw Error("ValueError: float overflow");return r;}
  if(n=="int"||n=="bool"||n=="byte")return check(v,n);
  if(n=="dict"||n=="dct")return check(v,"dct");
- if(n=="complex"){auto r=val("complex");if(numeric(v))r->z()=complex<double>(real(v));else if((v->k()=="tuple"||v->k()=="lst")&&v->a().size()==2)r->z()=complex<double>(real(v->a()[0]),real(v->a()[1]));else throw Error("ValueError: complex expects a number or pair");if(!isfinite(r->z().real())||!isfinite(r->z().imag()))throw Error("ValueError: complex overflow");return r;}
+ if(n=="complex"){auto r=val("complex");if(numeric(v))r->z()=complex<double>(real(v));else if((v->k()=="tuple"||v->k()=="lst")&&clvs_sequence(v).size()==2)r->z()=complex<double>(real(clvs_sequence(v)[0]),real(clvs_sequence(v)[1]));else throw Error("ValueError: complex expects a number or pair");if(!isfinite(r->z().real())||!isfinite(r->z().imag()))throw Error("ValueError: complex overflow");return r;}
  if(n=="list"||n=="lst"||n=="tuple"||n=="set"||n=="bytes"){
   if(n=="set"&&v->k()=="dct"&&v->dict().empty())return arr({},"set");
   if(v->k()!="lst"&&v->k()!="tuple"&&v->k()!="set")throw Error("ValueError: expected a collection");
-  if(n=="bytes"){for(auto& x:v->a())check(x,"byte");return arr(v->a(),"bytes");}
-  if(n=="set"){A a;for(auto& x:v->a())if(none_of(a.begin(),a.end(),[&](V y){return equal(x,y);}))a.push_back(x);return arr(a,"set");}
-  return arr(v->a(),n=="tuple"?"tuple":"lst");
+  if(n=="bytes"){for(const auto& x:clvs_sequence(v))check(x,"byte");return arr(clvs_sequence(v).copy(),"bytes");}
+  if(n=="set"){auto a=val("set");for(const auto& x:clvs_sequence(v))clvs_set_add(a,x);return a;}
+  return arr(clvs_sequence(v).copy(),n=="tuple"?"tuple":"lst");
  }
  throw Error("unknown conversion");
 }

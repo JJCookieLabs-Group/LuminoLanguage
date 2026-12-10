@@ -81,7 +81,7 @@ struct Plan {
             auto typed=dynamic_cast<const LVSTypedList*>(v.get());if(typed&&typed->element_type!="int")return false;
             for(const auto& item:v->a())if(!item->is_integer())return false;
         }else if(v->type_id==LVSId::Tuple&&(b->type=="tuple"||b->type.compare(0,6,"tuple:")==0)){
-            for(const auto& item:v->a())if(!item->is_integer())return false;
+            for(const auto& item:clvs_sequence(v))if(!item->is_integer())return false;
         }else if(b->type=="dct"&&v->type_id==LVSId::Dict){
             for(const auto& item:clvs_dict_entries(v))if(item.first->type_id!=LVSId::String||!item.second->is_integer())return false;
         }else return false;
@@ -503,7 +503,7 @@ struct Plan {
             case Op::AddJump:basic_arithmetic<Op::Add>(regs[ins.d],regs[ins.a],regs[ins.b]);dirty[ins.d]=1;pc=ins.c;break;
             case Op::Mod:case Op::FloorDiv:case Op::BitAnd:case Op::BitOr:case Op::BitXor:
                 arithmetic(ins.op,regs[ins.d],regs[ins.a],regs[ins.b]);dirty[ins.d]=1;break;
-            case Op::ListGetInt:{const auto& items=collections[ins.a]->a();unbox_int(regs[ins.d],items[list_index(regs[ins.b],items.size())]);dirty[ins.d]=1;break;}
+            case Op::ListGetInt:{auto items=clvs_sequence(collections[ins.a]);unbox_int(regs[ins.d],items[list_index(regs[ins.b],items.size())]);dirty[ins.d]=1;break;}
             case Op::ListSetInt:{auto& items=collections[ins.d]->a();items[list_index(regs[ins.a],items.size())]=box_int(regs[ins.b]);break;}
             case Op::ListAppendInt:collections[ins.d]->a().push_back(box_int(regs[ins.a]));break;
             case Op::DictGetInt:{

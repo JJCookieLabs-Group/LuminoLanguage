@@ -1,3 +1,9 @@
+## VS Code 2.4.55
+
+- Fixed-size C++ array storage for CLVS tuples, including typed tuples.
+- Direct sequence views for LVM and generic tuple reads, comparisons, length and search.
+- Preserve legacy SDK virtual vector access through one-time materialization.
+
 ## VS Code 2.4.54
 
 - CLVS ordered hash indexes for scalar dictionary keys and set members.
