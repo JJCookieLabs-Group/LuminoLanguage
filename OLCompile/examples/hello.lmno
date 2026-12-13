@@ -1,3 +1,0 @@
-addm //lumlan//
-lumlan.init()
-lumlan.cprint("Hello from OLCompile!\n")
