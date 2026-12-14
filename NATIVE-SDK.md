@@ -1,3 +1,5 @@
+> 2.5.0-rc2: C++23 runtime, based on the 2.4.56 language. Historical version labels below describe the original documentation. Rebuild native extensions with the matching RC2 SDK and compiler.
+
 # Native modules — experimental SDK (Lumino 2.4.51 branch)
 
 The Lumino 2.4.51 branch can load a DLL on Windows or an SO on Linux after LPM installs it into the shared packages directory. `lumWebsite` is the reference implementation. A native package is not embedded in the interpreter. It is loaded when initialized or selectively imported; library handles remain loaded until process exit.

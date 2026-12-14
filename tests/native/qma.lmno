@@ -1,0 +1,42 @@
+addm //lumlan//
+addm //qma_utils// as //m//
+addm //math//
+lumlan.init()
+var caught:(int)=0
+try:{m.#"你好"#()}except():{caught++}
+assert(caught==1)
+m.init()
+math.init()
+assert(m.#"Calculer la somme"#(12,30)==42)
+assert(m.#"x²"#(5)==25)
+assert(m.#"你好"#()==42)
+assert(m.#"a#b"#()==7)
+assert(m.#"quote\"name"#()==8)
+assert(m.#"123"#()==123)
+assert(m.#"function"#(5)==6)
+assert(m.#"cscan"#()==11)
+assert(m.#"del"#()==12)
+assert(m.#"init"#()==13)
+assert(m.#"count"#==5)
+assert(math.#"sqrt"#(25)==5)
+assert(from #m# use {function("x²",(5,))}==25)
+var player:(any)=m.#"Joueur principal"#(10)
+player.#"Ajouter des points"#(32)
+assert(player.#"∑"#()==42)
+assert(player.#"points"#==42)
+assert(player.points==42)
+try:{m.#"_private"#()}except():{caught++}
+try:{m.#"missing"#()}except():{caught++}
+assert(caught==3)
+var total:(int)=0
+for(i:(int)=0,i<100,i++):{total+=m.#"x²"#(i)}
+assert(total==328350)
+lumlan.cprint("QMA OK\n")
+assert(m.#"back\\slash"#()==17)
+assert(m.#"Joueur principal"#(42).#"∑"#()==42)
+lumlan.class("New player",extends=m.#"Joueur principal"#):{
+    lumlan.defin("Ajouter des points",(x:(int)),VOID):{self.points+=2*x}
+}
+var newplayer:(any)=function("New player",(5,))
+newplayer.#"Ajouter des points"#(10)
+assert(newplayer.#"∑"#()==25)

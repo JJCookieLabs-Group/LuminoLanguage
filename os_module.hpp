@@ -29,9 +29,9 @@ inline map<string,V> os_functions(){
     });
     add("iswindows",0,[platform](A){return make_lumino_bool(platform=="Windows");});
     add("islinux",0,[platform](A){return make_lumino_bool(platform=="Linux");});
-    add("cwd",0,[](A){return text(fs::current_path().u8string());});
-    add("chdir",1,[](A a){fs::current_path(fs::u8path(stringval(a[0])));return val();});
-    add("tempdir",0,[](A){return text(fs::temp_directory_path().u8string());});
+    add("cwd",0,[](A){return text(lpm_paths::utf8(fs::current_path()));});
+    add("chdir",1,[](A a){fs::current_path(lpm_paths::from_utf8(stringval(a[0])));return val();});
+    add("tempdir",0,[](A){return text(lpm_paths::utf8(fs::temp_directory_path()));});
     add("getenv",1,[](A a){auto n=stringval(a[0]);if(n.empty()||n.find('=')!=string::npos||n.find('\0')!=string::npos)throw Error("invalid environment name");auto p=getenv(n.c_str());return p?text(p):val();});
     add("hasenv",1,[](A a){auto n=stringval(a[0]);if(n.empty()||n.find('=')!=string::npos||n.find('\0')!=string::npos)throw Error("invalid environment name");return make_lumino_bool(getenv(n.c_str())!=nullptr);});
     add("home",0,[](A){
@@ -50,8 +50,8 @@ inline map<string,V> os_functions(){
         return integer(getpid());
 #endif
     });
-    add("diskspace",1,[](A a){auto s=fs::space(fs::u8path(stringval(a[0])));auto d=val("dct");dictput(d,text("capacity"),integer(s.capacity));dictput(d,text("free"),integer(s.free));dictput(d,text("available"),integer(s.available));return d;});
-    add("luminohome",0,[](A){return text(lpm_paths::home().u8string());});
+    add("diskspace",1,[](A a){auto s=fs::space(lpm_paths::from_utf8(stringval(a[0])));auto d=val("dct");dictput(d,text("capacity"),integer(s.capacity));dictput(d,text("free"),integer(s.free));dictput(d,text("available"),integer(s.available));return d;});
+    add("luminohome",0,[](A){return text(lpm_paths::utf8(lpm_paths::home()));});
     auto files=filemgr_functions();
     f["getcwd"]=f["cwd"]; f["getpid"]=f["pid"]; f["cpu_count"]=f["cpucount"];
     for(auto n:{"rmdir","rename"})f[n]=files.at(n);
@@ -87,9 +87,9 @@ inline map<string,V> os_functions(){
     auto pathadd=[&](string n,V v){declare(path->scope(),n,"any",v,true);};
     for(auto n:{"exists","isfile","isdir","islink","basename","dirname","join"})pathadd(n,files.at(n));
     pathadd("abspath",files.at("absolute"));pathadd("realpath",files.at("resolve"));pathadd("isabs",files.at("isabsolute"));pathadd("getsize",files.at("size"));pathadd("getmtime",files.at("modified"));pathadd("getatime",files.at("accessed"));
-    pathadd("normpath",native([](A a){if(a.size()!=1)throw Error("normpath expects one argument");auto p=file_path(a[0]);return text(p.empty()?".":p.lexically_normal().make_preferred().u8string());}));
-    pathadd("splitext",native([](A a){if(a.size()!=1)throw Error("splitext expects one argument");auto p=file_path(a[0]);auto ext=p.extension();auto stem=p;stem.replace_extension();return arr({text(stem.u8string()),text(ext.u8string())},"tuple");}));
-    pathadd("split",native([](A a){if(a.size()!=1)throw Error("split expects one argument");auto p=file_path(a[0]);return arr({text(p.parent_path().u8string()),text(p.filename().u8string())},"tuple");}));
+    pathadd("normpath",native([](A a){if(a.size()!=1)throw Error("normpath expects one argument");auto p=file_path(a[0]);return text(p.empty()?".":lpm_paths::utf8(p.lexically_normal().make_preferred()));}));
+    pathadd("splitext",native([](A a){if(a.size()!=1)throw Error("splitext expects one argument");auto p=file_path(a[0]);auto ext=p.extension();auto stem=p;stem.replace_extension();return arr({text(lpm_paths::utf8(stem)),text(lpm_paths::utf8(ext))},"tuple");}));
+    pathadd("split",native([](A a){if(a.size()!=1)throw Error("split expects one argument");auto p=file_path(a[0]);return arr({text(lpm_paths::utf8(p.parent_path())),text(lpm_paths::utf8(p.filename()))},"tuple");}));
     pathadd("expanduser",native([](A a){if(a.size()!=1)throw Error("expanduser expects one argument");auto s=stringval(a[0]);if(s=="~"||(s.size()>1&&s[0]=='~'&&(s[1]=='/'||s[1]=='\\'))){
 #ifdef _WIN32
         auto h=getenv("USERPROFILE");

@@ -38,4 +38,12 @@ try:{"abc".smanip.encode(42)}except():{errors++}
 try:{"abc".smanip.encode()}except():{errors++}
 try:{"abc".smanip.encode("hex","utf8")}except():{errors++}
 assert(errors==8)
+assert("".len()==0)
+assert("ABC".len()==3)
+assert("Aé你🌟".len()==4)
+assert('"\\u0000"'.smanip.value().len()==1)
+assert("foobar".smanip.encode("base64url")=="Zm9vYmFy")
+assert("foob".smanip.encode("base64")=="Zm9vYg==")
+assert("fooba".smanip.encode("base64")=="Zm9vYmE=")
+assert("🌟".smanip.encode("BASE64_URL")=="8J-Mnw==")
 lumlan.cprint("smanip encode OK\n")

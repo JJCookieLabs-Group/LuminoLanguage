@@ -1,0 +1,859 @@
+addm //lumlan//
+lumlan.init()
+var acc1:(int)=0
+for(i:(int)=0,i<1000,i++):{acc1+=i}
+assert(acc1==499500)
+var acc2:(int)=17
+for(i:(int)=5,i<50,i++):{acc2-=i}
+assert(acc2==-1198)
+var acc3:(int)=-19
+for(i:(int)=-20,i<21,i++):{acc3+=i}
+assert(acc3==-19)
+var acc4:(int)=9223372036854775806
+for(i:(int)=0,i<4,i++):{acc4+=1}
+assert(acc4==9223372036854775810)
+var acc5:(int)=-9223372036854775807
+for(i:(int)=0,i<4,i++):{acc5-=1}
+assert(acc5==-9223372036854775811)
+var acc6:(int)=5
+for(i:(int)=2,i<2,i++):{acc6+=i}
+assert(acc6==5)
+var acc7:(int)=8
+for(i:(int)=3,i<200,i++):{acc7+=-7}
+assert(acc7==-1371)
+var acc8:(int)=8
+for(i:(int)=3,i<200,i++):{acc8-=-7}
+assert(acc8==1387)
+var acc9:(int)=0
+for(i:(int)=9223372036854775804,i<9223372036854775807,i++):{acc9+=i}
+assert(acc9==27670116110564327415)
+var acc10:(int)=0
+for(i:(int)=0,i<3,i++):{acc10+=-9223372036854775808}
+assert(acc10==-27670116110564327424)
+var acc11:(int)=91206
+for(i:(int)=2,i<42,i++):{acc11-=i}
+assert(acc11==90346)
+var acc12:(int)=-49314
+for(i:(int)=-1,i<36,i++):{acc12+=882}
+assert(acc12==-16680)
+var acc13:(int)=-8517
+for(i:(int)=-11,i<31,i++):{acc13+=-509}
+assert(acc13==-29895)
+var acc14:(int)=-25078
+for(i:(int)=-20,i<20,i++):{acc14-=823}
+assert(acc14==-57998)
+var acc15:(int)=33091
+for(i:(int)=-6,i<72,i++):{acc15-=361}
+assert(acc15==4933)
+var acc16:(int)=89381
+for(i:(int)=-8,i<20,i++):{acc16-=i}
+assert(acc16==89227)
+var acc17:(int)=8180
+for(i:(int)=-18,i<89,i++):{acc17-=-876}
+assert(acc17==101912)
+var acc18:(int)=17334
+for(i:(int)=-24,i<58,i++):{acc18+=i}
+assert(acc18==18687)
+var acc19:(int)=73820
+for(i:(int)=14,i<86,i++):{acc19+=556}
+assert(acc19==113852)
+var acc20:(int)=56855
+for(i:(int)=-8,i<82,i++):{acc20+=i}
+assert(acc20==60140)
+var acc21:(int)=-79250
+for(i:(int)=10,i<87,i++):{acc21+=217}
+assert(acc21==-62541)
+var acc22:(int)=-4415
+for(i:(int)=-28,i<24,i++):{acc22+=i}
+assert(acc22==-4545)
+var acc23:(int)=39896
+for(i:(int)=-12,i<72,i++):{acc23+=-549}
+assert(acc23==-6220)
+var acc24:(int)=78732
+for(i:(int)=-6,i<89,i++):{acc24+=i}
+assert(acc24==82627)
+var acc25:(int)=-91082
+for(i:(int)=15,i<49,i++):{acc25+=i}
+assert(acc25==-90011)
+var acc26:(int)=-66850
+for(i:(int)=7,i<79,i++):{acc26+=-804}
+assert(acc26==-124738)
+var acc27:(int)=-51831
+for(i:(int)=-2,i<39,i++):{acc27+=-408}
+assert(acc27==-68559)
+var acc28:(int)=-44621
+for(i:(int)=3,i<68,i++):{acc28+=i}
+assert(acc28==-42346)
+var acc29:(int)=69163
+for(i:(int)=-9,i<77,i++):{acc29+=-558}
+assert(acc29==21175)
+var acc30:(int)=-68587
+for(i:(int)=-27,i<24,i++):{acc30+=i}
+assert(acc30==-68689)
+var acc31:(int)=-42760
+for(i:(int)=-6,i<95,i++):{acc31+=-131}
+assert(acc31==-55991)
+var acc32:(int)=-10254
+for(i:(int)=0,i<79,i++):{acc32-=-595}
+assert(acc32==36751)
+var acc33:(int)=52106
+for(i:(int)=-16,i<69,i++):{acc33+=-532}
+assert(acc33==6886)
+var acc34:(int)=5714
+for(i:(int)=-30,i<57,i++):{acc34+=360}
+assert(acc34==37034)
+var acc35:(int)=61916
+for(i:(int)=2,i<78,i++):{acc35+=i}
+assert(acc35==64918)
+var acc36:(int)=89659
+for(i:(int)=-15,i<90,i++):{acc36+=i}
+assert(acc36==93544)
+var acc37:(int)=51778
+for(i:(int)=19,i<81,i++):{acc37+=612}
+assert(acc37==89722)
+var acc38:(int)=-27146
+for(i:(int)=-28,i<73,i++):{acc38+=i}
+assert(acc38==-24924)
+var acc39:(int)=-63370
+for(i:(int)=14,i<59,i++):{acc39+=254}
+assert(acc39==-51940)
+var acc40:(int)=2653
+for(i:(int)=-15,i<99,i++):{acc40-=i}
+assert(acc40==-2078)
+var acc41:(int)=16333
+for(i:(int)=6,i<29,i++):{acc41+=i}
+assert(acc41==16724)
+var acc42:(int)=37847
+for(i:(int)=-16,i<63,i++):{acc42-=i}
+assert(acc42==36030)
+var acc43:(int)=14408
+for(i:(int)=-10,i<84,i++):{acc43+=358}
+assert(acc43==48060)
+var acc44:(int)=9051
+for(i:(int)=-13,i<30,i++):{acc44-=i}
+assert(acc44==8707)
+var acc45:(int)=-13147
+for(i:(int)=-18,i<34,i++):{acc45+=-877}
+assert(acc45==-58751)
+var acc46:(int)=60109
+for(i:(int)=-14,i<41,i++):{acc46+=i}
+assert(acc46==60824)
+var acc47:(int)=2840
+for(i:(int)=-3,i<37,i++):{acc47-=i}
+assert(acc47==2180)
+var acc48:(int)=-7679
+for(i:(int)=-22,i<66,i++):{acc48+=-943}
+assert(acc48==-90663)
+var acc49:(int)=21123
+for(i:(int)=10,i<63,i++):{acc49+=860}
+assert(acc49==66703)
+var acc50:(int)=31034
+for(i:(int)=-10,i<22,i++):{acc50-=-921}
+assert(acc50==60506)
+var acc51:(int)=16932
+for(i:(int)=-14,i<81,i++):{acc51-=i}
+assert(acc51==13797)
+var acc52:(int)=41852
+for(i:(int)=-7,i<51,i++):{acc52-=707}
+assert(acc52==846)
+var acc53:(int)=-58063
+for(i:(int)=-4,i<58,i++):{acc53+=-228}
+assert(acc53==-72199)
+var acc54:(int)=65888
+for(i:(int)=-14,i<64,i++):{acc54-=-467}
+assert(acc54==102314)
+var acc55:(int)=22942
+for(i:(int)=-14,i<76,i++):{acc55+=539}
+assert(acc55==71452)
+var acc56:(int)=-5199
+for(i:(int)=-3,i<53,i++):{acc56+=i}
+assert(acc56==-3827)
+var acc57:(int)=-47272
+for(i:(int)=-27,i<76,i++):{acc57-=-709}
+assert(acc57==25755)
+var acc58:(int)=-5577
+for(i:(int)=-13,i<30,i++):{acc58-=898}
+assert(acc58==-44191)
+var acc59:(int)=-27544
+for(i:(int)=-6,i<82,i++):{acc59-=71}
+assert(acc59==-33792)
+var acc60:(int)=-92146
+for(i:(int)=-8,i<46,i++):{acc60+=-756}
+assert(acc60==-132970)
+var x61:(int)=9223372036854775807
+var y61:(int)=2
+var r61:(int)=0
+var q61:(int)=0
+for(i:(int)=0,i<3,i++):{r61=x61%y61 q61=x61/%y61}
+assert(r61==1 AND q61==4611686018427387903)
+var x62:(int)=9223372036854775807
+var y62:(int)=3
+var r62:(int)=0
+var q62:(int)=0
+for(i:(int)=0,i<3,i++):{r62=x62%y62 q62=x62/%y62}
+assert(r62==1 AND q62==3074457345618258602)
+var x63:(int)=9223372036854775807
+var y63:(int)=4611686018427387905
+var r63:(int)=0
+var q63:(int)=0
+for(i:(int)=0,i<3,i++):{r63=x63%y63 q63=x63/%y63}
+assert(r63==4611686018427387902 AND q63==1)
+var x64:(int)=-9223372036854775808
+var y64:(int)=3
+var r64:(int)=0
+var q64:(int)=0
+for(i:(int)=0,i<3,i++):{r64=x64%y64 q64=x64/%y64}
+assert(r64==1 AND q64==-3074457345618258603)
+var x65:(int)=-9223372036854775808
+var y65:(int)=-1
+var r65:(int)=0
+var q65:(int)=0
+for(i:(int)=0,i<3,i++):{r65=x65%y65 q65=x65/%y65}
+assert(r65==0 AND q65==9223372036854775808)
+var x66:(int)=7
+var y66:(int)=-3
+var r66:(int)=0
+var q66:(int)=0
+for(i:(int)=0,i<3,i++):{r66=x66%y66 q66=x66/%y66}
+assert(r66==-2 AND q66==-3)
+var x67:(int)=-7
+var y67:(int)=3
+var r67:(int)=0
+var q67:(int)=0
+for(i:(int)=0,i<3,i++):{r67=x67%y67 q67=x67/%y67}
+assert(r67==2 AND q67==-3)
+var x68:(int)=-7
+var y68:(int)=-3
+var r68:(int)=0
+var q68:(int)=0
+for(i:(int)=0,i<3,i++):{r68=x68%y68 q68=x68/%y68}
+assert(r68==-1 AND q68==2)
+var x69:(int)=0
+var y69:(int)=1
+var r69:(int)=0
+var q69:(int)=0
+for(i:(int)=0,i<3,i++):{r69=x69%y69 q69=x69/%y69}
+assert(r69==0 AND q69==0)
+var x70:(int)=5866156569610093947
+var y70:(int)=4638900968466334502
+var r70:(int)=0
+var q70:(int)=0
+for(i:(int)=0,i<3,i++):{r70=x70%y70 q70=x70/%y70}
+assert(r70==1227255601143759445 AND q70==1)
+var x71:(int)=4476032567323269940
+var y71:(int)=-2836351413187513458
+var r71:(int)=0
+var q71:(int)=0
+for(i:(int)=0,i<3,i++):{r71=x71%y71 q71=x71/%y71}
+assert(r71==-1196670259051756976 AND q71==-2)
+var x72:(int)=6590536081455723055
+var y72:(int)=65536
+var r72:(int)=0
+var q72:(int)=0
+for(i:(int)=0,i<3,i++):{r72=x72%y72 q72=x72/%y72}
+assert(r72==12847 AND q72==100563599875728)
+var x73:(int)=4687671293821805324
+var y73:(int)=4755993761737395117
+var r73:(int)=0
+var q73:(int)=0
+for(i:(int)=0,i<3,i++):{r73=x73%y73 q73=x73/%y73}
+assert(r73==4687671293821805324 AND q73==0)
+var x74:(int)=1391778347729961679
+var y74:(int)=65536
+var r74:(int)=0
+var q74:(int)=0
+for(i:(int)=0,i<3,i++):{r74=x74%y74 q74=x74/%y74}
+assert(r74==17103 AND q74==21236852229766)
+var x75:(int)=-1649125473734692141
+var y75:(int)=17
+var r75:(int)=0
+var q75:(int)=0
+for(i:(int)=0,i<3,i++):{r75=x75%y75 q75=x75/%y75}
+assert(r75==15 AND q75==-97007380807923068)
+var x76:(int)=-2406574864713000235
+var y76:(int)=2776795188275861581
+var r76:(int)=0
+var q76:(int)=0
+for(i:(int)=0,i<3,i++):{r76=x76%y76 q76=x76/%y76}
+assert(r76==370220323562861346 AND q76==-1)
+var x77:(int)=-29445955517822555
+var y77:(int)=-7460701188751580378
+var r77:(int)=0
+var q77:(int)=0
+for(i:(int)=0,i<3,i++):{r77=x77%y77 q77=x77/%y77}
+assert(r77==-29445955517822555 AND q77==0)
+var x78:(int)=9080462232916551377
+var y78:(int)=65536
+var r78:(int)=0
+var q78:(int)=0
+for(i:(int)=0,i<3,i++):{r78=x78%y78 q78=x78/%y78}
+assert(r78==26321 AND q78==138556857802071)
+var x79:(int)=2636808401743019848
+var y79:(int)=-2792689466862583549
+var r79:(int)=0
+var q79:(int)=0
+for(i:(int)=0,i<3,i++):{r79=x79%y79 q79=x79/%y79}
+assert(r79==-155881065119563701 AND q79==-1)
+var x80:(int)=727030437218501921
+var y80:(int)=65536
+var r80:(int)=0
+var q80:(int)=0
+for(i:(int)=0,i<3,i++):{r80=x80%y80 q80=x80/%y80}
+assert(r80==17697 AND q80==11093604083534)
+var x81:(int)=-7487272411044031920
+var y81:(int)=8884641760288253044
+var r81:(int)=0
+var q81:(int)=0
+for(i:(int)=0,i<3,i++):{r81=x81%y81 q81=x81/%y81}
+assert(r81==1397369349244221124 AND q81==-1)
+var x82:(int)=830009584810232709
+var y82:(int)=17
+var r82:(int)=0
+var q82:(int)=0
+for(i:(int)=0,i<3,i++):{r82=x82%y82 q82=x82/%y82}
+assert(r82==14 AND q82==48824093224131335)
+var x83:(int)=3926836887253862169
+var y83:(int)=17
+var r83:(int)=0
+var q83:(int)=0
+for(i:(int)=0,i<3,i++):{r83=x83%y83 q83=x83/%y83}
+assert(r83==10 AND q83==230990405132580127)
+var x84:(int)=-4725353939461123210
+var y84:(int)=-6997387966216010770
+var r84:(int)=0
+var q84:(int)=0
+for(i:(int)=0,i<3,i++):{r84=x84%y84 q84=x84/%y84}
+assert(r84==-4725353939461123210 AND q84==0)
+var x85:(int)=449683589811894505
+var y85:(int)=65536
+var r85:(int)=0
+var q85:(int)=0
+for(i:(int)=0,i<3,i++):{r85=x85%y85 q85=x85/%y85}
+assert(r85==30953 AND q85==6861627041807)
+var x86:(int)=7701705476255858580
+var y86:(int)=2286829219481810567
+var r86:(int)=0
+var q86:(int)=0
+for(i:(int)=0,i<3,i++):{r86=x86%y86 q86=x86/%y86}
+assert(r86==841217817810426879 AND q86==3)
+var x87:(int)=2910078805266592613
+var y87:(int)=17
+var r87:(int)=0
+var q87:(int)=0
+for(i:(int)=0,i<3,i++):{r87=x87%y87 q87=x87/%y87}
+assert(r87==11 AND q87==171181106192152506)
+var x88:(int)=149977625471656291
+var y88:(int)=-4300766687504854696
+var r88:(int)=0
+var q88:(int)=0
+for(i:(int)=0,i<3,i++):{r88=x88%y88 q88=x88/%y88}
+assert(r88==-4150789062033198405 AND q88==-1)
+var x89:(int)=1252102958505201238
+var y89:(int)=9183899466225244121
+var r89:(int)=0
+var q89:(int)=0
+for(i:(int)=0,i<3,i++):{r89=x89%y89 q89=x89/%y89}
+assert(r89==1252102958505201238 AND q89==0)
+var x90:(int)=1783405854974970239
+var y90:(int)=164431865343318126
+var r90:(int)=0
+var q90:(int)=0
+for(i:(int)=0,i<3,i++):{r90=x90%y90 q90=x90/%y90}
+assert(r90==139087201541788979 AND q90==10)
+var x91:(int)=7258107289131798384
+var y91:(int)=5083173411688382069
+var r91:(int)=0
+var q91:(int)=0
+for(i:(int)=0,i<3,i++):{r91=x91%y91 q91=x91/%y91}
+assert(r91==2174933877443416315 AND q91==1)
+var x92:(int)=7554969142970035070
+var y92:(int)=65536
+var r92:(int)=0
+var q92:(int)=0
+for(i:(int)=0,i<3,i++):{r92=x92%y92 q92=x92/%y92}
+assert(r92==11134 AND q92==115279680526276)
+var x93:(int)=-7122380037127108925
+var y93:(int)=17
+var r93:(int)=0
+var q93:(int)=0
+for(i:(int)=0,i<3,i++):{r93=x93%y93 q93=x93/%y93}
+assert(r93==5 AND q93==-418963531595712290)
+var x94:(int)=3234471689565931352
+var y94:(int)=65536
+var r94:(int)=0
+var q94:(int)=0
+for(i:(int)=0,i<3,i++):{r94=x94%y94 q94=x94/%y94}
+assert(r94==34648 AND q94==49354121239714)
+var x95:(int)=-3841623411801957310
+var y95:(int)=17
+var r95:(int)=0
+var q95:(int)=0
+for(i:(int)=0,i<3,i++):{r95=x95%y95 q95=x95/%y95}
+assert(r95==11 AND q95==-225977847753056313)
+var x96:(int)=-8488685665382252439
+var y96:(int)=17
+var r96:(int)=0
+var q96:(int)=0
+for(i:(int)=0,i<3,i++):{r96=x96%y96 q96=x96/%y96}
+assert(r96==4 AND q96==-499334450904838379)
+var x97:(int)=7553200527900207587
+var y97:(int)=65536
+var r97:(int)=0
+var q97:(int)=0
+for(i:(int)=0,i<3,i++):{r97=x97%y97 q97=x97/%y97}
+assert(r97==59875 AND q97==115252693601992)
+var x98:(int)=468017725981384153
+var y98:(int)=-5226986857431695083
+var r98:(int)=0
+var q98:(int)=0
+for(i:(int)=0,i<3,i++):{r98=x98%y98 q98=x98/%y98}
+assert(r98==-4758969131450310930 AND q98==-1)
+var x99:(int)=-2060384730776600134
+var y99:(int)=-6300179029954107863
+var r99:(int)=0
+var q99:(int)=0
+for(i:(int)=0,i<3,i++):{r99=x99%y99 q99=x99/%y99}
+assert(r99==-2060384730776600134 AND q99==0)
+var x100:(int)=-6683810538129009742
+var y100:(int)=17
+var r100:(int)=0
+var q100:(int)=0
+for(i:(int)=0,i<3,i++):{r100=x100%y100 q100=x100/%y100}
+assert(r100==5 AND q100==-393165325772294691)
+var x101:(int)=-2122881428129279532
+var y101:(int)=17
+var r101:(int)=0
+var q101:(int)=0
+for(i:(int)=0,i<3,i++):{r101=x101%y101 q101=x101/%y101}
+assert(r101==14 AND q101==-124875378125251738)
+var x102:(int)=-654903646966367246
+var y102:(int)=-7803991884092626817
+var r102:(int)=0
+var q102:(int)=0
+for(i:(int)=0,i<3,i++):{r102=x102%y102 q102=x102/%y102}
+assert(r102==-654903646966367246 AND q102==0)
+var x103:(int)=4116105157861984926
+var y103:(int)=65536
+var r103:(int)=0
+var q103:(int)=0
+for(i:(int)=0,i<3,i++):{r103=x103%y103 q103=x103/%y103}
+assert(r103==19102 AND q103==62806780362884)
+var x104:(int)=-7516260392123575988
+var y104:(int)=65536
+var r104:(int)=0
+var q104:(int)=0
+for(i:(int)=0,i<3,i++):{r104=x104%y104 q104=x104/%y104}
+assert(r104==53580 AND q104==-114689031862238)
+var x105:(int)=-6381129505245359510
+var y105:(int)=6890579076997391585
+var r105:(int)=0
+var q105:(int)=0
+for(i:(int)=0,i<3,i++):{r105=x105%y105 q105=x105/%y105}
+assert(r105==509449571752032075 AND q105==-1)
+var x106:(int)=3501594728425914414
+var y106:(int)=65536
+var r106:(int)=0
+var q106:(int)=0
+for(i:(int)=0,i<3,i++):{r106=x106%y106 q106=x106/%y106}
+assert(r106==46 AND q106==53430095343413)
+var x107:(int)=-5117102268494107770
+var y107:(int)=17
+var r107:(int)=0
+var q107:(int)=0
+for(i:(int)=0,i<3,i++):{r107=x107%y107 q107=x107/%y107}
+assert(r107==12 AND q107==-301006015793771046)
+var x108:(int)=2893557748644631330
+var y108:(int)=-6056612817181774573
+var r108:(int)=0
+var q108:(int)=0
+for(i:(int)=0,i<3,i++):{r108=x108%y108 q108=x108/%y108}
+assert(r108==-3163055068537143243 AND q108==-1)
+var x109:(int)=4419985476853490448
+var y109:(int)=1527986903557020341
+var r109:(int)=0
+var q109:(int)=0
+for(i:(int)=0,i<3,i++):{r109=x109%y109 q109=x109/%y109}
+assert(r109==1364011669739449766 AND q109==2)
+var x110:(int)=-4284766885389894186
+var y110:(int)=17
+var r110:(int)=0
+var q110:(int)=0
+for(i:(int)=0,i<3,i++):{r110=x110%y110 q110=x110/%y110}
+assert(r110==12 AND q110==-252045110905287894)
+var x111:(int)=6482916478886019759
+var y111:(int)=17
+var r111:(int)=0
+var q111:(int)=0
+for(i:(int)=0,i<3,i++):{r111=x111%y111 q111=x111/%y111}
+assert(r111==3 AND q111==381348028169765868)
+var x112:(int)=3253114361658551149
+var y112:(int)=7462033901242093866
+var r112:(int)=0
+var q112:(int)=0
+for(i:(int)=0,i<3,i++):{r112=x112%y112 q112=x112/%y112}
+assert(r112==3253114361658551149 AND q112==0)
+var x113:(int)=9000737611840593681
+var y113:(int)=65536
+var r113:(int)=0
+var q113:(int)=0
+for(i:(int)=0,i<3,i++):{r113=x113%y113 q113=x113/%y113}
+assert(r113==40721 AND q113==137340356625985)
+var x114:(int)=-963209631678679430
+var y114:(int)=17
+var r114:(int)=0
+var q114:(int)=0
+for(i:(int)=0,i<3,i++):{r114=x114%y114 q114=x114/%y114}
+assert(r114==3 AND q114==-56659390098745849)
+var x115:(int)=949610424895940608
+var y115:(int)=65536
+var r115:(int)=0
+var q115:(int)=0
+for(i:(int)=0,i<3,i++):{r115=x115%y115 q115=x115/%y115}
+assert(r115==10240 AND q115==14489905165038)
+var x116:(int)=8087698970166297933
+var y116:(int)=8926472155958632142
+var r116:(int)=0
+var q116:(int)=0
+for(i:(int)=0,i<3,i++):{r116=x116%y116 q116=x116/%y116}
+assert(r116==8087698970166297933 AND q116==0)
+var x117:(int)=-7735181801302753009
+var y117:(int)=65536
+var r117:(int)=0
+var q117:(int)=0
+for(i:(int)=0,i<3,i++):{r117=x117%y117 q117=x117/%y117}
+assert(r117==33039 AND q117==-118029507466168)
+var x118:(int)=7315065613041014183
+var y118:(int)=65536
+var r118:(int)=0
+var q118:(int)=0
+for(i:(int)=0,i<3,i++):{r118=x118%y118 q118=x118/%y118}
+assert(r118==5543 AND q118==111619043167740)
+var x119:(int)=2368972262203985802
+var y119:(int)=17
+var r119:(int)=0
+var q119:(int)=0
+for(i:(int)=0,i<3,i++):{r119=x119%y119 q119=x119/%y119}
+assert(r119==9 AND q119==139351309541410929)
+var x120:(int)=7821530408946834849
+var y120:(int)=52924050884644984
+var r120:(int)=0
+var q120:(int)=0
+for(i:(int)=0,i<3,i++):{r120=x120%y120 q120=x120/%y120}
+assert(r120==41694928904022201 AND q120==147)
+var x121:(int)=-4970964405019326797
+var y121:(int)=17
+var r121:(int)=0
+var q121:(int)=0
+for(i:(int)=0,i<3,i++):{r121=x121%y121 q121=x121/%y121}
+assert(r121==7 AND q121==-292409670883489812)
+var x122:(int)=5918130515247101675
+var y122:(int)=65536
+var r122:(int)=0
+var q122:(int)=0
+for(i:(int)=0,i<3,i++):{r122=x122%y122 q122=x122/%y122}
+assert(r122==63211 AND q122==90303505176499)
+var x123:(int)=6578467563843499499
+var y123:(int)=17
+var r123:(int)=0
+var q123:(int)=0
+for(i:(int)=0,i<3,i++):{r123=x123%y123 q123=x123/%y123}
+assert(r123==14 AND q123==386968680226088205)
+var x124:(int)=4096940592518573332
+var y124:(int)=65536
+var r124:(int)=0
+var q124:(int)=0
+for(i:(int)=0,i<3,i++):{r124=x124%y124 q124=x124/%y124}
+assert(r124==44308 AND q124==62514352302834)
+var x125:(int)=2570492207509761381
+var y125:(int)=-3631035538302732212
+var r125:(int)=0
+var q125:(int)=0
+for(i:(int)=0,i<3,i++):{r125=x125%y125 q125=x125/%y125}
+assert(r125==-1060543330792970831 AND q125==-1)
+var x126:(int)=-1791795031153541823
+var y126:(int)=-8583994661167579156
+var r126:(int)=0
+var q126:(int)=0
+for(i:(int)=0,i<3,i++):{r126=x126%y126 q126=x126/%y126}
+assert(r126==-1791795031153541823 AND q126==0)
+var x127:(int)=-6242997473011839339
+var y127:(int)=65536
+var r127:(int)=0
+var q127:(int)=0
+for(i:(int)=0,i<3,i++):{r127=x127%y127 q127=x127/%y127}
+assert(r127==52885 AND q127==-95260581558409)
+var x128:(int)=-2565024989620784161
+var y128:(int)=1451627224564182680
+var r128:(int)=0
+var q128:(int)=0
+for(i:(int)=0,i<3,i++):{r128=x128%y128 q128=x128/%y128}
+assert(r128==338229459507581199 AND q128==-2)
+var x129:(int)=-639853062414758008
+var y129:(int)=65536
+var r129:(int)=0
+var q129:(int)=0
+for(i:(int)=0,i<3,i++):{r129=x129%y129 q129=x129/%y129}
+assert(r129==36744 AND q129==-9763382910382)
+var x130:(int)=2774133176809635555
+var y130:(int)=8661283401167452385
+var r130:(int)=0
+var q130:(int)=0
+for(i:(int)=0,i<3,i++):{r130=x130%y130 q130=x130/%y130}
+assert(r130==2774133176809635555 AND q130==0)
+var x131:(int)=-1790923708855569553
+var y131:(int)=-422593335164450401
+var r131:(int)=0
+var q131:(int)=0
+for(i:(int)=0,i<3,i++):{r131=x131%y131 q131=x131/%y131}
+assert(r131==-100550368197767949 AND q131==4)
+var x132:(int)=8034473415707420675
+var y132:(int)=-2426804948516953672
+var r132:(int)=0
+var q132:(int)=0
+for(i:(int)=0,i<3,i++):{r132=x132%y132 q132=x132/%y132}
+assert(r132==-1672746378360394013 AND q132==-4)
+var x133:(int)=-6994855302429851425
+var y133:(int)=65536
+var r133:(int)=0
+var q133:(int)=0
+for(i:(int)=0,i<3,i++):{r133=x133%y133 q133=x133/%y133}
+assert(r133==16607 AND q133==-106733021582487)
+var x134:(int)=5110073687554354285
+var y134:(int)=5025537442479632600
+var r134:(int)=0
+var q134:(int)=0
+for(i:(int)=0,i<3,i++):{r134=x134%y134 q134=x134/%y134}
+assert(r134==84536245074721685 AND q134==1)
+var x135:(int)=7770959166195657641
+var y135:(int)=17
+var r135:(int)=0
+var q135:(int)=0
+for(i:(int)=0,i<3,i++):{r135=x135%y135 q135=x135/%y135}
+assert(r135==7 AND q135==457115245070332802)
+var x136:(int)=1382204899879951756
+var y136:(int)=17
+var r136:(int)=0
+var q136:(int)=0
+for(i:(int)=0,i<3,i++):{r136=x136%y136 q136=x136/%y136}
+assert(r136==12 AND q136==81306170581173632)
+var x137:(int)=-2052774912956951856
+var y137:(int)=-5482668807045253880
+var r137:(int)=0
+var q137:(int)=0
+for(i:(int)=0,i<3,i++):{r137=x137%y137 q137=x137/%y137}
+assert(r137==-2052774912956951856 AND q137==0)
+var x138:(int)=664053895104768609
+var y138:(int)=17
+var r138:(int)=0
+var q138:(int)=0
+for(i:(int)=0,i<3,i++):{r138=x138%y138 q138=x138/%y138}
+assert(r138==2 AND q138==39061993829692271)
+var x139:(int)=-8728025957054078100
+var y139:(int)=65536
+var r139:(int)=0
+var q139:(int)=0
+for(i:(int)=0,i<3,i++):{r139=x139%y139 q139=x139/%y139}
+assert(r139==9068 AND q139==-133179107010713)
+var x140:(int)=3467688149527674539
+var y140:(int)=-2802193188763457667
+var r140:(int)=0
+var q140:(int)=0
+for(i:(int)=0,i<3,i++):{r140=x140%y140 q140=x140/%y140}
+assert(r140==-2136698227999240795 AND q140==-2)
+var x141:(int)=9098253714475917690
+var y141:(int)=5471181768006077954
+var r141:(int)=0
+var q141:(int)=0
+for(i:(int)=0,i<3,i++):{r141=x141%y141 q141=x141/%y141}
+assert(r141==3627071946469839736 AND q141==1)
+var x142:(int)=-6343093614998660001
+var y142:(int)=17
+var r142:(int)=0
+var q142:(int)=0
+for(i:(int)=0,i<3,i++):{r142=x142%y142 q142=x142/%y142}
+assert(r142==12 AND q142==-373123153823450589)
+var x143:(int)=-3280760586618447375
+var y143:(int)=-8360523774865800363
+var r143:(int)=0
+var q143:(int)=0
+for(i:(int)=0,i<3,i++):{r143=x143%y143 q143=x143/%y143}
+assert(r143==-3280760586618447375 AND q143==0)
+var x144:(int)=-34188729889173030
+var y144:(int)=7498182902735500180
+var r144:(int)=0
+var q144:(int)=0
+for(i:(int)=0,i<3,i++):{r144=x144%y144 q144=x144/%y144}
+assert(r144==7463994172846327150 AND q144==-1)
+var x145:(int)=1893059061351267921
+var y145:(int)=65536
+var r145:(int)=0
+var q145:(int)=0
+for(i:(int)=0,i<3,i++):{r145=x145%y145 q145=x145/%y145}
+assert(r145==15953 AND q145==28885788900013)
+var x146:(int)=3682677060247964544
+var y146:(int)=17
+var r146:(int)=0
+var q146:(int)=0
+for(i:(int)=0,i<3,i++):{r146=x146%y146 q146=x146/%y146}
+assert(r146==2 AND q146==216628062367527326)
+var x147:(int)=-545322938630781417
+var y147:(int)=65536
+var r147:(int)=0
+var q147:(int)=0
+for(i:(int)=0,i<3,i++):{r147=x147%y147 q147=x147/%y147}
+assert(r147==17943 AND q147==-8320967691510)
+var x148:(int)=-1361309756666902615
+var y148:(int)=65536
+var r148:(int)=0
+var q148:(int)=0
+for(i:(int)=0,i<3,i++):{r148=x148%y148 q148=x148/%y148}
+assert(r148==34729 AND q148==-20771938425704)
+var x149:(int)=-4280306233676556500
+var y149:(int)=-2787991195345807228
+var r149:(int)=0
+var q149:(int)=0
+for(i:(int)=0,i<3,i++):{r149=x149%y149 q149=x149/%y149}
+assert(r149==-1492315038330749272 AND q149==1)
+var x150:(int)=3407518562537980012
+var y150:(int)=17
+var r150:(int)=0
+var q150:(int)=0
+for(i:(int)=0,i<3,i++):{r150=x150%y150 q150=x150/%y150}
+assert(r150==9 AND q150==200442268384587059)
+var x151:(int)=7908058682265773035
+var y151:(int)=-1162883769259357491
+var r151:(int)=0
+var q151:(int)=0
+for(i:(int)=0,i<3,i++):{r151=x151%y151 q151=x151/%y151}
+assert(r151==-232127702549729402 AND q151==-7)
+var x152:(int)=-735479919092591957
+var y152:(int)=65536
+var r152:(int)=0
+var q152:(int)=0
+for(i:(int)=0,i<3,i++):{r152=x152%y152 q152=x152/%y152}
+assert(r152==37547 AND q152==-11222532945139)
+var x153:(int)=-7775074912687354877
+var y153:(int)=-6121490282289180660
+var r153:(int)=0
+var q153:(int)=0
+for(i:(int)=0,i<3,i++):{r153=x153%y153 q153=x153/%y153}
+assert(r153==-1653584630398174217 AND q153==1)
+var x154:(int)=15380915392107522
+var y154:(int)=17
+var r154:(int)=0
+var q154:(int)=0
+for(i:(int)=0,i<3,i++):{r154=x154%y154 q154=x154/%y154}
+assert(r154==5 AND q154==904759728947501)
+var x155:(int)=-772940485846249382
+var y155:(int)=17
+var r155:(int)=0
+var q155:(int)=0
+for(i:(int)=0,i<3,i++):{r155=x155%y155 q155=x155/%y155}
+assert(r155==2 AND q155==-45467087402720552)
+var x156:(int)=-8285505473047670294
+var y156:(int)=65536
+var r156:(int)=0
+var q156:(int)=0
+for(i:(int)=0,i<3,i++):{r156=x156%y156 q156=x156/%y156}
+assert(r156==20970 AND q156==-126426780289424)
+var x157:(int)=477427487663509395
+var y157:(int)=65536
+var r157:(int)=0
+var q157:(int)=0
+for(i:(int)=0,i<3,i++):{r157=x157%y157 q157=x157/%y157}
+assert(r157==53139 AND q157==7284965326896)
+var x158:(int)=7417280779262328917
+var y158:(int)=-4488900004567911417
+var r158:(int)=0
+var q158:(int)=0
+for(i:(int)=0,i<3,i++):{r158=x158%y158 q158=x158/%y158}
+assert(r158==-1560519229873493917 AND q158==-2)
+var x159:(int)=5945541923517123700
+var y159:(int)=17
+var r159:(int)=0
+var q159:(int)=0
+for(i:(int)=0,i<3,i++):{r159=x159%y159 q159=x159/%y159}
+assert(r159==7 AND q159==349737760206889629)
+var x160:(int)=2792633900015625872
+var y160:(int)=-3745174018046347126
+var r160:(int)=0
+var q160:(int)=0
+for(i:(int)=0,i<3,i++):{r160=x160%y160 q160=x160/%y160}
+assert(r160==-952540118030721254 AND q160==-1)
+var x161:(int)=-8151451645729200223
+var y161:(int)=-2771775980272770200
+var r161:(int)=0
+var q161:(int)=0
+for(i:(int)=0,i<3,i++):{r161=x161%y161 q161=x161/%y161}
+assert(r161==-2607899685183659823 AND q161==2)
+var x162:(int)=5451599078301707921
+var y162:(int)=5360382692861450723
+var r162:(int)=0
+var q162:(int)=0
+for(i:(int)=0,i<3,i++):{r162=x162%y162 q162=x162/%y162}
+assert(r162==91216385440257198 AND q162==1)
+var x163:(int)=3328124988027993699
+var y163:(int)=1688311797735422785
+var r163:(int)=0
+var q163:(int)=0
+for(i:(int)=0,i<3,i++):{r163=x163%y163 q163=x163/%y163}
+assert(r163==1639813190292570914 AND q163==1)
+var x164:(int)=6536480636808486128
+var y164:(int)=7131592428494039156
+var r164:(int)=0
+var q164:(int)=0
+for(i:(int)=0,i<3,i++):{r164=x164%y164 q164=x164/%y164}
+assert(r164==6536480636808486128 AND q164==0)
+var x165:(int)=3959335543740518288
+var y165:(int)=4407808827198541728
+var r165:(int)=0
+var q165:(int)=0
+for(i:(int)=0,i<3,i++):{r165=x165%y165 q165=x165/%y165}
+assert(r165==3959335543740518288 AND q165==0)
+var x166:(int)=-98701282297554431
+var y166:(int)=65536
+var r166:(int)=0
+var q166:(int)=0
+for(i:(int)=0,i<3,i++):{r166=x166%y166 q166=x166/%y166}
+assert(r166==23041 AND q166==-1506062046777)
+var x167:(int)=7124037096705592331
+var y167:(int)=65536
+var r167:(int)=0
+var q167:(int)=0
+for(i:(int)=0,i<3,i++):{r167=x167%y167 q167=x167/%y167}
+assert(r167==35851 AND q167==108704179332055)
+var x168:(int)=2831962198762642299
+var y168:(int)=17
+var r168:(int)=0
+var q168:(int)=0
+for(i:(int)=0,i<3,i++):{r168=x168%y168 q168=x168/%y168}
+assert(r168==4 AND q168==166586011691920135)
+var x169:(int)=3849096879408185516
+var y169:(int)=7122726578908680363
+var r169:(int)=0
+var q169:(int)=0
+for(i:(int)=0,i<3,i++):{r169=x169%y169 q169=x169/%y169}
+assert(r169==3849096879408185516 AND q169==0)
+var div:(int)=3
+var total:(int)=0
+for(i:(int)=0,i<200,i++):{total+=1000003%div total+=1000003/%div div+=1}
+assert(total==4397680)
+var caught:(bool)=FALSE
+var divzero:(int)=3
+var partial:(int)=0
+try:{for(i:(int)=0,i<5,i++):{partial+=9/%divzero divzero-=1}}except():{caught=TRUE}
+assert(caught AND partial==16 AND divzero==0)
+dict table
+for(i:(int)=0,i<129,i++):{table[i]=i}
+assert(NOT (129 in table) AND NOT (-1 in table))
+table[3]=90
+assert(table[3]==90 AND table.find(3)==3)
+table[131]=7
+assert(NOT (129 in table) AND table.find(131)==129)
+table[129]=5
+assert(table.find(129)==130 AND table[131]==7)
+table[-1]=22
+assert(table[-1]==22 AND table[3]==90)
+table[2.0]=99
+assert(table[2]==99)
+lumlan.cprint("BETA2 OK\n")

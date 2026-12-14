@@ -12,6 +12,12 @@ vector<Tok> lex(const string&s){vector<Tok> a;size_t i=0;int l=1;while(i<s.size(
 if(c=='^'){i++;while(i<s.size()&&s[i]!='^'){if(s[i++]=='\n')l++;}if(i==s.size())throw Incomplete("unterminated comment");i++;continue;}
 if(c=='"'||c=='\''){k="str";i++;while(i<s.size()&&s[i]!=c){if(s[i]=='\\'){i+=2;continue;}if(s[i]=='\n')l++;i++;}if(i>=s.size())throw Incomplete("unterminated string");i++;}
 else if(s.compare(i,2,"//")==0){k="mod";i+=2;if(i>=s.size()||!ident0(s[i]))throw Error("expected module name after //");while(i<s.size()&&identc(s[i]))i++;if(s.compare(i,2,"//")!=0)throw Error("expected closing //");i+=2;}
+else if(c=='#'&&i+1<s.size()&&s[i+1]=='"'){
+ k="qmember";i+=2;while(i<s.size()&&s[i]!='"'){if(s[i]=='\\'){i+=2;continue;}if(s[i]=='\n')l++;i++;}
+ if(i>=s.size())throw Incomplete("unterminated quoted member");i++;
+ if(i>=s.size())throw Incomplete("expected closing # after quoted member");
+ if(s[i]!='#')throw Error("expected closing # after quoted member");i++;
+}
 else if(c=='#'){k="ref";i++;while(i<s.size()&&identc(s[i]))i++;if(i==s.size()||s[i]!='#')throw Error("invalid module reference");i++;}
 else if(ident0(c)){k="id";while(i<s.size()&&identc(s[i]))i++;}
 else if(isdigit((unsigned char)c)){k="num";while(i<s.size()&&isdigit((unsigned char)s[i]))i++;if(i<s.size()&&s[i]=='.'&&i+1<s.size()&&isdigit((unsigned char)s[i+1])){i++;while(i<s.size()&&isdigit((unsigned char)s[i]))i++;}if(i<s.size()&&(s[i]=='e'||s[i]=='E')){i++;if(i<s.size()&&(s[i]=='+'||s[i]=='-'))i++;while(i<s.size()&&isdigit((unsigned char)s[i]))i++;}}
@@ -108,7 +114,7 @@ if(q=="NOT"||q=="!"||q=="+"||q=="-"||q=="BNOT")a=node("un",q,{expr(q=="NOT"||q==
     }
     need("}");
 }else if(q=="from"){auto r=take();if(r.k!="ref")err("expected #module#");need("use");need("{");a=node("module",r.s.substr(1,r.s.size()-2),{expr()});need("}");}else if(t.k=="str")a=str(t);else if(t.k=="num")a=node("num",q);else if(q=="TRUE"||q=="FALSE"||q=="VOID"||q=="NULL")a=node("literal",q);else if(t.k=="id")a=node("name",q);else err("invalid expression "+q);
-while(true){q=p();if(q=="."){take();a=node("attr",id(),{a});continue;}if(q=="("){if(a->k()=="name"&&a->t=="range")err("range() removed");take();bool function_args=(a->k()=="name"||a->k()=="attr")&&a->t=="function";auto v=args(")",function_args);if(function_args&&v.size()==2&&v[1]->k()=="lst")err("function arguments must be a tuple");v.insert(v.begin(),a);a=node("call","",move(v));continue;}if(q=="["){take();N b,c;if(p()!=":")b=expr();if(accept(":")){if(p()!="]")c=expr();a=node("slice","",{a,b,c});}else a=node("index","",{a,b});need("]");continue;}if(q=="NOT"&&p(1)=="in")q="NOT in";auto f=prec.find(q);if(f==prec.end()||f->second<minp)break;take();if(q=="NOT in")take();a=node("bin",q,{a,expr(f->second+(q=="**"?0:1))});}return a;}
+while(true){q=p();if(q=="."){take();if(ts[i].k=="qmember"){auto t=take();auto name=unescape(t.s.substr(2,t.s.size()-4));if(name.empty())err("empty quoted member name");a=node("qattr",name,{a});}else a=node("attr",id(),{a});continue;}if(q=="("){if(a->k()=="name"&&a->t=="range")err("range() removed");take();bool function_args=(a->k()=="name"||a->k()=="attr")&&a->t=="function";auto v=args(")",function_args);if(function_args&&v.size()==2&&v[1]->k()=="lst")err("function arguments must be a tuple");v.insert(v.begin(),a);a=node("call","",move(v));continue;}if(q=="["){take();N b,c;if(p()!=":")b=expr();if(accept(":")){if(p()!="]")c=expr();a=node("slice","",{a,b,c});}else a=node("index","",{a,b});need("]");continue;}if(q=="NOT"&&p(1)=="in")q="NOT in";auto f=prec.find(q);if(f==prec.end()||f->second<minp)break;take();if(q=="NOT in")take();a=node("bin",q,{a,expr(f->second+(q=="**"?0:1))});}return a;}
 };
 #include "filemgr.hpp"
 #include "os_module.hpp"
@@ -148,7 +154,7 @@ V call(V f,A a){
 }
 V member(V v,string n){if(v->k()=="smanip_view")return smanip_impl::bind(v->parent(),n);if(v->k()=="string"&&n=="smanip"){auto it=modules.find("smanip");if(it==modules.end()||!it->second->ready())throw Error("smanip: use addm //smanip// and smanip.init() first");auto view=val("smanip_view");view->parent()=v;return view;}if(v->k()=="string"&&smanip_impl::legacy(n))return smanip_impl::bind(v,n);if(v->k()=="web_element"){if(n=="children")return arr(v->a());return v->scope()->get(n);}if(v->k()=="module"){if(n=="init")return native([this,v](A a){if(!a.empty())throw Error("init takes no arguments");initialize(v);return val();});if(!v->ready())throw Error("module "+v->s()+" not initialized");if(v->s()=="OS"&&n=="environ")return v->scope()->get("getenviron")->fn()({});if(n.empty()||n[0]=='_'||!v->scope()->data.count(n))throw Error("unknown module member "+n);return v->scope()->get(n);}if(v->k()=="instance"||v->k()=="enum"){if(v->scope()->data.count(n))return v->scope()->get(n);if(n!="type")throw Error("unknown attribute "+n);}if(v->k()=="enumval"&&n=="index")return integer(v->i());if(n=="int"){if(v->k()=="int")return v;if(v->k()=="float"&&isfinite(v->d()))return integer(cpp_int(v->d()));if(v->k()=="bool")return integer(v->b());return integer(parseint(stringval(v)));}if(n=="float")return num(v->k()=="string"?stod(v->s()):real(v));if(n=="str"||n=="string")return text(show(v));if(n=="bool")return make_lumino_bool(truth(v));if(n=="type")return native([v](A){return text(typenamev(v));});if(n=="len")return native([v](A){if(v->type_id==LVSId::Tuple||v->type_id==LVSId::List||v->type_id==LVSId::Bytes||v->type_id==LVSId::Set||v->type_id==LVSId::Dict)return integer(clvs_collection_size(v));return integer(iterable(v).size());});if(n=="contains")return native([v](A a){return make_lumino_bool(contains(v,a.at(0)));});if(n=="copy"||n=="deepCopy")return native([v,n](A){function<V(V,int)> cp=[&](V x,int d){if(d>80)throw Error("copy nesting too deep");if(n=="deepCopy"&&x->type_id==LVSId::Tuple){A items;auto view=clvs_sequence(x);items.reserve(view.size());for(const auto& item:view)items.push_back(cp(item,d+1));if(auto t=dynamic_cast<const LVSTypedTuple*>(x.get()))return static_pointer_cast<Value>(make_shared<LVSFixedTypedTuple>(t->element_type,std::move(items)));return arr(std::move(items),"tuple");}auto r=x->clone();if(n=="deepCopy"){if(r->has_sequence())for(auto&y:r->a())y=cp(y,d+1);if(r->type_id==LVSId::Dict)for(auto&p:r->dict()){p.first=cp(p.first,d+1);p.second=cp(p.second,d+1);}}return r;};return cp(v,0);});
 if(n=="find"||n=="count")return native([v,n](A a){auto x=a.at(0);if(v->type_id==LVSId::Set&&n=="find"){auto pos=clvs_set_find(v,x);return pos==clvs_missing?integer(-1):integer(pos);}if(v->type_id==LVSId::Dict&&n=="find"){auto pos=clvs_dict_find(v,x);return pos==clvs_missing?integer(-1):integer(pos);}A owned;CLVSSequenceView items;if(v->type_id==LVSId::List||v->type_id==LVSId::Tuple||v->type_id==LVSId::Bytes)items=clvs_sequence(v);else if(v->type_id==LVSId::Set){auto& a=clvs_set_entries(v);items={a.data(),a.size()};}else{owned=iterable(v);items={owned.data(),owned.size()};}long long c=0;for(size_t j=0;j<items.size();j++)if(equal(items[j],x)){if(n=="find")return integer(j);c++;}return integer(n=="find"?-1:c);});
-if(v->k()=="lst"||v->k()=="set"){if(n=="append"||n=="insert"||n=="add")return native([v,n](A a){if(n=="insert"&&a.size()==2){auto i=small(a[0]);if(i<0)i+=v->a().size();i=max(0LL,min(i,(long long)v->a().size()));auto item=list_element(v,a[1]);if(v->k()!="set"||!contains(v,item))v->a().insert(v->a().begin()+i,item);}else{if(a.size()!=1)throw Error("expected one argument");auto item=list_element(v,a[0]);if(v->type_id==LVSId::Set)clvs_set_add(v,item);else v->a().push_back(item);}return val();});if(n=="del"||n=="pop")return native([v](A a){auto i=idx(a.empty()?integer(-1):a.at(0),v->a().size());auto x=v->a()[i];v->a().erase(v->a().begin()+i);return x;});if(n=="sort")return native([v](A){stable_sort(v->a().begin(),v->a().end(),lessv);return val();});if(n=="reverse")return native([v](A){reverse(v->a().begin(),v->a().end());return val();});if(n=="clear")return native([v](A){v->a().clear();return val();});if(n=="discard")return native([v](A a){v->a().erase(remove_if(v->a().begin(),v->a().end(),[&](V x){return equal(x,a.at(0));}),v->a().end());return val();});if(n=="union"||n=="intersection"||n=="difference")return native([v,n](A a){auto b=a.at(0);A r;for(auto&x:v->a())if(n=="union"||(contains(b,x)==(n=="intersection")))r.push_back(x);if(n=="union")for(auto&x:iterable(b))if(!contains(v,x))r.push_back(x);return arr(r,"set");});}
+if(v->k()=="lst"||v->k()=="set"){if(n=="append"||n=="insert"||n=="add")return native([v,n](A a){if(n=="insert"&&a.size()==2){auto i=small(a[0]);if(i<0)i+=v->a().size();i=max(0LL,min(i,(long long)v->a().size()));auto item=list_element(v,a[1]);if(v->k()!="set"||!contains(v,item))v->a().insert(v->a().begin()+i,item);}else{if(a.size()!=1)throw Error("expected one argument");auto item=list_element(v,a[0]);if(v->type_id==LVSId::Set)clvs_set_add(v,item);else v->a().push_back(item);}return val();});if(n=="del"||n=="pop")return native([v](A a){auto i=idx(a.empty()?integer(-1):a.at(0),v->a().size());auto x=v->a()[i];v->a().erase(v->a().begin()+i);return x;});if(n=="sort")return native([v](A){if(clvs_hash_enabled()&&v->type_id==LVSId::List)if(auto p=clvs_native_list(v)){std::sort(p->native_values.begin(),p->native_values.end());return val();}auto& a=v->a();stable_sort(a.begin(),a.end(),lessv);return val();});if(n=="reverse")return native([v](A){reverse(v->a().begin(),v->a().end());return val();});if(n=="clear")return native([v](A){v->a().clear();return val();});if(n=="discard")return native([v](A a){v->a().erase(remove_if(v->a().begin(),v->a().end(),[&](V x){return equal(x,a.at(0));}),v->a().end());return val();});if(n=="union"||n=="intersection"||n=="difference")return native([v,n](A a){auto b=a.at(0);A r;for(auto&x:v->a())if(n=="union"||(contains(b,x)==(n=="intersection")))r.push_back(x);if(n=="union")for(auto&x:iterable(b))if(!contains(v,x))r.push_back(x);return arr(r,"set");});}
 if(v->k()=="dct"){if(n=="add")return native([v](A a){dictput(v,a.at(0),a.at(1));return val();});if(n=="del")return native([v](A a){for(auto it=v->dict().begin();it!=v->dict().end();++it)if(equal(it->first,a.at(0))){auto x=it->second;v->dict().erase(it);return x;}throw Error("KeyError");});if(n=="clear")return native([v](A){v->dict().clear();return val();});if(n=="keys"||n=="values"||n=="items")return native([v,n](A){A r;for(auto&p:v->dict())r.push_back(n=="keys"?p.first:n=="values"?p.second:arr({p.first,p.second},"tuple"));return arr(r);});}
 
 throw Error("unknown member "+n);}
@@ -181,9 +187,9 @@ V load(string n){
     auto v=val("module");v->s()=n;
     if(!standard(n)){
         for(auto p:{source/(n+".lmno"),source/"modules"/(n+".lmno"),base/"modules"/(n+".lmno"),base.parent_path()/"modules"/(n+".lmno")})
-            if(fs::is_regular_file(p)){v->module_path()=p.u8string();break;}
-        if(v->module_path().empty()){auto p=lpm_paths::external()/n/(n+".lmno");if(fs::is_regular_file(p))v->module_path()=p.u8string();}
-        if(v->module_path().empty()){auto p=native_package_path(n);if(fs::is_regular_file(p)){v->module_path()=p.u8string();v->native_path()=true;}}
+            if(fs::is_regular_file(p)){v->module_path()=lpm_paths::utf8(p);break;}
+        if(v->module_path().empty()){auto p=lpm_paths::external()/n/(n+".lmno");if(fs::is_regular_file(p))v->module_path()=lpm_paths::utf8(p);}
+        if(v->module_path().empty()){auto p=native_package_path(n);if(fs::is_regular_file(p)){v->module_path()=lpm_paths::utf8(p);v->native_path()=true;}}
         if(v->module_path().empty())throw Error("module not found: "+n+" (try lpm install "+n+")");
     }
     modules[n]=v;return v;
@@ -191,7 +197,7 @@ V load(string n){
 shared_ptr<NativeModule> extension(V v){
     if(extensions.count(v->s()))return extensions.at(v->s());
     NativeHost host{source,[this](V f,A args){return call(f,args);}};
-    clvs_external_native=true;auto module=open_native(v->s(),fs::u8path(v->module_path()),host);extensions[v->s()]=module;return module;
+    clvs_external_native=true;auto module=open_native(v->s(),lpm_paths::from_utf8(v->module_path()),host);extensions[v->s()]=module;return module;
 }
 void initialize(V v){
     if(v->ready())return;
@@ -200,7 +206,7 @@ void initialize(V v){
     try{
         if(standard(n))v->scope()=nativeModule(n)->scope();
         else if(v->native_path()){auto module=extension(v);v->scope()=scope();for(auto& e:module->functions)declare(v->scope(),e.first,"any",e.second);}
-        else{auto s=scope();builtins(s);run(Parser(readfile(fs::u8path(v->module_path()))).seq(),s);v->scope()=s;}
+        else{auto s=scope();builtins(s);run(Parser(readfile(lpm_paths::from_utf8(v->module_path()))).seq(),s);v->scope()=s;}
         v->ready()=true;
     }catch(...){loading.erase(n);throw;}
     loading.erase(n);
@@ -217,7 +223,7 @@ V select(V v,string n,const A* args=nullptr){
         else{
             auto s=scope();builtins(s);
             auto pending=make_shared<map<string,lvm::P>>();auto init=make_shared<set<string>>();auto active=make_shared<set<string>>();
-            auto tree=Parser(readfile(fs::u8path(v->module_path()))).seq();
+            auto tree=Parser(readfile(lpm_paths::from_utf8(v->module_path()))).seq();
             for(auto st:tree->a()){
                 string name;
                 if(st->k()=="decl"||st->k()=="def"||st->k()=="class"||st->k()=="enum")name=st->t;
@@ -241,6 +247,20 @@ V select(V v,string n,const A* args=nullptr){
         auto result=args?call(value,*args):value;loading.erase(key);return result;
     }catch(...){loading.erase(key);throw;}
 }
+V quoted_member(V obj,const string& name){
+ if(obj->k()=="module"){
+  if(name.empty()||name[0]=='_')throw Error("private module member");
+  if(!obj->ready())throw Error("module "+obj->s()+" not initialized");
+  if(auto it=obj->scope()->data.find(name);it!=obj->scope()->data.end()){auto v=it->second.v;if(v->type_id==LVSId::Unset)throw Error("uninitialized variable "+name);return v;}
+  if(name=="init")return member(obj,name);
+  throw Error("unknown module member "+name);
+ }
+ if(obj->k()=="instance"||obj->k()=="enum"){
+  if(auto it=obj->scope()->data.find(name);it!=obj->scope()->data.end()){auto v=it->second.v;if(v->type_id==LVSId::Unset)throw Error("uninitialized variable "+name);return v;}
+  throw Error("unknown attribute "+name);
+ }
+ return member(obj,name);
+}
 A arguments(const vector<lvm::Argument>& args,S s){
     A out;out.reserve(args.size());for(auto& a:args){if(a.named)throw Error("named arguments require a supporting module");out.push_back(execute(a.code,s));}return out;
 }
@@ -254,6 +274,7 @@ V invoke_site(const lvm::CallSite& c,S s){
     if(c.kind==K::Named){auto a=arguments(c.args,s);if(a.size()!=2)throw Error("function requires name and argument tuple");return call(s->get(stringval(a[0])),tupleargs(a[1]));}
     if(c.kind==K::Direct){auto f=execute(c.receiver,s);if(f->k()=="function"&&f->s()!="<lambda>")throw Error("call named functions with function(\"name\", (arguments))");return call(f,arguments(c.args,s));}
     auto obj=execute(c.receiver,s);const auto& n=c.name;
+    if(c.direct_attr){auto f=quoted_member(obj,n);return call(f,arguments(c.args,s));}
     if(lumino_data::scalar_method(n)&&obj->k()=="string"){if(!c.args.empty())throw Error("conversion takes no arguments");return smanip_impl::apply(obj,n,{});}
     if(!c.receiver_name.empty()&&obj->k()=="module"&&obj->s()=="lumWebsite"){
         A args;for(size_t j=0;j<c.args.size();++j){
@@ -273,6 +294,11 @@ V invoke_site(const lvm::CallSite& c,S s){
         auto owner=s->owner(c.receiver_name);auto& b=owner->data.at(c.receiver_name);if(b.constant)throw Error("Cannot delete constant "+c.receiver_name);owner->data.erase(c.receiver_name);return val();
     }
     if(obj->k()=="lst"&&n=="append"&&c.args.size()==1&&!c.args[0].named){auto value=execute(c.args[0].code,s);auto checked=list_element(obj,value);if(clvs_hash_enabled()&&checked->type_id==LVSId::SmallInt)if(auto p=clvs_native_list(obj)){p->native_values.push_back(checked->small_value());return val();}obj->a().push_back(checked);return val();}
+    if(obj->k()=="smanip_view"){
+        if(!smanip_impl::supported(n))throw Error("smanip: unknown method "+n);
+        return smanip_impl::apply(obj->parent(),n,arguments(c.args,s));
+    }
+    if(obj->k()=="string"&&smanip_impl::legacy(n))return smanip_impl::apply(obj,n,arguments(c.args,s));
     auto f=member(obj,n);return call(f,arguments(c.args,s));
 }
 void set_index(V o,V k,V v){if(o->k()=="lst"){auto checked=list_element(o,v);if(clvs_hash_enabled()&&checked->type_id==LVSId::SmallInt)if(auto p=clvs_native_list(o)){p->native_values[idx(k,p->native_values.size())]=checked->small_value();return;}o->a()[idx(k,o->a().size())]=checked;}else if(o->k()=="dct")dictput(o,k,v);else throw Error("immutable object");}
@@ -312,7 +338,7 @@ V execute(const lvm::P& p,S s,A stack={},bool class_body=false,const A* locals=n
         case O::Set:{auto items=take(i.count);auto result=val("set");for(auto& x:items)clvs_set_add(result,x);stack.push_back(result);break;}
         case O::ArgPack:{auto v=pop();stack.push_back(v->k()=="tuple"?v:arr(A{v},"tuple"));break;}
         case O::Dict:{auto a=take(i.count);auto v=val("dct");for(size_t j=0;j<a.size();j+=2)dictput(v,a[j],a[j+1]);stack.push_back(v);break;}
-        case O::GetAttr:stack.push_back(member(pop(),i.t));break;
+        case O::GetAttr:{auto obj=pop();stack.push_back(i.u=="quoted"?quoted_member(obj,i.t):member(obj,i.t));break;}
         case O::GetIndex:{auto k=pop(),v=pop();stack.push_back(indexv(v,k));break;}
         case O::Slice:{
             auto r=pop(),l=pop(),v=pop();auto b=iterable(v);long long len=b.size();
@@ -395,7 +421,7 @@ int main(int argc,char**argv){
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8); SetConsoleCP(CP_UTF8);
 #endif
-    fs::path base=executable_dir(argv[0]);lpm_paths::installation_root()=base;try{vector<string>a(argv+1,argv+argc);if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.4.56 — full LVM console\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a()){if(st->k()=="expr"){auto v=r.execute(lvm::Compiler().expression(st->a()[0]),r.root);if(v->k()!="void")cout<<show(v)<<'\n';}else r.execute(lvm::Compiler().statement(st),r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<e.what()<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
+    fs::path base=executable_dir(argv[0]);lpm_paths::installation_root()=base;try{vector<string>a(argv+1,argv+argc);if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.5.0-rc2 — full LVM console\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a()){if(st->k()=="expr"){auto v=r.execute(lvm::Compiler().expression(st->a()[0]),r.root);if(v->k()!="void")cout<<show(v)<<'\n';}else r.execute(lvm::Compiler().statement(st),r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<e.what()<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
     if(a.size()!=1)throw Error("--benchmark takes no arguments");
     Runtime r(fs::current_path(),base);
     auto ready=chrono::steady_clock::now();
@@ -435,8 +461,8 @@ lumlan.cprint("CPU time (s): ",rescon.cpu_time(),"\n")
     cout<<"Engine initialization since main (ms): "<<chrono::duration<double,milli>(ready-main_start).count()<<"\n";
     cout<<"Benchmark lex + parse (ms): "<<chrono::duration<double,milli>(parsed-ready).count()<<"\n";
     r.run(code,r.root);cout<<"VM loops executed: "<<r.vm_loops<<"\nGeneric LVM loops: "<<r.lvm_generic_loops<<"\nGeneric LVM instructions: "<<r.lvm_instructions<<"\n";return 0;
-}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.4.56 (optimized LVM + unified LVS, native C++17)\n";return 0;}if(a[0]=="--lvm-opcodes"){cout<<"Generic LVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::Set);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTyped LVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt MathUnary\n";return 0;}if(a[0]=="--lvm-disassemble"){
+}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.5.0-rc2 (optimized LVM + CLVS ADT + QMA, native C++23)\n";return 0;}if(a[0]=="--lvm-opcodes"){cout<<"Generic LVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::Set);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTyped LVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt MathUnary\n";return 0;}if(a[0]=="--lvm-disassemble"){
     if(a.size()!=2)throw Error("--lvm-disassemble requires FILE.lmno");
-    auto p=lvm::Compiler().block(Parser(readfile(fs::u8path(a[1]))).seq());
+    auto p=lvm::Compiler().block(Parser(readfile(lpm_paths::from_utf8(a[1]))).seq());
     lvm::disassemble(p,cout);return 0;
-}if(a[0]=="--help"||a[0]=="-h"){cout<<"lumino [run|check] FILE.lmno [--check]\nlumino new PROJECT | docs | --version | --benchmark | --lvm-opcodes | --lvm-disassemble FILE.lmno\nNo arguments: interactive console.\n";return 0;}if(a[0]=="docs"){auto p=base/"LANGUAGE.md";if(!fs::exists(p))p=base.parent_path()/"LANGUAGE.md";cout<<readfile(p);return 0;}if(a[0]=="new"){if(a.size()!=2||fs::exists(a[1]))throw Error("new requires a nonexistent directory");fs::create_directories(a[1]);ofstream f(fs::path(a[1])/"main.lmno");f<<"addm //lumlan//\nlumlan.init()\nlumlan.cprint(\"Hello World!\\n\")\n";return 0;}bool checkonly=a[0]=="check"||find(a.begin(),a.end(),"--check")!=a.end();if(a[0]=="run"||a[0]=="check")a.erase(a.begin());if(a.empty())throw Error("expected source file");fs::path path=fs::absolute(fs::u8path(a[0]));if(path.extension()!=".lmno")throw Error("expected .lmno file");auto tree=Parser(readfile(path)).seq();if(checkonly){lvm::Compiler().block(tree);cout<<"Syntax OK\n";return 0;}Runtime r(path.parent_path(),base);r.run(tree,r.root);return 0;}catch(Exit&e){return e.code;}catch(Jump&j){cerr<<"LuminoError: invalid "<<j.k<<" target "<<j.target<<'\n';}catch(exception&e){cerr<<"LuminoError: "<<e.what()<<'\n';}return 1;}
+}if(a[0]=="--help"||a[0]=="-h"){cout<<"lumino [run|check] FILE.lmno [--check]\nlumino new PROJECT | docs | --version | --benchmark | --lvm-opcodes | --lvm-disassemble FILE.lmno\nNo arguments: interactive console.\n";return 0;}if(a[0]=="docs"){auto p=base/"LANGUAGE.md";if(!fs::exists(p))p=base.parent_path()/"LANGUAGE.md";cout<<readfile(p);return 0;}if(a[0]=="new"){if(a.size()!=2||fs::exists(a[1]))throw Error("new requires a nonexistent directory");fs::create_directories(a[1]);ofstream f(fs::path(a[1])/"main.lmno");f<<"addm //lumlan//\nlumlan.init()\nlumlan.cprint(\"Hello World!\\n\")\n";return 0;}bool checkonly=a[0]=="check"||find(a.begin(),a.end(),"--check")!=a.end();if(a[0]=="run"||a[0]=="check")a.erase(a.begin());if(a.empty())throw Error("expected source file");fs::path path=fs::absolute(lpm_paths::from_utf8(a[0]));if(path.extension()!=".lmno")throw Error("expected .lmno file");auto tree=Parser(readfile(path)).seq();if(checkonly){lvm::Compiler().block(tree);cout<<"Syntax OK\n";return 0;}Runtime r(path.parent_path(),base);r.run(tree,r.root);return 0;}catch(Exit&e){return e.code;}catch(Jump&j){cerr<<"LuminoError: invalid "<<j.k<<" target "<<j.target<<'\n';}catch(exception&e){cerr<<"LuminoError: "<<e.what()<<'\n';}return 1;}

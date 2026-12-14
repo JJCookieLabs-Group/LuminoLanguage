@@ -16,7 +16,7 @@ Open a trusted folder and a `.lmno` file. Run with Ctrl+F5, check syntax with Ct
 ### Native C++ modules
 
 1. `Lumino: New Native Module (lmpkg-2)` — creates NAME.cpp, SDK headers, manifest, and test.lmno.
-2. Install a matching C++17 toolchain (on Windows, MSYS2 UCRT64 GCC and Boost). The bundled distribution was built with GCC 16.2.0 and Boost 1.92.0. The precise compiler, Boost and libstdc++ ABI must match. Set `lumino.compilerPath` if necessary. A compiler is not included.
+2. Install a matching C++23 toolchain (on Windows, MSYS2 UCRT64 GCC and Boost). This alpha source snapshot must be built with a matching toolchain before packaging. The precise compiler, Boost and libstdc++ ABI must match. Set `lumino.compilerPath` if necessary. A compiler is not included.
 3. `Lumino: Build Native Library` — compiles the template with g++ into NAME.dll (Windows) or NAME.so (Linux).
 4. `Lumino: Build Package` — runs LPM build. It stamps the LPM ABI; actual compatibility is checked by the engine on import. Do not mix toolchains.
 5. `Lumino: Install Local Package` and run test.lmno. The starter `twice(21)` should print 42.

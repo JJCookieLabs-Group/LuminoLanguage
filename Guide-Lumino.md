@@ -1,3 +1,5 @@
+> 2.5.0-rc1: C++23 runtime, based on the 2.4.56 language. Historical version labels below describe the original documentation. Rebuild native extensions with the matching beta SDK and compiler.
+
 # Guide de programmation — Lumino 2.4.51
 
 **Guide en français, fondé sur la branche `native-2.4.51-lvm`.** Il décrit la syntaxe disponible dans le moteur natif et la génération VS Code 2.4.51. Le moteur et l'extension n'emploient pas toujours le même numéro de version dans les anciens fichiers ; vérifie `lumino --version` pour ton exécutable.

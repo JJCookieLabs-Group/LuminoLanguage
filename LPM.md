@@ -1,3 +1,5 @@
+> 2.5.0-rc1: C++23 runtime, based on the 2.4.56 language. Historical version labels below describe the original documentation. Rebuild native extensions with the matching beta SDK and compiler.
+
 # LPM 0.2.0-dev1 — Lumino 2.4.51 branch
 
 Native C++17 package manager, also used in the Lumino 2.4.51 development branch. Legacy `lmpkg-1` manifests retain a `lumino: 2.3-dev1` compatibility field where documented; this does not mean the runtime is still the 2.3 release. The source registry will live at https://github.com/LuminoLanguage/LuminoPackageRegistry (public, branch `main`). Until it is published, set `LPM_REGISTRY` to the extracted local registry directory. No Python is required. Windows uses system WinHTTP and BCrypt; Linux links libcurl and OpenSSL.

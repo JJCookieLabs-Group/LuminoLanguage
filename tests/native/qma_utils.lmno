@@ -1,0 +1,21 @@
+addm //lumlan//
+lumlan.init()
+lumlan.defin("Calculer la somme",(a:(int),b:(int)),int):{return a+b}
+lumlan.defin("x²",(x:(int)),int):{return x*x}
+lumlan.defin("你好",(),int):{return 42}
+lumlan.defin("a#b",(),int):{return 7}
+lumlan.defin("quote\"name",(),int):{return 8}
+lumlan.defin("function",(a:(int)),int):{return a+1}
+lumlan.defin("cscan",(),int):{return 11}
+lumlan.defin("del",(),int):{return 12}
+lumlan.defin("init",(),int):{return 13}
+lumlan.defin("_private",(),int):{return 99}
+lumlan.defin("123",(),int):{return 123}
+var count:(int)=5
+lumlan.class("Joueur principal"):{
+    var points:(int)=0
+    lumlan.defin("init",(start:(int)),VOID):{self.points=start}
+    lumlan.defin("Ajouter des points",(x:(int)),VOID):{self.points+=x}
+    lumlan.defin("∑",(),int):{return self.points}
+}
+lumlan.defin("back\\slash",(),int):{return 17}

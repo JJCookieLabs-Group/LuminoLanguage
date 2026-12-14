@@ -1,17 +1,15 @@
 @echo off
-setlocal
+setlocal EnableExtensions DisableDelayedExpansion
 cd /d "%~dp0"
-if exist "C:\msys64\ucrt64\bin\g++.exe" set "PATH=C:\msys64\ucrt64\bin;%PATH%"
-where cmake >nul 2>nul || goto missing
-where ninja >nul 2>nul || goto missing
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release || goto fail
-cmake --build build || goto fail
-ctest --test-dir build --output-on-failure || goto fail
-cmake --install build --prefix dist || goto fail
-dist\lumino.exe --version
+if not defined MSYS2_ROOT set "MSYS2_ROOT=C:\msys64"
+set "UCRT=%MSYS2_ROOT%\ucrt64"
+set "UCRT_CMAKE=%UCRT:\=/%"
+set "PATH=%UCRT%\bin;%PATH%"
+if not exist "%UCRT%\bin\cmake.exe" exit /b 1
+cmake -S . -B build-cxx23 -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DCMAKE_CXX_COMPILER:FILEPATH=%UCRT_CMAKE%/bin/g++.exe" "-DCMAKE_RC_COMPILER:FILEPATH=%UCRT_CMAKE%/bin/windres.exe" "-DCMAKE_MAKE_PROGRAM:FILEPATH=%UCRT_CMAKE%/bin/ninja.exe" "-DCMAKE_PREFIX_PATH:PATH=%UCRT_CMAKE%" || exit /b 1
+cmake --build build-cxx23 --parallel 1 || exit /b 1
+ctest --test-dir build-cxx23 --output-on-failure || exit /b 1
+cmake --install build-cxx23 --prefix dist || exit /b 1
+dist\lumino.exe --version || exit /b 1
 dist\lpm.exe --version
-exit /b 0
-:missing
-echo Install GCC, Boost, CMake and Ninja with MSYS2 UCRT64.
-:fail
-exit /b 1
+exit /b %ERRORLEVEL%

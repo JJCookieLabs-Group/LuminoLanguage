@@ -30,3 +30,7 @@ Tuples created by the runtime, including typed tuples, store their elements in a
 - The compact speculative loop engine uses 16-byte tagged scalars for small ints, booleans, VOID and interned strings, with shadow copies of scalar slots and fixed-size mixed-list cells. It commits only after successful execution; otherwise the original VM executes the unchanged program. It is not a global replacement for all `shared_ptr<Value>` objects. Float, BigInt, classes, complex object graphs, and general user calls use the appropriate existing paths.
 - Strings can be compared, indexed by UTF-8 character, and transformed inside typed loops; homogeneous string lists are also eligible. The string pool belongs to the compact loop plan, not to the entire runtime.
 - `LUMINO_VM=0` disables the new specialized loop/call engines; `LUMINO_CLVS=0` disables packed collection and hash paths. The old public `Value` virtual interface and TypeIDs are retained. The Linux native website integration and SDK materialization tests exercise the compatibility layer; existing third-party DLL binaries are not exhaustively certified.
+
+## CLVS-ADT (2.5.0-rc2)
+
+Direct dense int64 values, occupancy bitmap and insertion order, with adaptive sparse hash fallback and legacy boxed storage for mixed values. The initial dense capacity is 16. The typed LVM supports fused integer and string-key updates with arbitrary-precision fallback. No Robin Hood implementation or global string interning is claimed. Native extensions must be rebuilt using the beta ABI.

@@ -225,30 +225,76 @@ struct LVSIndexedDict:LVSDict {
 // Small-integer dictionary/set payloads remain unboxed until a generic
 // operation needs the legacy vector. The old SDK virtual interface survives.
 inline V integer_small(int64_t i);
+// ADT: direct integer values for dense nonnegative keys; retain insertion
+// order independently for find(), iteration and generic SDK materialization.
 struct CLVSPackedIntTable {
     bool packed=true;
     vector<pair<int64_t,int64_t>> native_items;
     CLVSHashIndex native_index;
     bool dense_mode=true;
-    vector<size_t> dense;
+    vector<int64_t> dense_values;
+    vector<uint64_t> occupied;
+    vector<uint32_t> order;
+    vector<uint32_t> positions; // allocated only if insertion order is nonsequential
+    bool sequential=true;
+    size_t count() const{return dense_mode?order.size():native_items.size();}
+    bool has_dense(int64_t key) const {
+        auto k=static_cast<uint64_t>(key);
+        if(sequential)return k<order.size(); // exactly the keys [0,count)
+        return k<dense_values.size()&&(occupied[k>>6]&(UINT64_C(1)<<(k&63)));
+    }
     size_t locate(int64_t key){
-        if(dense_mode)return key>=0&&static_cast<uint64_t>(key)<dense.size()?dense[static_cast<size_t>(key)]:CLVSHashIndex::empty_slot;
+        if(dense_mode){
+            if(!has_dense(key))return CLVSHashIndex::empty_slot;
+            if(sequential)return static_cast<size_t>(key);
+            return positions[static_cast<size_t>(key)];
+        }
         if(!native_index.valid){native_index.reset(native_items.size());for(size_t i=0;i<native_items.size();++i)native_index.add_slot(hash<int64_t>{}(native_items[i].first),i);native_index.valid=true;}
         return native_index.find(hash<int64_t>{}(key),[&](size_t i){return native_items[i].first==key;});
     }
+    bool contains_key(int64_t key){return dense_mode?has_dense(key):locate(key)!=CLVSHashIndex::empty_slot;}
+    int64_t* value_ptr(int64_t key){
+        if(dense_mode)return has_dense(key)?&dense_values[static_cast<size_t>(key)]:nullptr;
+        auto pos=locate(key);return pos==CLVSHashIndex::empty_slot?nullptr:&native_items[pos].second;
+    }
+    bool get(int64_t key,int64_t& value){auto p=value_ptr(key);if(!p)return false;value=*p;return true;}
+    void clear_dense(){vector<int64_t>().swap(dense_values);vector<uint64_t>().swap(occupied);vector<uint32_t>().swap(order);vector<uint32_t>().swap(positions);}
+    void sparse(){
+        vector<pair<int64_t,int64_t>> items;items.reserve(order.size());
+        for(auto k:order)items.emplace_back(k,dense_values[k]);
+        native_items=std::move(items);dense_mode=false;clear_dense();native_index.invalidate();
+    }
     void put(int64_t key,int64_t value){
         if(dense_mode){
-            if(key<0||static_cast<uint64_t>(key)>=1048576||static_cast<uint64_t>(key)>max<size_t>(1024,native_items.size()*4+4)){
-                dense_mode=false;vector<size_t>().swap(dense);native_index.invalidate();
-            }else{size_t k=static_cast<size_t>(key);if(k>=dense.size()){size_t cap=max<size_t>(16,dense.size());while(cap<=k)cap*=2;dense.resize(cap,CLVSHashIndex::empty_slot);}
-                auto& pos=dense[k];if(pos!=CLVSHashIndex::empty_slot){native_items[pos].second=value;return;}size_t next=native_items.size();native_items.emplace_back(key,value);pos=next;return;}
+            auto k=static_cast<uint64_t>(key);
+            if(sequential&&k<order.size()){dense_values[k]=value;return;}
+            if(sequential&&k==order.size()&&k<dense_values.size()){
+                order.push_back(static_cast<uint32_t>(k));
+                occupied[k>>6]|=UINT64_C(1)<<(k&63);dense_values[k]=value;return;
+            }
+            if(k>=1048576||k>max<size_t>(1024,order.size()*4+4))sparse();
+            else {
+                if(k>=dense_values.size()){
+                    size_t cap=max<size_t>(16,dense_values.size());while(cap<=k)cap*=2;
+                    occupied.resize((cap+63)/64,0);if(!positions.empty())positions.resize(cap);dense_values.resize(cap,0);
+                }
+                auto& bits=occupied[k>>6];auto bit=UINT64_C(1)<<(k&63);
+                if(!(bits&bit)){
+                    bool next=sequential&&k==order.size();
+                    if(sequential&&!next){positions.resize(dense_values.size());for(size_t i=0;i<order.size();++i)positions[order[i]]=static_cast<uint32_t>(i);}
+                    auto pos=static_cast<uint32_t>(order.size());order.push_back(static_cast<uint32_t>(k));
+                    if(!next)positions[k]=pos;sequential=next;bits|=bit;
+                }
+                dense_values[k]=value;return;
+            }
         }
         size_t pos=locate(key);if(pos!=CLVSHashIndex::empty_slot){native_items[pos].second=value;return;}
         pos=native_items.size();native_items.emplace_back(key,value);
-        try{native_index.append(hash<int64_t>{}(key),pos);}catch(...){native_items.pop_back();native_index.invalidate();throw;}}
-    void release(){vector<pair<int64_t,int64_t>>().swap(native_items);native_index=CLVSHashIndex();vector<size_t>().swap(dense);packed=false;}
-    void to_set(A& target){if(!packed)return;A a;a.reserve(native_items.size());for(auto& item:native_items)a.push_back(integer_small(item.first));target=std::move(a);release();}
-    void to_dict(LVSDictEntries& target){if(!packed)return;LVSDictEntries a;a.reserve(native_items.size());for(auto& item:native_items)a.emplace_back(integer_small(item.first),integer_small(item.second));target=std::move(a);release();}
+        try{native_index.append(hash<int64_t>{}(key),pos);}catch(...){native_items.pop_back();native_index.invalidate();throw;}
+    }
+    void release(){vector<pair<int64_t,int64_t>>().swap(native_items);native_index=CLVSHashIndex();clear_dense();packed=false;}
+    void to_set(A& target){if(!packed)return;A a;a.reserve(count());if(dense_mode){for(auto k:order)a.push_back(integer_small(k));}else{for(auto& item:native_items)a.push_back(integer_small(item.first));}target=std::move(a);release();}
+    void to_dict(LVSDictEntries& target){if(!packed)return;LVSDictEntries a;a.reserve(count());if(dense_mode){for(auto k:order)a.emplace_back(integer_small(k),integer_small(dense_values[k]));}else{for(auto& item:native_items)a.emplace_back(integer_small(item.first),integer_small(item.second));}target=std::move(a);release();}
 };
 struct LVSCompactIntDict:LVSIndexedDict,CLVSPackedIntTable {
     LVSDictEntries& legacy_entries(){if(packed){to_dict(dict_);index.invalidate();}return dict_;}
@@ -269,8 +315,8 @@ struct LVSCompactTypedIntSet:LVSTypedSet,CLVSPackedIntTable {
 inline size_t clvs_collection_size(const V& v){
     if(v->type_id==LVSId::List)if(auto p=clvs_native_list(v))return p->native_values.size();
     if(v->type_id==LVSId::Tuple)if(auto p=clvs_native_tuple(v))return p->native_length;
-    if(v->type_id==LVSId::Dict){if(auto p=dynamic_cast<LVSCompactIntDict*>(v.get());p&&p->packed)return p->native_items.size();return v->dict().size();}
-    if(v->type_id==LVSId::Set){if(auto p=dynamic_cast<LVSCompactIntSet*>(v.get());p&&p->packed)return p->native_items.size();if(auto p=dynamic_cast<LVSCompactTypedIntSet*>(v.get());p&&p->packed)return p->native_items.size();}
+    if(v->type_id==LVSId::Dict){if(auto p=dynamic_cast<LVSCompactIntDict*>(v.get());p&&p->packed)return p->count();return v->dict().size();}
+    if(v->type_id==LVSId::Set){if(auto p=dynamic_cast<LVSCompactIntSet*>(v.get());p&&p->packed)return p->count();if(auto p=dynamic_cast<LVSCompactTypedIntSet*>(v.get());p&&p->packed)return p->count();}
     return clvs_sequence(v).size();
 }
 struct LVSComplex:LVSObject<LVSComplex,LVSId::Complex> {

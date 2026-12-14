@@ -1,9 +1,9 @@
 # Lumino — Native programming language
 
-**Lumino 2.4.56 development snapshot** · Native C++17 runtime · LuminoVM (LVM) · Lumino Value System (LVS) · `.lmno` programs
+**Lumino 2.5.0-rc2 development snapshot** · Native C++23 runtime · LuminoVM (LVM) · Lumino Value System (LVS) · `.lmno` programs
 
 > Write. Run. Create.  
-> This page documents the `native-2.4.56-lvm` branch. **2.4.56 is the runtime and VS Code extension version**; the engine's historical documentation/version strings may use different development labels. This branch is a preview, not a stability promise.
+> This release candidate builds on beta2-R2, which combines 2.5.0-alpha2 and the dictionary changes from 2.4.57, with QMA. **2.5.0-rc2 is the runtime and VS Code extension version**; the engine's historical documentation/version strings may use different development labels. This branch is a preview, not a stability promise.
 
 Lumino is an experimental programming language with typed variables, arbitrary-precision integers, explicit module imports, first-class functions and classes, and a native bytecode VM. It runs **without a Python interpreter**. Lumino focuses on explicit language constructs, native extensibility and observable execution.
 
@@ -28,9 +28,10 @@ Save as `hello.lmno` and run `lumino hello.lmno` (or `.\dist\lumino.exe hello.lm
 | **Lumino Value System (LVS)** | Type-specific values and small-integer fast paths; arbitrary-precision promotion on overflow. |
 | **Resource observability (rescon)** | Monitor memory, CPU/time, module states and LVM counters. **No enforced memory/time limits yet.** |
 | **Packages (LPM 0.2 preview)** | Source packages and platform-specific native packages; DLL/SO binaries require a matching private ABI. |
+| **QMA / CLVS-ADT** | Exact quoted member names; adaptive integer dictionaries/sets and fused updates. |
 | **Built-in modules** | `lumlan`, `math`, `random`, `time`, `filemgr`, `OS`, `smanip` and `rescon`. |
 | **lumWebsite** | Optional native module installed separately through LPM; local development HTTP and static HTML export. |
-| **VS Code 2.4.56** | Syntax highlighting, run/check commands and running an individual saved `.lmno` file without a folder. |
+| **VS Code 2.5.0-rc2** | Syntax highlighting, run/check commands and running an individual saved `.lmno` file without a folder. |
 
 The VM is **not a JIT** and does not produce persistent bytecode files; performance depends on workload. Native modules run with the user's privileges and are not sandboxed.
 
@@ -57,7 +58,7 @@ Keep compatible runtime DLLs alongside the Windows executable when your build su
 
 ### Linux
 
-With CMake, a C++17 compiler and the project dependencies:
+With CMake, a C++23 compiler and the project dependencies:
 
 ~~~bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -113,7 +114,7 @@ The registry and installation must actually be configured; package availability 
 - General named arguments for arbitrary user functions, production web sessions, broad Unicode parity and stable binary portability are not promised.
 - Check **GitHub Actions** and run the test suites for real build status. Documentation updates alone do not validate runtime behavior.
 
-**Repository:** [JJCookieLabs-Group/LuminoLanguage](https://github.com/JJCookieLabs-Group/LuminoLanguage) · [This branch](https://github.com/JJCookieLabs-Group/LuminoLanguage/tree/native-2.4.56-lvm)
+**Repository:** [JJCookieLabs-Group/LuminoLanguage](https://github.com/JJCookieLabs-Group/LuminoLanguage) · [Base branch (2.4.56)](https://github.com/JJCookieLabs-Group/LuminoLanguage/tree/native-2.4.56-lvm)
 
 ### 2.4.56
 New `string.smanip.encode(encoding)` method: Base64/Base64url, Hex, UTF-8/16/32, ASCII and Latin-1. See [SMANIP.md](SMANIP.md).

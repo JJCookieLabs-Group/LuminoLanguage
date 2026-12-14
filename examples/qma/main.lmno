@@ -1,0 +1,6 @@
+addm //lumlan//
+addm //calculs//
+lumlan.init()
+calculs.init()
+lumlan.cprint(calculs.#"Calculer la somme"#(12,30),"\n")
+lumlan.cprint(calculs.#"x²"#(5),"\n")
