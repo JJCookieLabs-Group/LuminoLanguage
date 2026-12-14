@@ -1,0 +1,12 @@
+addm //lumlan//
+lumlan.init()
+assert(2**20000 * 2**20000 == 2**40000)
+assert(-7/%3 == -3 AND -7%3 == 2)
+assert((5 XOR 3)==6 AND (1 LSHIFT 8)==256)
+var v:(int)=0
+for (i:(int)=0,i<5,i++):{v+=i}
+assert(v==10)
+var words:(lst)=["a","b"]
+words.append("c")
+assert(words.len()==3)
+lumlan.cprint("Core OK\n")

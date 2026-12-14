@@ -1,0 +1,64 @@
+addm //lumlan//
+lumlan.init()
+lumlan.defin("sum",(x:(int),y:(int).default(4)),return:(int)):{
+    <"sum">:return x+y
+}
+assert(function("sum",(3))==7)
+assert(function("sum",(3,6))==9)
+lumlan.defin("chain",(x:(int).default(2),y:(int).default(x*3)),int):{
+    <"chain">:return x+y
+}
+assert(function("chain",())==8)
+assert(function("chain",(4))==16)
+assert(function("chain",(4,5))==9)
+lumlan.defin("legacy",(default(x:(int)=5)),int):{return x}
+assert(function("legacy",())==5)
+lumlan.defin("nothing",(x:(bool).default(TRUE)),return:(VOID)):{
+    if(x):{<"nothing">:return}
+    <"nothing">:return
+}
+assert(function("nothing",())==VOID)
+assert(function("nothing",(FALSE))==VOID)
+lumlan.defin("nested",(),int):{
+    lumlan.defin("inner",(x:(int).default(8)),int):{<"inner">:return x}
+    <"nested">:return function("inner",())
+}
+assert(function("nested",())==8)
+lumlan.defin("fib",(n:(int)),int):{
+    if(n<=1):{<"fib">:return n}
+    <"fib">:return function("fib",(n-1))+function("fib",(n-2))
+}
+assert(function("fib",(8))==21)
+var count:(int)=0
+for(i:(int)=0,i<10,i++):{
+    if(i==2):{<"for">:continue}
+    if(i==5):{<"for">:break}
+    count++
+}
+assert(count==4)
+var w:(int)=0
+var hits:(int)=0
+while(w<5):{
+    w++
+    if(w==2):{<"while">:continue}
+    if(w==4):{<"while">:break}
+    hits++
+}
+assert(w==4)
+assert(hits==2)
+var outside:(int)=0
+while(TRUE):{
+    for(j:(int)=0,j<5,j++):{
+        outside++
+        <"while">:break
+    }
+    assert(FALSE)
+}
+assert(outside==1)
+var legacy_count:(int)=0
+while(TRUE):{
+    legacy_count++
+    break:<"while">
+}
+assert(legacy_count==1)
+lumlan.cprint("explicit control and defaults OK\n")

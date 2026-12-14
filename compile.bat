@@ -1,14 +1,17 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-python -m pip install pyinstaller
-if errorlevel 1 goto fail
-python -m PyInstaller --noconfirm --clean --onefile --console --name lumino --icon lumino.ico --add-data "modules;modules" --add-data "LANGUAGE.md;." --add-data "FILEMGR.md;." lumino.py
-if errorlevel 1 goto fail
-echo Built dist\lumino.exe
-pause
+if exist "C:\msys64\ucrt64\bin\g++.exe" set "PATH=C:\msys64\ucrt64\bin;%PATH%"
+where cmake >nul 2>nul || goto missing
+where ninja >nul 2>nul || goto missing
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release || goto fail
+cmake --build build || goto fail
+ctest --test-dir build --output-on-failure || goto fail
+cmake --install build --prefix dist || goto fail
+dist\lumino.exe --version
+dist\lpm.exe --version
 exit /b 0
+:missing
+echo Install GCC, Boost, CMake and Ninja with MSYS2 UCRT64.
 :fail
-echo Build failed.
-pause
 exit /b 1

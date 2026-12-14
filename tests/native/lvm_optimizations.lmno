@@ -1,0 +1,42 @@
+addm //lumlan//
+lumlan.init()
+addm //rescon//
+rescon.init()
+var a:(lst)=[1,2,3]
+var alias:(lst)=a
+var d:(dct)={"value":0}
+var da:(dct)=d
+var total:(int)=0
+var count:(int)=0
+var before:(int)=rescon.vm_loops()
+for(i:(int)=0,i<10,i++):{a.append(i)}
+for(i:(int)=0,i<3,i++):{total+=a[i]}
+for(i:(int)=0,i<10,i++):{d["value"]=i count=d["value"]}
+for(i:(int)=0,i<1,i++):{a[-1]=9223372036854775808 total=a[-1]}
+assert(alias.len()==13 AND alias[-1]==9223372036854775808)
+assert(total==9223372036854775808 AND da["value"]==9 AND count==9)
+if(rescon.vm_enabled()):{assert(rescon.vm_loops()==before+4)}else():{assert(rescon.vm_loops()==before)}
+var mixed:(lst)=[1,"x"]
+for(i:(int)=0,i<1,i++):{mixed.append(2)}
+assert(mixed[1]=="x" AND mixed[2]==2)
+var failure:(bool)=FALSE
+var x:(int)=0
+try:{for(i:(int)=0,i<5,i++):{x++ total=a[99]}}except():{failure=TRUE}
+assert(failure AND x==1)
+lumlan.defin("increment",(v:(int)),int):{return v+1}
+lumlan.defin("choose",(v:(int)),bool):{return v>0 AND v<10}
+lumlan.defin("globalref",(v:(int)),int):{return v+x}
+var calls:(int)=rescon.lvm_fast_calls()
+assert(function("increment",(9223372036854775807,))==9223372036854775808)
+assert(function("choose",(3,)))
+assert(function("globalref",(7,))==8)
+assert(rescon.lvm_fast_calls()==calls+2)
+var bad:(bool)=FALSE
+try:{function("increment",("abc",))}except():{bad=TRUE}
+assert(bad)
+var local_sum:(int)=0
+for(i:(int)=0,i<10,i++):{local_sum+=function("increment",(i,))}
+assert(local_sum==55)
+var closures:(lst)=[]
+for(i:(int)=0,i<3,i++):{var temp:(int)=i closures.append(lambda():temp)}
+assert(closures[0]()==0 AND closures[2]()==2)

@@ -1,99 +1,121 @@
-# Lumino 2.1 — Experimental
+# Lumino — Native programming language
 
-A general-purpose modular programming language by JJCookieLabs.
+**Lumino 2.4.56 development snapshot** · Native C++17 runtime · LuminoVM (LVM) · Lumino Value System (LVS) · `.lmno` programs
 
-**Write. Run. Create.** Explore a distinctive syntax, typed variables, modular libraries and an interactive console.
+> Write. Run. Create.  
+> This page documents the `native-2.4.56-lvm` branch. **2.4.56 is the runtime and VS Code extension version**; the engine's historical documentation/version strings may use different development labels. This branch is a preview, not a stability promise.
 
-[Language reference](LANGUAGE.md) · [Examples](examples/) · [Changelog](CHANGELOG.md) · [VS Code extension](https://marketplace.visualstudio.com/items?itemName=jjcookielabs.lumino-syntax)
+Lumino is an experimental programming language with typed variables, arbitrary-precision integers, explicit module imports, first-class functions and classes, and a native bytecode VM. It runs **without a Python interpreter**. Lumino focuses on explicit language constructs, native extensibility and observable execution.
 
-## Native engine — Lumino 2.3-dev1 (C++17)
+## Try Lumino
 
-**Development preview:** the native engine runs without Python. Its source, documentation, examples and Windows build workflow are on the [native-2.3 branch](https://github.com/JJCookieLabs-Group/LuminoLanguage/tree/native-2.3).
-
-[Native engine documentation](https://github.com/JJCookieLabs-Group/LuminoLanguage/blob/native-2.3/NATIVE.md) · [Windows builds (GitHub Actions)](https://github.com/JJCookieLabs-Group/LuminoLanguage/actions)
-
-The native preview supports five built-in modules; lumWebsite, HTTP and the API client have not been ported yet. This main branch preserves the Python 2.1 source. The Marketplace extension has its own version and release cycle.
-
-## Try the number guessing game
-
-A small interactive program demonstrating typed variables, selective module imports, loops, conditions and string interpolation.
-
-```powershell
-python lumino.py examples/guessing_game.lmno
-```
-
-[Read the source](examples/guessing_game.lmno). Lumino is experimental; feedback and reproducible bug reports are welcome through GitHub Issues.
-
-## Run (Python 3.13 or later)
-
-```powershell
-python lumino.py examples/test.lmno
-python lumino.py examples/guess.lmno --check
-python lumino.py examples/interpolation.lmno
-```
-
-On Windows, run `compile.bat` to build `dist/lumino.exe` using PyInstaller. Run `test.bat` to execute the examples. Open the `vscode` directory in VS Code and press F5 to launch the extension development host.
-
-## Command-line interface and interactive console
-
-After building on Windows, use PowerShell from the project directory:
-
-```powershell
-& ".\dist\lumino.exe"
-& ".\dist\lumino.exe" "examples\test.lmno"
-& ".\dist\lumino.exe" "examples\guess.lmno" --check
-& ".\dist\lumino.exe" --version
-```
-
-Without a filename, Lumino opens a persistent interactive shell (`>>>`). Incomplete blocks continue at `...`. Enter `exit()` or `quit()` to exit; Ctrl+C cancels the current input. A blank line cancels an incomplete statement. On Windows, Ctrl+Z followed by Enter sends EOF. With a filename, Lumino executes the file and exits without pausing. The same interface is available via `python lumino.py`.
-
-## Example
-
-```lmno
+~~~lmno
 addm //lumlan//
 lumlan.init()
-var value:(int)=42
-lumlan.cprint("var: \f{value}\n")
-lumlan.cprint("double: \f{value*2}\n")
-```
+var name:(string)="Lumino"
+lumlan.cprint("Hello, \f{name}!\n")
+~~~
 
-The core module is now `lumlan`, not `lumcode`. Interpolation evaluates Lumino expressions in the current scope when the string is constructed. Use `\\f{value}` for a literal marker. Advanced format specifiers are not supported.
+Save as `hello.lmno` and run `lumino hello.lmno` (or `.\dist\lumino.exe hello.lmno` in Windows PowerShell when using the local build).
 
-## New in 2.1
+**[Run Lumino online](https://jjcookielabs.github.io/index.html)** — select the published 2.4.51 C++ WebAssembly engine. The [repository editor](playground/) is a separate static editor. Browser execution has virtual files and restricted system capabilities.
 
-The `int` type supports arbitrary-precision integers, like Python, without a fixed 32-bit or 64-bit limit. No separate large-integer type is needed. Python's decimal integer-string conversion safeguards still apply.
+## What makes this branch interesting?
 
-```lmno
-var MAX:(const int)=100
-var x(tmp int)=0
-x++
-for (i:(int)=0,i<3,i++):{x+=2}
-```
+| Feature | Actual state |
+| --- | --- |
+| **LuminoVM (LVM)** | The runtime uses compiled bytecode rather than interpreting AST nodes. Generic stack bytecode and specialized typed/register loops coexist. |
+| **Lumino Value System (LVS)** | Type-specific values and small-integer fast paths; arbitrary-precision promotion on overflow. |
+| **Resource observability (rescon)** | Monitor memory, CPU/time, module states and LVM counters. **No enforced memory/time limits yet.** |
+| **Packages (LPM 0.2 preview)** | Source packages and platform-specific native packages; DLL/SO binaries require a matching private ABI. |
+| **Built-in modules** | `lumlan`, `math`, `random`, `time`, `filemgr`, `OS`, `smanip` and `rescon`. |
+| **lumWebsite** | Optional native module installed separately through LPM; local development HTTP and static HTML export. |
+| **VS Code 2.4.56** | Syntax highlighting, run/check commands and running an individual saved `.lmno` file without a folder. |
 
-Use `python lumino.py docs` for the reference, `python lumino.py new myproject` to scaffold a project, and `python -m unittest discover -s tests -v` for regression tests.
+The VM is **not a JIT** and does not produce persistent bytecode files; performance depends on workload. Native modules run with the user's privileges and are not sandboxed.
 
-Use `lst` (not `list`), `/%` for floor division, uppercase bitwise operators (`BAND`, `BOR`, `XOR`, `BNOT`, `LSHIFT`, `RSHIFT`), and targeted loop controls such as `break:<"while">`. Named functions are called with `function("name",[arguments])`; functions returning no value declare `return:(VOID)`. Ternary expressions, `range()`, `repeat` and `do while` have been removed.
+## Quick start
 
-## Module loading
+### Windows (MSYS2 UCRT64)
 
-```lmno
-addm //math//
-var result:(float)=from #math# use {function("sqrt",[25])}
-var pi:(float)=from #math# use {pi}
-math.init()
-assert(math.sqrt(36)==6)
-```
+Install toolchain packages in the **MSYS2 UCRT64** shell:
 
-`addm` registers only. `.init()` loads all members and retains state. `from ... use` without initialization loads only the requested member and necessary dependencies in an isolated temporary scope. Python-native libraries may remain cached; see [LANGUAGE.md](LANGUAGE.md) for limitations.
+~~~bash
+pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-binutils mingw-w64-ucrt-x86_64-boost mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+~~~
 
-## Standard library
+In PowerShell, from the repository root:
 
-- `lumlan`: core language and console
-- `math`: mathematical functions
-- `random`: random numbers and choices
-- `time`: time, dates and timing
-- `filemgr`: 34 file, directory, binary and path functions (see [FILEMGR.md](FILEMGR.md))
+~~~powershell
+.\compile.bat
+.\dist\lumino.exe --version
+.\dist\lumino.exe examples\test.lmno
+.\dist\lumino.exe --benchmark
+~~~
 
-Lumino 2.1 adds experimental classes with independent instances, constructors and single inheritance, custom modules, modifiers, type inference, short functions, extra types, operators and control flow. See [LANGUAGE.md](LANGUAGE.md) for all syntax and limitations. Planned modules include `graphics`, `graphics3d`, `lumGame` and `lumWebsite`. The C++ runtime and C# graphics backend are future goals. Windows compilation and the VS Code extension have not been tested in their native environment.
+Keep compatible runtime DLLs alongside the Windows executable when your build supplies them. `lumWebsite` requires a matching external package; it is **not** preinstalled.
 
-See [CHANGELOG.md](CHANGELOG.md) and the [GitHub repository](https://github.com/JJCookieLabs-Group/LuminoLanguage).
+### Linux
+
+With CMake, a C++17 compiler and the project dependencies:
+
+~~~bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build --output-on-failure
+cmake --install build --prefix dist
+~~~
+
+Linux builds that include LPM need the documented development dependencies for libcurl/OpenSSL. See [native build notes](NATIVE.md).
+
+### VS Code
+
+The extension source is under [`vscode-extension/`](vscode-extension/). On trusted workspaces, run with **Ctrl+F5**, check with **Ctrl+Shift+F5**. Version 2.4.56 also supports directly opening a saved `.lmno` file without a workspace folder. This branch's extension is not proof of a Marketplace publication or a new downloadable Windows binary.
+
+## Documentation
+
+- **[Programming guide (French, 2.4.51)](Guide-Lumino.md)** — learn syntax step by step.
+- **[Language reference](LANGUAGE.md)** — expressions, data, functions and modules.
+- **[Playground](playground/)** and [playground instructions](playground/README.md).
+- **[VM & values](LVS.md)** · **[Resource control](RESCON.md)** · **[Package manager](LPM.md)**.
+- [File manager](FILEMGR.md) · [OS](OS.md) · [String manipulation](SMANIP.md).
+- [lumWebsite](WEBSITE.md) · [HTTP client](API.md) · [Native SDK](NATIVE-SDK.md).
+- [Version history](CHANGELOG.md) · [Native compatibility](NATIVE.md).
+
+## Modules and packages
+
+~~~lmno
+addm //math// as //m//
+var root:(float)=from #m# use {function("sqrt",(25,))}
+m.init()
+~~~
+
+`addm` registers a module; `.init()` initializes its public members. Selective `from ... use` access is also supported. Named function calls use **tuple** arguments: `(25,)` is a one-element tuple, whereas `(25)` is just a grouped expression.
+
+LPM is intended to be available as the separate `lpm` executable:
+
+~~~text
+lpm --version
+lpm search
+lpm install PACKAGE_NAME
+lpm list
+lpm verify
+~~~
+
+The registry and installation must actually be configured; package availability is not guaranteed. The 2.4 layout separates bundled metadata (`packages/int`) from installed external packages (`packages/ext`). Native packages must match the engine ABI and platform.
+
+## Development status and safety
+
+- Resource limits, garbage collection, OS-level DLL unloading and sandboxing are **not implemented** by `rescon`.
+- `LUMINO_VM=0` disables typed specialization but **still uses generic LVM bytecode**, not AST interpretation.
+- `lumWebsite` development HTTP server is loopback-only, not production hosting; exported HTML is static.
+- The private native C++ ABI is **v5** in this branch; rebuild native extensions after incompatible changes.
+- General named arguments for arbitrary user functions, production web sessions, broad Unicode parity and stable binary portability are not promised.
+- Check **GitHub Actions** and run the test suites for real build status. Documentation updates alone do not validate runtime behavior.
+
+**Repository:** [JJCookieLabs-Group/LuminoLanguage](https://github.com/JJCookieLabs-Group/LuminoLanguage) · [This branch](https://github.com/JJCookieLabs-Group/LuminoLanguage/tree/native-2.4.56-lvm)
+
+### 2.4.56
+New `string.smanip.encode(encoding)` method: Base64/Base64url, Hex, UTF-8/16/32, ASCII and Latin-1. See [SMANIP.md](SMANIP.md).
+
+**Syntax convenience (2.4.56):** `function("f",(x))` now accepts a single argument without a trailing comma. The original `(x,)` spelling remains valid; ordinary tuples are unchanged.

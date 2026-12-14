@@ -1,60 +1,110 @@
+## 2.4.56 — CLVS Compact / LCE
+
+- Pure integer call frames, guarded recursion and fast defaults.
+- Compact integer collections, native register loops, and 16-byte mixed scalar loop values.
+- Dense and open-addressed indexes; UTF-8 string indexing and string-list loop specialization.
+- Legacy fallback and regression tests for aliases, BigInt and SDK exposure.
+
+## 2.4.51 — Documentation and static playground refresh
+
+- Updated public project presentation, language reference and French introduction for the native LVM/LVS branch.
+- Added a static example editor/playground that copies/downloads `.lmno` files; it does not execute Lumino in the browser.
+- Reconciled rescon monitoring, LPM, lumWebsite and VS Code documentation with this branch.
+- Documentation only: no new interpreter features, ABI updates or runtime tests are implied.
+
+## 2.4.5 LVM optimization
+
+- Compact typed opcodes, specialized arithmetic handlers, fused integer back-edge, and checked tight arithmetic loop kernels.
+- Typed integer list get/set/append and string-key integer dictionary get/set.
+- Indexed parameters for simple functions, direct named calls and fewer temporary scopes.
+- Inline pure typed integer functions and standard unary math functions in compatible loops.
+- Faster no-parameter methods and attribute compound assignments.
+- New rescon fast-call counter and regression tests in both LVM modes.
+- No syntax changes; ABI v5 retained.
+
+## 2.4.4 Full LVM
+
+- Removed AST execution; generic stack bytecode for the entire parser grammar.
+- Functions and classes store compiled bodies, source imports compile on load.
+- Retained specialized register LVM; added modulo, floor division and bitwise operations.
+- LUMINO_VM=0 selects generic bytecode, not AST.
+- Added disassembly, LVM instruction counts and generic loop counters.
+- Native ABI v5; recompile DLLs.
+
+## 2.4.3 unified LVS preview
+
+- Replaced universal Val payload with type-specific objects throughout AST and native SDK.
+- Small integers use int64_t; arithmetic promotes to BigInt on overflow.
+- Direct list indexing avoids copying the list.
+- LVM: floats, bool, if/else, replace/find/rfind; --lvm-opcodes.
+- Native module ABI v4: rebuild existing binaries.
+
+## LVS preview 1 — VS Code 2.4.3
+
+- Separate typed register banks with compact small integers, lazy BigInt and reusable strings.
+- Added string copy, concat, trim, upper/lower, lstrip/rstrip, capitalize and swapcase opcodes.
+- Preserve old Val ABI and AST fallback; added VM/AST parity regression tests.
+
+## 2.4-dev1 — experimental LuminoVM / VS Code 2.4.2
+
+- Compile eligible integer for/while loops into in-memory register bytecode.
+- Checked 64-bit arithmetic with arbitrary precision overflow fallback; no native ABI changes.
+- Unsupported constructs use the original AST interpreter. Set LUMINO_VM=0 to disable the VM.
+- rescon retains process-wide monitoring and exposes VM loop counts. No hard resource caps yet.
+- Added parity/overflow tests and comparative CI benchmark.
+
+## 2.4-dev1 — VS Code 2.4.1 benchmark
+
+- `lumino --benchmark` measures loop iterations, string transformations, process memory, module initialization, internal startup and lex/parse times.
+- VS Code command `Lumino: Run Benchmark`. Measurements depend on hardware; lex/parse is not C++ compilation time.
+
+## 2.4-dev1 — Resource Control Update (preview)
+
+- Portable package layout: internal metadata in `packages/int`, LPM installs in `packages/ext` (empty on fresh distributions).
+- `rescon`: process memory, CPU/time metrics, module state and reports.
+- Native built-ins remain compiled into the executable for this first stage; DLL migration and strict budgets are not yet implemented.
+- Existing native package format and ABI retained for compatibility; old external store requires reinstall or manual migration.
+
+## 2.3-dev3 — smanip / VS Code 2.3.3
+
+- Integrated smanip namespace for string processing and data conversions, explicitly initialized. Existing direct string methods remain compatible.
+
+## 2.3-dev3 / LPM 0.2.0-dev1
+
+## String conversions / VS Code 2.3.1
+
+- Added safe string-to-value conversions including `.dict()`, `.list()` and `.value()`.
+- Retained legacy scalar conversion properties and existing native ABI.
+- Added completion, snippets and regression tests.
+
+- Load external native DLL/SO modules installed through LPM; separate lumWebsite from the core.
+- lmpkg-2 native binary payloads, per-platform registry entries, ABI and SHA-256 verification.
+- Python-inspired OS module: auto-initialization, system info, paths, environment, filesystem and shell.
+- Keep lmpkg-1 source compatibility. Private C++ preview ABI, not a stable C ABI.
+
+## 2.3-dev2 — Native website preview
+
+- Built-in lumWebsite components, named arguments and container blocks.
+- Local HTTP server with deferred native Lumino callbacks and generated HTML/CSS/JS.
+- 25 API client methods with native WinHTTP/libcurl transport and JSON values.
+- Static HTML export, explicit cookies only; production server and complete 2.2 parity remain future work.
+- Keep LPM manifest compatibility 2.3-dev1.
+
+## LPM 0.1.0-dev1 (Lumino 2.3-dev1)
+
+- Native C++17 package manager with HTTPS/local registry, SHA-256 integrity, exact-version dependencies, package creation, installation, update, removal and verification.
+- Installed source module discovery in Lumino.
+- Local registry integration tests; Windows build workflow includes both executables.
+- No native DLL packages, web module or automated publisher yet.
+
 # Changelog
 
-## [2.1-dev] — Experimental
+## 2.3-dev1 — Native preview
 
-### Selective module loading
-
-- `addm` now registers modules without executing them.
-- `.init()` fully initializes a module once; `from ... use` resolves only the requested member and its dependencies in a temporary scope if the module is not initialized.
-- Added eight regression tests and an example. Documented custom-module and CPython memory limitations.
-
-### File management
-
-- Added `filemgr` with 34 functions for text, binary data, files, directories and paths.
-- Added a native standard-library backend, reference, example and integration tests.
-
-### Syntax revision
-
-- Removed `list` (use `lst`), ternary expressions, `range()`, `repeat` and `do while`.
-- Floor division is now `/%`; bitwise operators are `BAND`, `BOR`, `XOR`, `BNOT`, `LSHIFT`, `RSHIFT`.
-- `break` and `continue` require a quoted loop-kind target in angle brackets.
-- Functions use `return:(VOID)` or bare `return` in the header for no result, plain `return` in the body and `function("name",[arguments])` for named calls.
-- Updated examples, tests, language reference and VS Code grammar.
-
-### Earlier 2.1 development
-
-- Removed the redundant `long` type; `int` supports arbitrary-precision integers.
-- Added regression tests for large integer arithmetic and removal of the old type.
-
-- Added `const`, `tmp`, `global` modifiers and inferred declarations.
-- Added class instances, constructors, `self`, single inheritance and user modules.
-- Added extra data types, enum, lambda, collection and string methods.
-- Added increment/decrement, compound and parallel assignment, short functions and return.
-- Added switch, assert, raise and exit.
-- Added run/check/new/docs commands, language reference, examples and regression tests.
-- Updated VS Code grammar and Windows build script.
-
-## [2.0 terminal] — Experimental
-
-- Added a persistent interactive console, multiline input, `exit()` and `quit()` shell commands.
-- Added `--version` and explicit console-mode Windows packaging.
-- File execution returns directly to the calling terminal without a pause.
-
-- Renamed `lumcode` to `lumlan` throughout the runtime, standard library and examples.
-- Added string interpolation with `\f{expression}`, including variables, arithmetic and indexing.
-- Added an interpolation example, VS Code highlighting and an updated test script.
-
-## [2.0-dev] — Experimental
-
-- New `.lmno` extension, lexer, parser and Python runtime.
-- Typed variables, functions, default arguments, control flow, lists and dictionaries.
-- Logical operators and bitwise `XOR`.
-- Initial exception handling and partial class support.
-- Standard modules, Windows build scripts and VS Code support.
-
-## [1.0] — Prototype
-
-- Initial syntax, Python interpreter, console, variables, conditions and loops.
-- Initial VS Code support and Windows executable packaging.
-
-Planned: advanced class features, named loops, generators, async, expanded standard library, package manager, debugger, formatter, C++ runtime and C# 3D graphics. No release dates are asserted.
+- C++17 native interpreter, based on the 2.1 C++ prototype.
+- Literal tuples and tuple-only function arguments, including module calls.
+- Deferred module registration and selective evaluation of custom module declarations.
+- Added native filemgr backend with 34 named operations.
+- Windows compilation batch, CMake build, CTest checks and GitHub Actions workflow.
+- No Python runtime dependency. Optional Python test harness retained separately.
+- Web components, HTTP, API and native VS Code packaging remain future work.

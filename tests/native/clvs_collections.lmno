@@ -1,0 +1,84 @@
+addm //lumlan//
+lumlan.init()
+dict data
+for(i:(int)=0,i<500,i++):{data[i]=i*2}
+assert(data.len()==500)
+var total:(int)=0
+for(i:(int)=0,i<500,i++):{total+=data[i]}
+assert(total==249500)
+data[4.0]=99
+assert(data[4]==99)
+assert(data.len()==500)
+assert(4 in data)
+assert(NOT (700 in data))
+assert(data.find(4)==4)
+assert(data.del(3)==6)
+assert(data[4]==99)
+assert(data.keys()[3]==4)
+data.clear()
+assert(data.len()==0)
+data["hi"]=42
+assert(data["hi"]==42)
+data[TRUE]=9
+data[1]=7
+assert(data[TRUE]==9)
+assert(data[1]==7)
+dict big
+big[9007199254740992]=1
+big[9007199254740993]=2
+assert(big.len()==2)
+assert(big[9007199254740992]==1)
+assert(big[9007199254740993]==2)
+assert(big[9007199254740992.0]==1)
+dict keys
+list mutable_key=[1,2]
+keys[mutable_key]=42
+keys["other"]=3
+mutable_key.append(3)
+assert(keys[[1,2,3]]==42)
+assert(keys["other"]==3)
+set values:(int)
+for(i:(int)=0,i<500,i++):{values.add(i)}
+for(i:(int)=0,i<500,i++):{values.add(i)}
+assert(values.len()==500)
+assert(400 in values)
+assert(NOT (501 in values))
+values.reverse()
+assert(values.find(499)==0)
+values.discard(499)
+assert(NOT (499 in values))
+values.insert(0,700)
+assert(values.find(700)==0)
+values.clear()
+values.add(123)
+assert(values.len()==1)
+assert(123 in values)
+set mixed={1,1.0,TRUE,"1"}
+assert(mixed.len()==3)
+set composite
+composite.add(mutable_key)
+mutable_key.append(4)
+assert([1,2,3,4] in composite)
+list ints:(int)
+for(i:(int)=0,i<500,i++):{ints.append(i)}
+for(i:(int)=0,i<500,i++):{ints[i]=ints[i]+1}
+assert(ints[499]==500)
+var alias:(lst)=ints
+var caught:(int)=0
+try:{alias.append("bad")}except():{caught++}
+list chars:(char)
+var chars_alias:(lst)=chars
+try:{for(i:(int)=0,i<10,i++):{chars_alias.append(i)}}except():{caught++}
+assert(chars.len()==0)
+tuple point:(int)=(2,3,4)
+var sum:(int)=0
+for(i:(int)=0,i<500,i++):{sum+=point[i%3]}
+assert(sum==1499)
+try:{for(i:(int)=0,i<2,i++):{point[i]=5}}except():{caught++}
+assert(point[0]==2)
+assert(caught==3)
+dict strkeys={"a":1,"b":2}
+for(i:(int)=0,i<500,i++):{strkeys["a"]=strkeys["a"]+1}
+assert(strkeys["a"]==501)
+assert(strkeys.keys()==["a","b"])
+lumlan.cprint("CLVS collections OK\n")

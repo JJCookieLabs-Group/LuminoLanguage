@@ -11,7 +11,7 @@ var path:(string)=filemgr.join("filemgr-demo","hello.txt")
 filemgr.create(path)
 filemgr.write(path,"Hello World!\n")
 filemgr.append(path,"Made with Lumino!\n")
-var content:(string)=from #filemgr# use {function("read",[path])}
+var content:(string)=from #filemgr# use {function("read",(path,))}
 lumlan.cprint(content)
 lumlan.cprint("Size: \f{filemgr.size(path)} bytes\n")
 filemgr.copy(path,filemgr.join("filemgr-demo","copy.txt"))

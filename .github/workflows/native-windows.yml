@@ -1,0 +1,91 @@
+name: Lumino Native Windows
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'lumino.cpp'
+      - 'filemgr.hpp'
+      - 'native*.hpp'
+      - 'smanip.hpp'
+      - 'rescon.hpp'
+      - 'lumino_vm.hpp'
+      - 'lvm_bytecode.hpp'
+      - 'lce.hpp'
+      - 'lvm_compact.hpp'
+      - 'LVS.md'
+      - 'packages/int/**'
+      - 'RESCON.md'
+      - 'SMANIP.md'
+      - 'os_module.hpp'
+      - 'website_plugin.cpp'
+      - 'scripts/**'
+      - 'vscode-extension/**'
+      - 'website.hpp'
+      - 'website_api.hpp'
+      - 'tests/test_website_native.py'
+      - 'examples/httpserver.lmno'
+      - 'lpm.cpp'
+      - 'lpm_paths.hpp'
+      - 'tests/lpm-test.cmake'
+      - 'CMakeLists.txt'
+      - 'tests/native/**'
+      - '.github/workflows/native-windows.yml'
+permissions:
+  contents: read
+jobs:
+  windows-x64:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-boost
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+      - name: Build C++17
+        shell: msys2 {0}
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+          cmake --install build --prefix dist
+          ./dist/lumino.exe --version
+          ./dist/lumino.exe --benchmark
+          LUMINO_VM=0 ./dist/lumino.exe --benchmark
+          ./dist/lpm.exe --version
+          objdump -p dist/lpm.exe | grep 'DLL Name'
+          objdump -p dist/lumino.exe | grep 'DLL Name' || true
+      - name: Native website integration tests
+        shell: pwsh
+        run: |
+          python tests/test_website_native.py dist/lumino.exe dist/lpm.exe dist/native-build/lumWebsite.dll
+          python scripts/package_website.py dist/lpm.exe dist/native-build/lumWebsite.dll external-artifacts
+          Remove-Item -Recurse -Force dist/native-build
+          if ((Get-ChildItem -Force dist/packages/ext | Measure-Object).Count -ne 0) { throw 'External directory must be empty' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumino-optional-lumWebsite-windows-x64
+          path: external-artifacts/
+          if-no-files-found: error
+      - name: Test VS Code single-file execution
+        shell: pwsh
+        run: node scripts/test_vscode_single_file.js
+      - name: Package tested VS Code extension
+        shell: pwsh
+        run: |
+          python scripts/package_vsix.py dist lumino-syntax-2.4.56.vsix
+          if ($LASTEXITCODE -ne 0) { throw 'VSIX packaging failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumino-VSIX-2.4.56-windows-x64
+          path: lumino-syntax-2.4.56.vsix
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumino-2.4.56-Optimized-LVM-windows-x64
+          path: dist/

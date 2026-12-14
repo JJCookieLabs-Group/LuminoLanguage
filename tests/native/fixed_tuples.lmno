@@ -1,0 +1,45 @@
+addm //lumlan//
+lumlan.init()
+tuple empty
+assert(empty.len()==0)
+assert(NOT empty)
+tuple mixed=(1,"text",TRUE)
+assert(mixed.len()==3)
+assert(mixed[-1]==TRUE)
+assert(mixed[0:2]==(1,"text"))
+assert(mixed.find("text")==1)
+assert(mixed.count(1)==1)
+assert("text" in mixed)
+assert(NOT (2 in mixed))
+assert(mixed.copy()==mixed)
+assert(mixed.deepCopy()==mixed)
+tuple numbers:(int)=(2,3,4)
+var old:(tuple)=numbers
+numbers=(5,6,7,8)
+assert(old==(2,3,4))
+assert(numbers==(5,6,7,8))
+assert(numbers.len()==4)
+tuple wide:(int)=(2**100,3)
+assert(wide[0]==2**100)
+tuple decimals:(float)=(1,2.5)
+assert(decimals[0].type()=="float")
+var caught:(int)=0
+try:{numbers[0]=10}except():{caught++}
+try:{numbers=(1,"bad")}except():{caught++}
+try:{numbers.append(9)}except():{caught++}
+assert(caught==3)
+assert(numbers==(5,6,7,8))
+list child=[1]
+tuple nested=(child,"abc")
+var deep:(tuple)=nested.deepCopy()
+child.append(2)
+assert(nested[0]==[1,2])
+assert(deep[0]==[1])
+var total:(int)=0
+for(i:(int)=0,i<1000,i++):{total+=numbers[i%4]}
+assert(total==6500)
+lumlan.defin("sum",(x:(int),y:(int)),int):{return x+y}
+assert(function("sum",old[0:2])==5)
+assert(tuple([1,2])==(1,2))
+assert("(1,2)".tuple()==(1,2))
+lumlan.cprint("Fixed tuples OK\n")

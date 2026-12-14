@@ -1,0 +1,32 @@
+addm //lumlan//
+lumlan.init()
+addm //rescon//
+rescon.init()
+addm //math//
+math.init()
+lumlan.defin("plus",(x:(int),y:(int)),int):{return x+y}
+lumlan.defin("square",(x:(int)),int):{return x*x}
+var total:(int)=0
+var ft:(float)=0.0
+var before:(int)=rescon.vm_loops()
+for(i:(int)=0,i<10,i++):{total+=function("plus",(i,function("square",(i,))))}
+assert(total==330)
+for(i:(int)=0,i<100,i++):{ft+=math.sqrt(81)}
+assert(ft==900.0)
+var big:(int)=9223372036854775807
+for(i:(int)=0,i<1,i++):{big=function("plus",(big,1))}
+assert(big==9223372036854775808)
+if(rescon.vm_enabled()):{assert(rescon.vm_loops()==before+3)}else():{assert(rescon.vm_loops()==before)}
+var external:(int)=5
+lumlan.defin("globalref",(x:(int)),int):{return x+external}
+var before2:(int)=rescon.vm_loops()
+for(i:(int)=0,i<10,i++):{total+=function("globalref",(i,))}
+assert(total==425)
+assert(rescon.vm_loops()==before2)
+lumlan.class(name:(string)="Counter"):{
+var value:(int)=0
+lumlan.defin("increment",(),VOID):{self.value++}
+}
+var obj:(Counter)=Counter()
+for(i:(int)=0,i<100,i++):{obj.increment()}
+assert(obj.value==100)

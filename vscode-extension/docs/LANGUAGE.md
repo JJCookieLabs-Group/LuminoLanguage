@@ -1,0 +1,157 @@
+# Lumino native language reference — 2.4.51 branch
+
+This reference is for `native-2.4.51-lvm`, an experimental native C++17 implementation. **2.4.51 is the VS Code extension release number as well as this branch label**; older engine version strings in other files are historical. The grammar is not identical to the Python-era Lumino 2.1/2.2 grammar.
+
+## Basics
+
+~~~lmno
+^ Comments are wrapped in carets. ^
+addm //lumlan//
+lumlan.init()
+var message:(string)="Hello"
+lumlan.cprint("\f{message}, Lumino!\n")
+~~~
+
+Use `:{ ... }` for blocks; newlines or semicolons separate statements. `cprint` does not add a newline automatically. String interpolation uses `\f{expression}`.
+
+## Variables and values
+
+~~~lmno
+var x:(int)=2**1000
+var title:(const string)="Lumino"
+var temp(tmp int)=7
+var active:(bool)=TRUE
+var anything:(any)=VOID
+var numbers:(lst)=[1,2,3]
+var point:(tuple)=(10,20)
+var singleton:(tuple)=(5,)
+var empty:(tuple)=()
+var lookup:(dct)={"name":"Lumino"}
+var collection:(set)=set([1,1,2])
+~~~
+
+Type inference is supported (`var n=2`). Typed uninitialized variables cannot be read. Types: `int`, `float`, `bool`, `string` / `str`, `char`, `byte`, `bytes`, `lst`, `tuple`, `dct`, `set`, `complex`, `any`, `void`. Literals: `TRUE`, `FALSE`, `VOID`. Modifiers: `const`, `tmp`, `global`. `list` and `long` are not declaration types.
+
+`int` supports arbitrary precision. `/%` is floor division, `/` is normal division, `%` modulo and `**` exponentiation. Logical operators are `AND`, `OR`, `NOT` (or `!`). Bitwise operators: `BAND`, `BOR`, `XOR`, `BNOT`, `LSHIFT`, `RSHIFT`.
+
+## Control flow
+
+~~~lmno
+if (TRUE):{
+    lumlan.cprint("yes\n")
+}else (if (FALSE)):{
+    lumlan.cprint("no\n")
+}else():{
+    pass
+}
+for (i:(int)=0,i<5,i++):{lumlan.cprint(i,"\n")}
+var j:(int)=0
+while (j<5):{j++}
+while (TRUE):{break:<"while">}
+~~~
+
+Targeted `break` and `continue`, `switch/case/default`, `try/except/finally`, `raise`, `assert` and `enum` are available.
+
+## Named functions and tuple arguments
+
+~~~lmno
+lumlan.defin("sum",(a:(int),b:(int)),int):{
+    return a+b
+}
+var answer:(int)=function("sum",(2,3))
+~~~
+
+Named functions take a tuple of arguments: `()` zero, `(2,)` one, `(2,3)` two. `(2)` is **not** a tuple. Return declarations may be `return:(VOID)`, `return` or a concrete type. Default parameters, lambdas and recursion are supported. General named call arguments are **not** supported for arbitrary user functions; `lumWebsite` has its own supported named-argument syntax.
+
+## Classes
+
+~~~lmno
+lumlan.class(name:(string)="Counter"):{
+    var value:(int)=0
+    lumlan.defin("init",(start:(int)),VOID):{self.value=start}
+    lumlan.defin("inc",(),VOID):{self.value++}
+}
+var c:(Counter)=Counter(0)
+c.inc()
+~~~
+
+Methods, instances and single inheritance are supported.
+
+## Module imports
+
+~~~lmno
+addm //math// as //m//
+var root:(float)=from #m# use {function("sqrt",(25,))}
+m.init()
+var pi:(float)=m.pi
+~~~
+
+`addm` registers a module; `.init()` initializes it persistently; selective `from #module# use {...}` accesses members without full initialization when permitted. User modules can be placed beside the entry file or in `modules/`. Native OS-level unloading is not available.
+
+**Built-in modules in this branch:** `lumlan`, `math`, `random`, `time`, `filemgr`, `OS` (auto-initialized), `smanip` and `rescon`. `lumWebsite` is a **separately installed native package**, not a built-in module.
+
+### File and OS examples
+
+~~~lmno
+addm //filemgr//
+filemgr.init()
+filemgr.write("note.txt","Hello\n")
+var content:(string)=filemgr.read("note.txt")
+addm //OS//
+var here:(string)=OS.getcwd()
+~~~
+
+See [FILEMGR.md](FILEMGR.md) (34 operations) and [OS.md](OS.md).
+
+### String parsing and smanip
+
+~~~lmno
+var data:(dct)='{"name":"Lumino","active":true}'.dict()
+var items:(lst)="[1,2,3]".list()
+var number:(int)="42".int()
+var enabled:(bool)="false".bool()
+var pair:(tuple)="(1,2)".tuple()
+addm //smanip//
+smanip.init()
+var cleaned:(string)="  hello  ".smanip.trim().smanip.upper()
+~~~
+
+`.dict()` / `.dct()`, `.list()` / `.lst()`, `.tuple()`, `.set()`, `.bytes()`, `.int()`, `.float()`, `.bool()`, `.byte()`, `.char()`, `.complex()`, `.str()`, `.string()` and `.value()` parse data and **do not evaluate code**. The parser accepts JSON booleans/null and Lumino literals and enforces limits. Older conversion properties such as `.bool` use historical semantics (e.g. truthiness), which differ from calling `.bool()`. See [SMANIP.md](SMANIP.md).
+
+### Resource monitoring
+
+~~~lmno
+addm //rescon//
+rescon.init()
+var current_memory:(int)=rescon.memory()
+var summary:(dct)=rescon.report()
+~~~
+
+`rescon` provides process memory, time/CPU and VM counters, **not** memory/time enforcement. See [RESCON.md](RESCON.md).
+
+## LuminoVM and LVS
+
+The parser produces an AST for compilation, but the **2.4.4+ LVM does not execute AST nodes**. Generic stack bytecode runs the full grammar; eligible loops may use typed register execution and checked arithmetic kernels. The LVS uses specialized value objects; small integers promote to arbitrary precision on overflow. **No JIT or persistent bytecode files.**
+
+`LUMINO_VM=0` disables typed specialization only and retains generic bytecode execution. Diagnostics: `--lvm-opcodes`, `--lvm-disassemble FILE.lmno`; counters through `rescon`. See [LVS.md](LVS.md).
+
+## CLI and tools
+
+~~~text
+lumino FILE.lmno
+lumino run FILE.lmno
+lumino check FILE.lmno
+lumino FILE.lmno --check
+lumino new PROJECT
+lumino docs
+lumino --version
+lumino --benchmark
+~~~
+
+No-argument `lumino` opens the interactive console. On Windows the binary is `lumino.exe`. A saved `.lmno` file can be launched directly by the VS Code 2.4.51 extension (trusted window, Ctrl+F5).
+
+## Known limitations
+
+Native DLL/SO packages require the matching **private ABI v5** and toolchain. They run with the user's privileges, and neither the loader nor `rescon` provides a security sandbox. `lumWebsite` supports local development HTTP, not production hosting. Unicode semantics and some Python-era behaviors are incomplete. See [NATIVE.md](NATIVE.md), [WEBSITE.md](WEBSITE.md) and [NATIVE-SDK.md](NATIVE-SDK.md).
+
+**Beginner-friendly walkthrough:** [Guide-Lumino-2.4.51.md](Guide-Lumino-2.4.51.md). **Static code playground:** [playground/](playground/).

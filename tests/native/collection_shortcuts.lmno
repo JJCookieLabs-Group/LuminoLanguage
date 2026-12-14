@@ -1,0 +1,42 @@
+addm //lumlan//
+lumlan.init()
+tuple coordinates:(int)=(1,2,3)
+assert(coordinates.type()=="tuple")
+assert(coordinates[1]==2)
+tuple mixed=(1,"hello",TRUE)
+assert(mixed[1]=="hello")
+tuple empty
+assert(empty.len()==0)
+tuple one:(int)=(5,)
+assert(one.len()==1)
+set ids:(int)={1,2,2,3}
+assert(ids.type()=="set")
+assert(ids.len()==3)
+ids.add(4)
+ids.add(4)
+assert(ids.len()==4)
+var errors:(int)=0
+try:{ids.add("bad")}except():{errors++}
+try:{ids.insert(0,"bad")}except():{errors++}
+var alias:(set)=ids
+try:{alias.add(FALSE)}except():{errors++}
+try:{ids={1,"bad"}}except():{errors++}
+try:{tuple invalid:(int)=(1,"bad")}except():{errors++}
+try:{coordinates[0]=4}except():{errors++}
+coordinates=(7,8)
+assert(coordinates[0]==7)
+set blank
+set blank2={}
+assert(blank.len()==0)
+assert(blank2.len()==0)
+set mixed_set={1,"hello",TRUE}
+assert("hello" in mixed_set)
+var old_set:(set)=set([1,1,2])
+assert(old_set.len()==2)
+var old_tuple:(tuple)=(1,2)
+assert(old_tuple[0]==1)
+var old_dict:(dct)={}
+assert(old_dict.type()=="dct")
+assert(errors==6)
+lumlan.cprint("collection shortcuts OK\n")
+

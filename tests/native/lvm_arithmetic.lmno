@@ -1,0 +1,16 @@
+addm //rescon//
+rescon.init()
+var count:(int)=0
+for(i:(int)=0,i<1000,i++):{if(i%2==0):{count++}}
+assert(count==500)
+var x:(int)=-7
+var q:(int)=0
+var r:(int)=0
+for(i:(int)=0,i<1,i++):{q=x/%3 r=x%3}
+assert(q==-3 AND r==2)
+x=-9223372036854775808
+for(i:(int)=0,i<1,i++):{q=x/%(-1) r=x%(-1)}
+assert(q==9223372036854775808 AND r==0)
+for(i:(int)=0,i<1,i++):{q=10 BAND 12 r=10 XOR 12}
+assert(q==8 AND r==6)
+if(rescon.vm_enabled()):{assert(rescon.vm_loops()==4)}else():{assert(rescon.vm_loops()==0)}

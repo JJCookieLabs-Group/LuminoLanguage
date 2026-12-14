@@ -3,10 +3,10 @@ addm //math// as //m//
 addm //filemgr//
 
 ^ No .init() is needed for selective calls. ^
-var result:(float)=from #m# use {function("sqrt",[25])}
+var result:(float)=from #m# use {function("sqrt",(25,))}
 var pi:(float)=from #m# use {pi}
-var folder:(string)=from #filemgr# use {function("cwd",[])}
-from #lumlan# use {function("cprint",["sqrt: \f{result}\npi: \f{pi}\nfolder: \f{folder}\n"])}
+var folder:(string)=from #filemgr# use {function("cwd",())}
+from #lumlan# use {function("cprint",("sqrt: \f{result}\npi: \f{pi}\nfolder: \f{folder}\n",))}
 
 ^ Full loading, persistent across aliases and subsequent calls. ^
 m.init()
