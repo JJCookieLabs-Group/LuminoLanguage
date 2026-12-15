@@ -1,23 +1,56 @@
-# Lumino Studio 1.0 — Windows x64 portable
+# Lumino Studio 2.0 Classic — Windows x64 portable
 
-A native C++17 Win32/RichEdit editor for Lumino 2.4.56. No Python, LGUI, browser or separate compiler required in the compiled distribution.
+Éditeur natif C++17 / Win32 / RichEdit. Interface classique claire : menus,
+zone de code blanche sans barre d'outils, police Consolas, coloration Lumino,
+indication ligne/colonne et Shell dans une fenêtre indépendante.
+Le runtime Lumino 2.4.56 (préversion native) et LPM sont fournis, inchangés.
 
-## Launch
-Extract the complete ZIP into a writable folder and double-click LuminoStudio.exe. Keep lumino.exe, lpm.exe, packages/int and the runtime DLLs in the same folder. The editor sets LUMINO_HOME for child processes to its own distribution folder, so the bundled LPM uses packages/ext there. The LPM toolbar opens a terminal in this folder; type lpm install NAME. Packages are not installed into your other Lumino distribution.
+## Démarrage
 
-- Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S: files
-- Ctrl+F: find next (case sensitive)
-- F4: check syntax; F5: run saved module; F6: stop process
-- Shell: native Lumino interactive console, separately from output pane
-- LPM: separate command prompt with bundled LPM and runtime on PATH
-- View: adjust text size; normal native edit shortcuts, automatic indentation, four-space Tab.
-- Drag a .lmno file onto the window to open it.
+1. Extraire entièrement le ZIP dans un dossier accessible en écriture.
+2. Lancer `LuminoStudio.exe` ou `Launch.bat`.
+3. Ouvrir ou créer un fichier .lmno. F5 l'exécute dans Lumino Shell.
 
-The integrated output panel captures stdout/stderr without a shell, and shows exit status. It closes stdin by design; for interactive programs use the separate shell and run the code there. File encoding is UTF-8, saves use LF, and the editor prompts before losing unsaved changes. Only run code that you trust: Lumino programs and packages are not sandboxed. The output is capped at 2 MiB. Color highlighting pauses for very large documents (over 180,000 UTF-16 units or 20,000 colored spans). It is lexical highlighting rather than a full parser or debugger. One document at a time; no breakpoints, autocomplete or line-number gutter yet. Runtime DLLs come from the matching UCRT64 toolchain.
+Conserver les DLL, lumino.exe, lpm.exe et packages/int avec l'application.
+LUMINO_HOME et PATH sont réglés pour les processus lancés par l'éditeur.
+Les packages externes s'installent dans packages/ext de cette distribution.
 
-## Source build
-From the repository root in MSYS2 UCRT64:
+## Raccourcis
+
+- Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S : fichiers.
+- Ctrl+F : recherche avec une boîte de dialogue.
+- F4 : vérifier la syntaxe ; F5 : exécuter ; F6 : arrêter.
+- Ctrl++ / Ctrl+- : zoom du texte.
+- Tab : quatre espaces ; Entrée : indentation automatique.
+- Glisser-déposer un fichier .lmno sur l'éditeur pour l'ouvrir.
+
+## Shell
+
+Run > Start interactive session démarre le véritable REPL du runtime.
+La fenêtre Shell affiche stdout et stderr. Saisir une commande ou une réponse
+dans Input puis appuyer sur Entrée. Session > Close input (EOF) ferme stdin.
+F6 arrête le processus ; fermer la fenêtre Shell la masque uniquement.
+Window > Show Lumino Shell permet de l'afficher de nouveau.
+Un seul processus est exécuté à la fois dans cette fenêtre. Pour les
+programmes nécessitant un vrai terminal Windows ou un contrôle du curseur,
+utiliser Run > Native Lumino console. Run > LPM terminal ouvre cmd.exe dans
+le dossier portable ; par exemple, taper `lpm list --int`.
+
+## Détails
+
+Fichiers UTF-8, sauvegarde LF, confirmation avant de perdre les changements,
+coloration lexicale (pas un débogueur), un seul document à la fois. La
+coloration s'interrompt au-delà de 180 000 unités UTF-16 ou 20 000 spans,
+et la taille du fichier est limitée à 2 Mio. Sortie capturée jusqu'à 2 Mio.
+Les programmes et les packages Lumino s'exécutent avec vos droits : ne lancer
+que du code de confiance. Pas de dépendance à Python, LGUI ni un navigateur.
+
+## Compiler les sources
+
+Dans un terminal MSYS2 UCRT64 :
 ```sh
-g++ -std=c++17 -O2 -municode -mwindows tools/LuminoStudio/editor.cpp -o LuminoStudio.exe -lcomctl32 -lcomdlg32 -lgdi32 -luser32 -lshell32 -lole32
+g++ -std=c++17 -O2 -municode -mwindows source/editor.cpp -o LuminoStudio.exe -lcomctl32 -lcomdlg32 -lgdi32 -luser32 -lshell32 -lole32
 ```
-Build/install the 2.4.56 runtime using CMake and place the executable in the installed distribution. The workflow performs the build and smoke test. Run LuminoStudio.exe --self-test to verify RichEdit coloring, saving, syntax check and execution in the distribution.
+Le workflow Windows compile aussi avec MSVC. `LuminoStudio.exe --self-test`
+vérifie les deux fenêtres, la coloration, la sauvegarde, la vérification
+syntaxique, l'exécution et l'entrée du REPL.
