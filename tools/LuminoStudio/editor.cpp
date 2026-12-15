@@ -21,13 +21,13 @@
 namespace fs=std::filesystem;
 using std::wstring;using std::string;
 enum { NEW=100,OPEN,SAVE,SAVEAS,QUIT,UNDO,REDO,CUT,COPY,PASTE,SELECTALL,FIND,CHECK,RUN,STOP,SHELL,LPM,CLEAR,ZOOMIN,ZOOMOUT,ABOUT,EDIT=201,OUTPUT,STATUS,SEARCH,INPUT,SEND };
-static HWND mainWindow,editor,output,status,searchBox,inputBox;
+static HWND mainWindow,editor,output,status,searchBox;
 static HFONT uiFont,codeFont;
 static HINSTANCE instance;
 static HMODULE rich;
 static std::vector<HWND> buttons;
 static fs::path home,document;
-static bool dirty=false,painting=false,highlightPending=false,closing=false;
+static bool dirty=false,painting=false,highlightPending=false;
 static int fontSize=15;
 static HANDLE child=nullptr,pipeRead=nullptr,pipeInput=nullptr,childJob=nullptr;
 static string captured;
@@ -204,11 +204,13 @@ static void findNext(){
     if(p==wstring::npos){statusText(L"No match");return;}r={LONG(p),LONG(p+needle.size())};SendMessageW(editor,EM_EXSETSEL,0,reinterpret_cast<LPARAM>(&r));SetFocus(editor);SendMessageW(editor,EM_SCROLLCARET,0,0);statusText(L"Match");
 }
 static void fonts(){
-    if(codeFont)DeleteObject(codeFont);HDC dc=GetDC(mainWindow);int dpi=GetDeviceCaps(dc,LOGPIXELSY);ReleaseDC(mainWindow,dc);
+    HFONT previous=codeFont;HDC dc=GetDC(mainWindow);int dpi=GetDeviceCaps(dc,LOGPIXELSY);ReleaseDC(mainWindow,dc);
     codeFont=CreateFontW(-MulDiv(fontSize,dpi,96),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,FIXED_PITCH|FF_MODERN,L"Consolas");
     for(HWND w:{editor,output}){SendMessageW(w,WM_SETFONT,reinterpret_cast<WPARAM>(codeFont),TRUE);CHARFORMAT2W f{};f.cbSize=sizeof(f);f.dwMask=CFM_FACE|CFM_SIZE;f.yHeight=fontSize*15;wcscpy(f.szFaceName,L"Consolas");SendMessageW(w,EM_SETCHARFORMAT,SCF_DEFAULT,reinterpret_cast<LPARAM>(&f));}
+    if(previous)DeleteObject(previous);
 }
 static LRESULT CALLBACK editorProc(HWND h,UINT m,WPARAM w,LPARAM l,UINT_PTR,DWORD_PTR){
+    if(m==WM_PASTE){SendMessageW(h,EM_PASTESPECIAL,CF_UNICODETEXT,0);return 0;}
     if(m==WM_CHAR&&w==L'\t'){SendMessageW(h,EM_REPLACESEL,TRUE,reinterpret_cast<LPARAM>(L"    "));return 0;}
     if(m==WM_CHAR&&w==L'\r'){
         try{auto s=richText(h);CHARRANGE r{};SendMessageW(h,EM_EXGETSEL,0,reinterpret_cast<LPARAM>(&r));size_t pos=std::min<size_t>(size_t(std::max<LONG>(0,r.cpMin)),s.size()),start=pos;while(start>0&&s[start-1]!=L'\r'&&s[start-1]!=L'\n')--start;wstring indent;for(size_t i=start;i<pos&&(s[i]==L' '||s[i]==L'\t');++i)indent+=s[i];size_t end=pos;while(end>start&&iswspace(s[end-1]))--end;if(end>start&&s[end-1]==L'{')indent+=L"    ";wstring insertion=L"\r"+indent;SendMessageW(h,EM_REPLACESEL,TRUE,reinterpret_cast<LPARAM>(insertion.c_str()));return 0;}catch(...){}
@@ -224,15 +226,27 @@ static HMENU menus(){
     menuItem(v,ZOOMIN,L"Larger text");menuItem(v,ZOOMOUT,L"Smaller text");menuItem(v,ABOUT,L"About");
     AppendMenuW(m,MF_POPUP,reinterpret_cast<UINT_PTR>(f),L"&File");AppendMenuW(m,MF_POPUP,reinterpret_cast<UINT_PTR>(e),L"&Edit");AppendMenuW(m,MF_POPUP,reinterpret_cast<UINT_PTR>(r),L"&Run");AppendMenuW(m,MF_POPUP,reinterpret_cast<UINT_PTR>(v),L"&View");return m;
 }
+static int dp(int n){using Fn=UINT(WINAPI*)(HWND);static auto f=reinterpret_cast<Fn>(GetProcAddress(GetModuleHandleW(L"user32.dll"),"GetDpiForWindow"));return MulDiv(n,f?f(mainWindow):96,96);}
 static void layout(){
-    RECT r{};GetClientRect(mainWindow,&r);int w=std::max(1,int(r.right)),h=std::max(1,int(r.bottom));int x=8;
-    for(auto b:buttons){MoveWindow(b,x,8,79,30,TRUE);x+=84;}
-    MoveWindow(searchBox,8,44,std::max(100,w-120),27,TRUE);
-    HWND find=GetDlgItem(mainWindow,FIND);MoveWindow(find,w-104,44,96,27,TRUE);
-    int top=79,foot=26,available=std::max(80,h-top-foot-10),console=std::max(75,available/4),code=std::max(1,available-console-6);
-    MoveWindow(editor,8,top,std::max(1,w-16),code,TRUE);
-    MoveWindow(output,8,top+code+6,std::max(1,w-16),console,TRUE);
-    MoveWindow(status,8,h-foot,std::max(1,w-16),foot,TRUE);
+    RECT r{};GetClientRect(mainWindow,&r);int w=std::max(1,int(r.right)),h=std::max(1,int(r.bottom));int x=dp(8);
+    for(auto b:buttons){MoveWindow(b,x,dp(8),dp(79),dp(30),TRUE);x+=dp(84);}
+    MoveWindow(searchBox,dp(8),dp(44),std::max(dp(100),w-dp(120)),dp(27),TRUE);
+    HWND find=GetDlgItem(mainWindow,FIND);MoveWindow(find,w-dp(104),dp(44),dp(96),dp(27),TRUE);
+    int top=dp(79),foot=dp(26),available=std::max(dp(80),h-top-foot-dp(10)),console=std::max(dp(75),available/4),code=std::max(1,available-console-dp(6));
+    MoveWindow(editor,dp(8),top,std::max(1,w-dp(16)),code,TRUE);
+    MoveWindow(output,dp(8),top+code+dp(6),std::max(1,w-dp(16)),console,TRUE);
+    MoveWindow(status,dp(8),h-foot,std::max(1,w-dp(16)),foot,TRUE);
+}
+static int selfTest(){
+    if(scan(L"var x:(int)=42 ^comment^ \"hello\" //math//").size()!=6)return 11;
+    auto s=richText(editor);auto spans=scan(s);if(spans.empty()||spans[0].a!=0||spans[0].color!=keyword)return 12;
+    CHARRANGE sel{0,4};SendMessageW(editor,EM_EXSETSEL,0,reinterpret_cast<LPARAM>(&sel));
+    CHARFORMAT2W f{};f.cbSize=sizeof(f);SendMessageW(editor,EM_GETCHARFORMAT,SCF_SELECTION,reinterpret_cast<LPARAM>(&f));if(!(f.dwMask&CFM_COLOR)||f.crTextColor!=keyword)return 13;
+    fs::path test=home/(L"studio-test-"+std::to_wstring(GetCurrentProcessId())+L".lmno");
+    setDocument(L"addm //lumlan//\nlumlan.init()\nlumlan.cprint(\"Studio OK\\n\")\n",test);
+    dirty=true;if(!saveFile())return 14;
+    auto runTest=[&](bool check,const string& needle){launch(check);if(!child)return false;for(int i=0;i<200&&child;++i){Sleep(50);drain();}if(child){stopChild();return false;}return captured.find(needle)!=string::npos&&captured.find("[Process exited: 0]")!=string::npos;};
+    bool ok=runTest(true,"Syntax OK")&&runTest(false,"Studio OK");std::error_code ec;fs::remove(test,ec);return ok?0:15;
 }
 static void command(int id){
     HWND focused=GetFocus();HWND editTarget=(focused==searchBox||focused==output)?focused:editor;
@@ -262,13 +276,13 @@ static LRESULT CALLBACK wnd(HWND h,UINT m,WPARAM w,LPARAM l){
             SendMessageW(editor,EM_SETEVENTMASK,0,ENM_CHANGE|ENM_SELCHANGE);SendMessageW(editor,EM_SETOPTIONS,ECOOP_OR,ECO_NOHIDESEL);
             SetWindowSubclass(editor,editorProc,1,0);fonts();DragAcceptFiles(h,TRUE);SetTimer(h,1,100,nullptr);setDocument(L"addm //lumlan//\nlumlan.init()\n\nlumlan.cprint(\"Hello Lumino!\\n\")\n",{});SetFocus(editor);return 0;}
         case WM_SIZE:if(editor)layout();return 0;
-        case WM_GETMINMAXINFO:{auto p=reinterpret_cast<MINMAXINFO*>(l);p->ptMinTrackSize={760,450};return 0;}
+        case WM_GETMINMAXINFO:{auto p=reinterpret_cast<MINMAXINFO*>(l);p->ptMinTrackSize={dp(760),dp(450)};return 0;}
         case WM_DPICHANGED:{auto r=reinterpret_cast<RECT*>(l);SetWindowPos(h,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER|SWP_NOACTIVATE);fonts();layout();highlight();return 0;}
         case WM_COMMAND:if(LOWORD(w)==EDIT&&HIWORD(w)==EN_CHANGE){if(!painting){dirty=true;highlightPending=true;title();}return 0;}if(LOWORD(w)!=SEARCH&&LOWORD(w)!=OUTPUT)command(LOWORD(w));return 0;
         case WM_NOTIFY:if(reinterpret_cast<NMHDR*>(l)->idFrom==EDIT&&reinterpret_cast<NMHDR*>(l)->code==EN_SELCHANGE&&!painting)statusText();return 0;
         case WM_TIMER:if(highlightPending)highlight();drain();return 0;
         case WM_DROPFILES:{HDROP d=reinterpret_cast<HDROP>(w);UINT n=DragQueryFileW(d,0,nullptr,0);wstring p(n+1,L'\0');DragQueryFileW(d,0,p.data(),n+1);p.resize(n);DragFinish(d);openFile(fs::path(p));return 0;}
-        case WM_CLOSE:if(!confirmSave())return 0;if(child){if(MessageBoxW(h,L"Stop running process and exit?",L"Lumino Studio",MB_YESNO)!=IDYES)return 0;stopChild();}closing=true;DestroyWindow(h);return 0;
+        case WM_CLOSE:if(!confirmSave())return 0;if(child){if(MessageBoxW(h,L"Stop running process and exit?",L"Lumino Studio",MB_YESNO)!=IDYES)return 0;stopChild();}DestroyWindow(h);return 0;
         case WM_DESTROY:KillTimer(h,1);closeHandle(pipeRead);closeHandle(pipeInput);closeHandle(childJob);closeHandle(child);if(codeFont)DeleteObject(codeFont);PostQuitMessage(0);return 0;
         }
     }catch(...){if(m==WM_CREATE)return -1;error(L"An editor operation failed.");}
@@ -283,7 +297,7 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,LPWSTR,int show){
     WNDCLASSEXW wc{};wc.cbSize=sizeof(wc);wc.lpfnWndProc=wnd;wc.hInstance=h;wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hIcon=LoadIconW(nullptr,IDI_APPLICATION);wc.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);wc.lpszClassName=L"LuminoStudioWindow";
     if(!RegisterClassExW(&wc))return 1;
     HWND w=CreateWindowExW(0,wc.lpszClassName,L"Lumino Studio",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,1150,760,nullptr,menus(),h,nullptr);if(!w)return 1;
-    int argc=0;auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);if(argv&&argc>1)openFile(fs::path(argv[1]));if(argv)LocalFree(argv);
+    int argc=0;auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);if(argv&&argc>1&&wstring(argv[1])==L"--self-test"){LocalFree(argv);int result=selfTest();DestroyWindow(w);FreeLibrary(rich);return result;}if(argv&&argc>1)openFile(fs::path(argv[1]));if(argv)LocalFree(argv);
     ACCEL keys[]={{FVIRTKEY|FCONTROL,'N',NEW},{FVIRTKEY|FCONTROL,'O',OPEN},{FVIRTKEY|FCONTROL,'S',SAVE},{FVIRTKEY|FCONTROL|FSHIFT,'S',SAVEAS},{FVIRTKEY|FCONTROL,'F',FIND},{FVIRTKEY,VK_F4,CHECK},{FVIRTKEY,VK_F5,RUN},{FVIRTKEY,VK_F6,STOP}};
     auto accel=CreateAcceleratorTableW(keys,sizeof(keys)/sizeof(keys[0]));ShowWindow(w,show);UpdateWindow(w);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){if(!TranslateAcceleratorW(w,accel,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}}DestroyAcceleratorTable(accel);FreeLibrary(rich);return int(msg.wParam);
 }
