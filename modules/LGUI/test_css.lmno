@@ -1,0 +1,35 @@
+addm //lumlan// as //ll//
+addm //LGUI// as //gui//
+ll.init()
+gui.init()
+gui.setCSS("window { color: white; background-color: #111827; } button { width: 120px; color: red; } .primary { color: blue; } #submit { color: green; }")
+gui.window("CSS integration",640,480)
+var b:(int)=gui.button("Submit",20,30,100,40)
+gui.addClass(b,"primary")
+var computed:(dct)=gui.getComputedStyle(b)
+assert(computed["color"]=="blue")
+gui.setId(b,"submit")
+computed=gui.getComputedStyle(b)
+assert(computed["color"]=="green")
+var bounds:(tuple)=gui.getBounds(b)
+assert(bounds[0]==20)
+assert(bounds[1]==30)
+assert(bounds[2]>=119 AND bounds[2]<=121)
+assert(gui.getDPI()>=96)
+gui.setCSS("window {display:flex;flex-direction:column;padding:10px;gap:8px;} button {width:50%;height:40px;}")
+var b2:(int)=gui.button("Second",0,0,100,40)
+bounds=gui.getBounds(b2)
+assert(bounds[0]==10)
+assert(bounds[1]==58)
+var calls:(int)=0
+ll.defin("clicked",(),return:(VOID)):{calls++}
+gui.onClick(b,clicked,())
+gui.click(b)
+gui.poll()
+assert(calls==1)
+var rejected:(bool)=FALSE
+try:{gui.setCSS("button {color}")}except():{rejected=TRUE}
+assert(rejected)
+gui.clearCSS()
+gui.close()
+ll.cprint("LGUI CSS OK\n")
