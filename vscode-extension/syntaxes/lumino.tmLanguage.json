@@ -1,5 +1,5 @@
 {
-  "name": "Lumino 2.5.0-rc3",
+  "name": "Lumino 2.5.0-rc4",
   "scopeName": "source.lumino",
   "patterns": [
     {
@@ -75,7 +75,7 @@
     },
     {
       "name": "entity.name.namespace.lum",
-      "match": "//[A-Za-z_]\\w*//|#[A-Za-z_]\\w*#"
+      "match": "//\\s*[A-Za-z_]\\w*(?:\\s*:\\s*[A-Za-z_]\\w*)?(?:\\s*,\\s*[A-Za-z_]\\w*(?:\\s*:\\s*[A-Za-z_]\\w*)?)*\\s*//|#[A-Za-z_]\\w*#|#\\[\\s*[A-Za-z_]\\w*(?:\\s*,\\s*[A-Za-z_]\\w*)*\\s*\\]#"
     },
     {
       "name": "storage.type.declaration.lum",

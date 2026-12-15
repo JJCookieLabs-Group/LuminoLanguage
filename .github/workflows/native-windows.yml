@@ -24,6 +24,8 @@ on:
       - 'website_api.hpp'
       - 'tests/test_website_native.py'
       - 'tests/test_rc2_oracle.py'
+      - 'tests/test_rc4_oracle.py'
+      - 'tests/test_multi_modules.py'
       - 'examples/httpserver.lmno'
       - 'lpm.cpp'
       - 'lpm_paths.hpp'
@@ -31,6 +33,7 @@ on:
       - 'tests/run-filemgr.cmake'
       - 'CMakeLists.txt'
       - 'tests/native/**'
+      - 'tests/benchmarks/**'
       - '.github/workflows/native-windows.yml'
 permissions:
   contents: read
@@ -60,13 +63,18 @@ jobs:
           cmake --install build --prefix dist
           ./dist/lumino.exe --version
           ./dist/lumino.exe --benchmark
+          ./dist/lumino.exe tests/benchmarks/benchmark.lmno
           LUMINO_VM=0 ./dist/lumino.exe --benchmark
           ./dist/lpm.exe --version
           objdump -p dist/lpm.exe | grep 'DLL Name'
           objdump -p dist/lumino.exe | grep 'DLL Name' || true
-      - name: Native website integration tests
+      - name: RC4 oracle and native website integration tests
         shell: pwsh
         run: |
+          python tests/test_multi_modules.py dist/lumino.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Multi-module syntax tests failed' }
+          python tests/test_rc4_oracle.py dist/lumino.exe
+          if ($LASTEXITCODE -ne 0) { throw 'RC4 oracle failed' }
           python tests/test_website_native.py dist/lumino.exe dist/lpm.exe dist/native-build/lumWebsite.dll
           python scripts/package_website.py dist/lpm.exe dist/native-build/lumWebsite.dll external-artifacts
           Remove-Item -Recurse -Force dist/native-build
@@ -82,14 +90,14 @@ jobs:
       - name: Package tested VS Code extension
         shell: pwsh
         run: |
-          python scripts/package_vsix.py dist lumino-syntax-2.5.0-rc3.vsix
+          python scripts/package_vsix.py dist lumino-syntax-2.5.0-rc4.vsix
           if ($LASTEXITCODE -ne 0) { throw 'VSIX packaging failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-VSIX-2.5.0-rc3-windows-x64
-          path: lumino-syntax-2.5.0-rc3.vsix
+          name: Lumino-VSIX-2.5.0-rc4-windows-x64
+          path: lumino-syntax-2.5.0-rc4.vsix
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-2.5.0-rc3-Optimized-LVM-windows-x64
+          name: Lumino-2.5.0-rc4-Optimized-LVM-windows-x64
           path: dist/

@@ -1,3 +1,15 @@
+## 2.5.0-rc4 — Multi-module syntax
+
+- `addm //m1, m2, m3//` with optional named aliases.
+- `#[m1, m2, m3]#.init()` with sequential initialization.
+- Parser validation, completion, highlighting, and regression tests.
+
+## 2.5.0-rc4 — HPE dense dictionary and integer fusion
+
+- Implicit consecutive integer keys; allocate order/occupancy only on transition to a nonconsecutive dictionary.
+- Fuse adjacent integer multiplication/addition and dictionary update/accumulation with exact overflow fallback.
+- Keep RC3 HPE kernels, language and filemgr diagnostics. Rebuild native extensions.
+
 ## 2.5.0-rc3 — experimental HPE
 
 - Integrate the original compact LCE and RC2 fused LCE in one engine.

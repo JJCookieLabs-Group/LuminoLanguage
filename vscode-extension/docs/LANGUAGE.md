@@ -181,3 +181,14 @@ lumlan.cprint(calculs.#"x²"#(5),"\n")
 ~~~
 QMA can call imported classes and instance methods, and read existing attributes and exports without parentheses. This release does not provide quoted assignment targets, quoted type annotations, or dynamically computed names inside QMA. Use `any` for variables storing classes with non-identifier names. Ordinary `function("name",(...))` and `from #module# use {...}` remain valid.
 QMA is compiled to generic LVM member access with the literal name in the call site. It does not use a new inline cache or typed-call optimization. Ordinary built-in syntactic special cases (such as `cscan` and `del`) are not dispatched on QMA calls. A public module function named `init` can be called via QMA after normal module initialization.
+
+
+### Multi-module imports and initialization (2.5.0-rc4)
+
+~~~lmno
+addm //lumlan, math, time// as //math: m, time: clock//
+#[lumlan, m, clock]#.init()
+lumlan.cprint(m.sqrt(81), "\n")
+~~~
+
+Both forms expand to the ordinary statements in left-to-right order, in the same scope. Aliases are optional; unlisted modules keep their original names. The group initializer uses the **bound names**, including aliases, and takes no arguments. Repeated initialization remains idempotent. Imports, initialization and failures retain the normal sequential behavior (no rollback). Empty lists, duplicates, unknown alias sources and conflicting bindings inside a list are rejected. The older `addm //math// as //m//` syntax remains supported. `#[...]#.init()` is a statement, not an expression.

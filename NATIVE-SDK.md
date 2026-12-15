@@ -1,6 +1,6 @@
-> RC3 HPE: unchanged RC2 language, private ABI rc3-hpe. Rebuild native extensions.
+> RC4 HPE: unchanged RC2 language, private ABI rc4-hpe. Rebuild native extensions.
 
-> 2.5.0-rc2: C++23 runtime, based on the 2.4.56 language. Historical version labels below describe the original documentation. Rebuild native extensions with the matching RC2 SDK and compiler.
+> 2.5.0-rc4: C++23 runtime, based on the 2.4.56 language. Historical version labels below describe the original documentation. Rebuild native extensions with the matching RC4 SDK and compiler.
 
 # Native modules — experimental SDK (Lumino 2.4.51 branch)
 

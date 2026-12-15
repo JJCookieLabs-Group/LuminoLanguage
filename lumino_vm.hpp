@@ -19,7 +19,7 @@ inline MathUnary math_unary(const string& name){
 }
 using Reg=lumino_lvs::IntRegister;
 using StringReg=lumino_lvs::StringValue;
-enum class Op:unsigned char {Move,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,Eq,Ne,Jump,Halt,StrMove,StrConcat,StrTrim,StrLTrim,StrRTrim,StrUpper,StrLower,StrCapitalize,StrSwapcase,StrReplace,StrFind,StrRFind,FloatMove,FloatAdd,FloatSub,FloatMul,FloatDiv,IntToFloat,FloatLess,FloatLessEq,FloatGreater,FloatGreaterEq,FloatEq,FloatNe,BoolMove,BoolNot,BoolFalseJump,BoolTrueJump,Mod,FloorDiv,BitAnd,BitOr,BitXor,AddJump,ListGetInt,ListAppendInt,ListSetInt,DictGetInt,DictSetInt,MathUnary,StrEq,StrNe,DictGetNumeric,DictSetNumeric,SetAddInt,SetContainsInt,SetNotContainsInt,StrLen,StrGetChar,ListGetString,ListAppendString,ListSetString,DictGetAddHint,DictGetAddStringHint,StrEncode64,StrEncode64Url,StrEncodeHex,ListGetAddHint,AddLoopLess,Nop};
+enum class Op:unsigned char {Move,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,Eq,Ne,Jump,Halt,StrMove,StrConcat,StrTrim,StrLTrim,StrRTrim,StrUpper,StrLower,StrCapitalize,StrSwapcase,StrReplace,StrFind,StrRFind,FloatMove,FloatAdd,FloatSub,FloatMul,FloatDiv,IntToFloat,FloatLess,FloatLessEq,FloatGreater,FloatGreaterEq,FloatEq,FloatNe,BoolMove,BoolNot,BoolFalseJump,BoolTrueJump,Mod,FloorDiv,BitAnd,BitOr,BitXor,AddJump,ListGetInt,ListAppendInt,ListSetInt,DictGetInt,DictSetInt,MathUnary,StrEq,StrNe,DictGetNumeric,DictSetNumeric,SetAddInt,SetContainsInt,SetNotContainsInt,StrLen,StrGetChar,ListGetString,ListAppendString,ListSetString,DictGetAddHint,DictGetAddStringHint,StrEncode64,StrEncode64Url,StrEncodeHex,ListGetAddHint,AddLoopLess,Nop,MulAddHint};
 struct Instruction {
     Op op;uint32_t d,a,b,c;
     Instruction(Op op_,size_t d_=0,size_t a_=0,size_t b_=0,size_t c_=0):op(op_),d(static_cast<uint32_t>(d_)),a(static_cast<uint32_t>(a_)),b(static_cast<uint32_t>(b_)),c(static_cast<uint32_t>(c_)){
@@ -450,6 +450,11 @@ struct Plan {
         return true;
     }
     bool compile(R n){if(!compile_loop(n,true))return false;code.push_back({Op::Halt});
+        // Fuse adjacent pure integer multiply/add operations. The second
+        // instruction stays in the plan for entry targets and BigInt fallback.
+        for(size_t j=0;j+1<code.size();++j){auto& a=code[j];const auto& b=code[j+1];
+            if(a.op==Op::Mul&&b.op==Op::Add&&(b.a==a.d||b.b==a.d))a.op=Op::MulAddHint;
+        }
         if(!strings.empty()){
             vector<unsigned char> written(strings.size(),0);
             for(const auto& i:code)switch(i.op){
@@ -634,7 +639,7 @@ struct Plan {
         if(pc!=0)return false;
         for(auto& r:regs)if(r.wide())return false;
         for(const auto& i:code)switch(i.op){
-        case Op::Move:case Op::Add:case Op::Sub:case Op::Mul:case Op::AddJump:case Op::AddLoopLess:case Op::Nop:case Op::Mod:case Op::FloorDiv:case Op::BitAnd:case Op::BitOr:case Op::BitXor:
+        case Op::Move:case Op::Add:case Op::Sub:case Op::Mul:case Op::MulAddHint:case Op::AddJump:case Op::AddLoopLess:case Op::Nop:case Op::Mod:case Op::FloorDiv:case Op::BitAnd:case Op::BitOr:case Op::BitXor:
         case Op::Less:case Op::LessEq:case Op::Greater:case Op::GreaterEq:case Op::Eq:case Op::Ne:case Op::Jump:case Op::Halt:
         case Op::BoolMove:case Op::BoolNot:case Op::BoolFalseJump:case Op::BoolTrueJump:break;
         case Op::ListGetAddHint:case Op::ListGetInt:if(!(packed_lists[i.a]&&packed_lists[i.a]->packed)&&!(packed_tuples[i.a]&&packed_tuples[i.a]->packed))return false;break;
@@ -665,6 +670,11 @@ struct Plan {
             case Op::AddLoopLess:{if(__builtin_add_overflow(values[i.a],values[i.b],&r)){sync();pc=cur;return false;}write(i.d,r);const auto& test=code[i.c];pc=values[test.a]<values[test.b]?i.c+1:test.d;break;}
             case Op::Nop:break;
             case Op::Sub:if(__builtin_sub_overflow(values[i.a],values[i.b],&r)){sync();pc=cur;return false;}write(i.d,r);break;
+            case Op::MulAddHint:{
+                if(__builtin_mul_overflow(values[i.a],values[i.b],&r)){sync();pc=cur;return false;}
+                write(i.d,r);const auto& add=code[pc];
+                if(__builtin_add_overflow(values[add.a],values[add.b],&r)){sync();return false;}
+                write(add.d,r);++pc;break;}
             case Op::Mul:if(__builtin_mul_overflow(values[i.a],values[i.b],&r)){sync();pc=cur;return false;}write(i.d,r);break;
             case Op::Mod:case Op::FloorDiv:{x=values[i.a];y=values[i.b];
 #if defined(__SIZEOF_INT128__)
@@ -697,7 +707,15 @@ struct Plan {
                 if(__builtin_add_overflow(old,rhs,&r)){sync();pc=cur;return false;}
                 write(i.d,old);write(add.d,r);*p=r;pc+=2;
                 // An immediate read of the same key can reuse the new value.
-                if(pc<code.size()&&code[pc].op==Op::DictGetNumeric&&code[pc].a==i.a&&code[pc].b==i.b){write(code[pc].d,r);++pc;}
+                if(pc<code.size()&&code[pc].op==Op::DictGetNumeric&&code[pc].a==i.a&&code[pc].b==i.b){
+                    auto read=code[pc].d;write(read,r);++pc;
+                    // The update is committed. If the subsequent accumulator
+                    // overflows, resume at that Add, never replay the update.
+                    if(pc<code.size()&&code[pc].op==Op::Add&&(code[pc].a==read||code[pc].b==read)){
+                        const auto& sum=code[pc];if(__builtin_add_overflow(values[sum.a],values[sum.b],&r)){sync();return false;}
+                        write(sum.d,r);++pc;
+                    }
+                }
                 break;}
             case Op::DictGetNumeric:{auto p=packed_tables[i.a];if(!p->get(values[i.b],r)){sync();pc=cur;return false;}write(i.d,r);break;}
             case Op::DictSetNumeric:packed_tables[i.d]->put(values[i.a],values[i.b]);break;
@@ -720,7 +738,7 @@ struct Plan {
                 dirty[ins.d]=1;break;
             case Op::Add:basic_arithmetic<Op::Add>(regs[ins.d],regs[ins.a],regs[ins.b]);dirty[ins.d]=1;break;
             case Op::Sub:basic_arithmetic<Op::Sub>(regs[ins.d],regs[ins.a],regs[ins.b]);dirty[ins.d]=1;break;
-            case Op::Mul:basic_arithmetic<Op::Mul>(regs[ins.d],regs[ins.a],regs[ins.b]);dirty[ins.d]=1;break;
+            case Op::MulAddHint:case Op::Mul:basic_arithmetic<Op::Mul>(regs[ins.d],regs[ins.a],regs[ins.b]);dirty[ins.d]=1;break;
             case Op::AddLoopLess:case Op::AddJump:basic_arithmetic<Op::Add>(regs[ins.d],regs[ins.a],regs[ins.b]);dirty[ins.d]=1;pc=ins.c;break;
             case Op::Nop:break;
             case Op::Mod:case Op::FloorDiv:case Op::BitAnd:case Op::BitOr:case Op::BitXor:

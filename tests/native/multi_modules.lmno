@@ -1,0 +1,23 @@
+addm //lumlan, math, smanip, multi_module_fixture// as //math: m, multi_module_fixture: fixture//
+var caught:(bool)=FALSE
+try:{m.sqrt(36)}except():{caught=TRUE}
+assert(caught)
+#[lumlan, m,
+  smanip, fixture]#.init()
+assert(m.sqrt(36)==6)
+assert(fixture.bump()==1)
+#[fixture, m]#.init()
+assert(fixture.bump()==2)
+assert(fixture.squareRoot(49)==7)
+assert(from #fixture# use {function("squareRoot",(81,))}==9)
+addm //math// as //oldAlias//
+oldAlias.init()
+assert(oldAlias.sqrt(25)==5)
+addm //random, time// as //random: rand//
+#[rand,time]#.init()
+if(TRUE):{
+    addm //math, smanip// as //math: localMath, smanip: localString//
+    #[localMath,localString]#.init()
+    assert(localMath.sqrt(100)==10)
+}
+lumlan.cprint("Multi-module OK\n")

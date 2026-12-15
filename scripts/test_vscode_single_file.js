@@ -4,6 +4,13 @@ const cp=require('node:child_process');
 const path=require('node:path');
 const Module=require('node:module');
 const S=require('../vscode-extension/standalone');
+const language=require('../vscode-extension/language');
+const multi='addm //lumlan, math, time// as //math: m, time: clock//';
+assert.deepEqual({...language.aliases(multi)},{lumlan:'lumlan',m:'math',clock:'time'});
+assert(language.candidates(multi,'#[lumlan, m').some(x=>x.name==='m'));
+assert(language.candidates(multi,'m.sq').some(x=>x.name==='sqrt'));
+assert(language.candidates(multi,'addm //math, ti').some(x=>x.name==='time'));
+
 const exe='C:\\Program Files\\Lumino\\lumino.exe';
 const args=["C:\\Users\\O'Neil\\a & b 中文.lmno"];
 const cwd=path.win32.dirname(args[0]);

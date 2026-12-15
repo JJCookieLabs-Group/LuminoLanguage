@@ -4,6 +4,12 @@ int main(){
     auto d=val("dct");auto p=clvs_packed_dict(d);require(p&&p->packed);
     for(int64_t i=0;i<1000;++i)p->put(i,2*i);
     require(p->dense_mode&&p->locate(100)==100&&clvs_collection_size(d)==1000);
+    require(p->sequential&&p->dense_values.size()==1000&&p->order.empty()&&p->occupied.empty()&&p->positions.empty());
+    auto clone=d->clone();auto cp=clvs_packed_dict(clone);require(cp&&cp->sequential&&cp->order.empty());
+    cp->put(1003,23);cp->put(1001,13);cp->put(1000,11);
+    require(!cp->sequential&&cp->dense_mode&&cp->count()==1003&&cp->locate(1003)==1000&&cp->locate(1001)==1001&&cp->locate(1000)==1002);
+    require(!cp->contains_key(1002)&&!p->contains_key(1003)&&p->count()==1000);
+    auto& entries=clone->dict();require(entries.size()==1003&&entries[1000].first->i()==1003&&entries[1001].first->i()==1001&&entries[1002].first->i()==1000);
     p->put(-5,99);require(!p->dense_mode&&indexv(d,integer(100))->i()==200);
     require(indexv(d,integer(-5))->i()==99);
     dictput(d,num(100.0),integer(42));require(!p->packed&&indexv(d,integer(100))->i()==42&&clvs_collection_size(d)==1001);

@@ -11,7 +11,11 @@ bool ident0(char c){return isalpha((unsigned char)c)||c=='_';} bool identc(char 
 vector<Tok> lex(const string&s){vector<Tok> a;size_t i=0;int l=1;while(i<s.size()){char c=s[i];if(isspace((unsigned char)c)){if(c=='\n')l++;i++;continue;}size_t j=i;int start=l;string k;
 if(c=='^'){i++;while(i<s.size()&&s[i]!='^'){if(s[i++]=='\n')l++;}if(i==s.size())throw Incomplete("unterminated comment");i++;continue;}
 if(c=='"'||c=='\''){k="str";i++;while(i<s.size()&&s[i]!=c){if(s[i]=='\\'){i+=2;continue;}if(s[i]=='\n')l++;i++;}if(i>=s.size())throw Incomplete("unterminated string");i++;}
-else if(s.compare(i,2,"//")==0){k="mod";i+=2;if(i>=s.size()||!ident0(s[i]))throw Error("expected module name after //");while(i<s.size()&&identc(s[i]))i++;if(s.compare(i,2,"//")!=0)throw Error("expected closing //");i+=2;}
+else if(s.compare(i,2,"//")==0||s.compare(i,2,"#[")==0){
+    bool group=s.compare(i,2,"#[")==0;k=group?"groupref":"mod";i+=2;const string end=group?"]#":"//";
+    while(i<s.size()&&s.compare(i,2,end)!=0){char x=s[i];if(!identc(x)&&!isspace((unsigned char)x)&&x!=','&&(group||x!=':'))throw Error("invalid module list character");if(x=='\n')l++;i++;}
+    if(i==s.size())throw Incomplete("expected closing "+end);i+=2;
+}
 else if(c=='#'&&i+1<s.size()&&s[i+1]=='"'){
  k="qmember";i+=2;while(i<s.size()&&s[i]!='"'){if(s[i]=='\\'){i+=2;continue;}if(s[i]=='\n')l++;i++;}
  if(i>=s.size())throw Incomplete("unterminated quoted member");i++;
@@ -26,7 +30,7 @@ a.push_back({s.substr(j,i-j),k,start});}a.push_back({"<EOF>","eof",l});return a;
 string unescape(const string&s){string r;for(size_t i=0;i<s.size();i++){if(s[i]!='\\'||i+1==s.size()){r+=s[i];continue;}char c=s[++i];switch(c){case 'n':r+='\n';break;case 't':r+='\t';break;case 'r':r+='\r';break;case 'f':r+='\f';break;case 'b':r+='\b';break;case '\\':case '\'':case '"':r+=c;break;default:r+='\\';r+=c;}}return r;}
 string quoted(Tok t){if(t.k!="str")throw Error("expected quoted name");return unescape(t.s.substr(1,t.s.size()-2));}
 struct Parser{vector<Tok> ts;size_t i=0;string current_function;bool inside_function=false;Parser(string s):ts(lex(s)){} string p(size_t n=0){return ts[min(i+n,ts.size()-1)].s;} void err(string s){string m="line "+to_string(ts[min(i,ts.size()-1)].line)+": "+s;if(p()=="<EOF>")throw Incomplete(m);throw Error(m);} Tok take(){if(p()=="<EOF>")err("unexpected end of input");return ts[i++];} bool accept(string s){if(p()==s){take();return true;}return false;}void need(string s){if(!accept(s))err("expected "+s+", got "+p());}string id(){if(ts[i].k!="id")err("expected identifier");return take().s;}
-N seq(string end="<EOF>"){auto n=node("block");while(p()!=end){if(accept(";"))continue;int l=ts[i].line;auto st=stmt();st->line=l;n->a().push_back(st);}if(end!="<EOF>")need(end);return n;}N block(){need(":");need("{");return seq("}");}
+N seq(string end="<EOF>"){auto n=node("block");while(p()!=end){if(accept(";"))continue;int l=ts[i].line;auto st=stmt();if(st->k()=="stmt_group"){for(auto& part:st->a()){part->line=l;n->a().push_back(part);}}else{st->line=l;n->a().push_back(st);}}if(end!="<EOF>")need(end);return n;}N block(){need(":");need("{");return seq("}");}
 vector<string> types(){accept(":");need("(");vector<string> r;while(p()!=")"){r.push_back(id());if(p()!=")")accept(",");}need(")");if(r.empty())err("missing type");set<string> q(r.begin(),r.end());int count=0;for(auto&t:r){if(t=="list"||t=="long")err("unknown type "+t);if(t!="const"&&t!="tmp"&&t!="global")count++;}if(q.size()!=r.size()||count>1||(q.count("global")&&q.count("tmp")))err("invalid type modifiers");return r;}
 N decl(){accept("var");auto n=node("decl",id());n->names=p()==":"||p()=="("?types():vector<string>{"infer"};if(accept("="))n->a().push_back(expr());return n;}
 N shortcut_decl(){
@@ -58,7 +62,31 @@ N shortcut_decl(){
     return n;
 }
 N stmt(){string q=p();
-if(has({"const","tmp","global","list","dict","tuple","set"},q)&&ts[min(i+1,ts.size()-1)].k=="id")return shortcut_decl();if(q=="addm"){take();auto t=take();if(t.k!="mod")err("expected //module//");auto n=node("import",t.s.substr(2,t.s.size()-4));n->u=n->t;if(accept("as")){t=take();if(t.k!="mod")err("expected alias");n->u=t.s.substr(2,t.s.size()-4);}return n;}
+if(has({"const","tmp","global","list","dict","tuple","set"},q)&&ts[min(i+1,ts.size()-1)].k=="id")return shortcut_decl();if(q=="addm"){
+    take();auto t=take();if(t.k!="mod")err("expected //module//");
+    Parser names(t.s.substr(2,t.s.size()-4));vector<string> mods;set<string> seen;
+    do{auto m=names.id();if(!seen.insert(m).second)err("duplicate module "+m);mods.push_back(m);}while(names.accept(","));
+    if(names.p()!="<EOF>")err("expected comma in module list");
+    map<string,string> aliases;
+    if(accept("as")){
+        t=take();if(t.k!="mod")err("expected //alias// or //module: alias//");
+        Parser fields(t.s.substr(2,t.s.size()-4));auto first=fields.id();
+        if(fields.p()=="<EOF>"&&mods.size()==1)aliases[mods.front()]=first;
+        else{
+            auto m=first;
+            while(true){fields.need(":");auto alias=fields.id();if(!seen.count(m))err("alias for module not in list: "+m);if(!aliases.emplace(m,alias).second)err("duplicate alias mapping for "+m);if(!fields.accept(","))break;m=fields.id();}
+            if(fields.p()!="<EOF>")err("expected comma in alias list");
+        }
+    }
+    auto group=node("stmt_group");set<string> bindings;
+    for(auto& m:mods){auto n=node("import",m);n->u=aliases.count(m)?aliases.at(m):m;if(!bindings.insert(n->u).second)err("duplicate module binding "+n->u);group->a().push_back(n);}
+    return group->a().size()==1?group->a().front():group;
+}
+if(ts[i].k=="groupref"){
+    auto t=take();Parser names(t.s.substr(2,t.s.size()-4));auto group=node("stmt_group");set<string> seen;
+    do{auto m=names.id();if(!seen.insert(m).second)err("duplicate init target "+m);group->a().push_back(node("expr","",{node("call","",{node("attr","init",{node("name",m)})})}));}while(names.accept(","));
+    if(names.p()!="<EOF>")err("expected comma in init list");need(".");need("init");need("(");need(")");return group;
+}
 if(q=="var"||(ts[i].k=="id"&&p(1)==":"&&p(2)=="("))return decl();
 if(q=="<"){
     take();string target=quoted(take());need(">");need(":");auto keyword=take();
@@ -421,7 +449,7 @@ int main(int argc,char**argv){
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8); SetConsoleCP(CP_UTF8);
 #endif
-    fs::path base=executable_dir(argv[0]);lpm_paths::installation_root()=base;try{vector<string>a(argv+1,argv+argc);if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.5.0-rc3 — full LVM console\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a()){if(st->k()=="expr"){auto v=r.execute(lvm::Compiler().expression(st->a()[0]),r.root);if(v->k()!="void")cout<<show(v)<<'\n';}else r.execute(lvm::Compiler().statement(st),r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<e.what()<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
+    fs::path base=executable_dir(argv[0]);lpm_paths::installation_root()=base;try{vector<string>a(argv+1,argv+argc);if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.5.0-rc4 — full LVM console\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a()){if(st->k()=="expr"){auto v=r.execute(lvm::Compiler().expression(st->a()[0]),r.root);if(v->k()!="void")cout<<show(v)<<'\n';}else r.execute(lvm::Compiler().statement(st),r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<e.what()<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
     if(a.size()!=1)throw Error("--benchmark takes no arguments");
     Runtime r(fs::current_path(),base);
     auto ready=chrono::steady_clock::now();
@@ -461,7 +489,7 @@ lumlan.cprint("CPU time (s): ",rescon.cpu_time(),"\n")
     cout<<"Engine initialization since main (ms): "<<chrono::duration<double,milli>(ready-main_start).count()<<"\n";
     cout<<"Benchmark lex + parse (ms): "<<chrono::duration<double,milli>(parsed-ready).count()<<"\n";
     r.run(code,r.root);cout<<"VM loops executed: "<<r.vm_loops<<"\nGeneric LVM loops: "<<r.lvm_generic_loops<<"\nGeneric LVM instructions: "<<r.lvm_instructions<<"\n";return 0;
-}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.5.0-rc3 (optimized LVM + CLVS ADT + QMA, native C++23)\n";return 0;}if(a[0]=="--lvm-opcodes"){cout<<"Generic LVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::Set);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTyped LVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt MathUnary\n";return 0;}if(a[0]=="--lvm-disassemble"){
+}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.5.0-rc4 (optimized LVM + CLVS ADT + QMA, native C++23)\n";return 0;}if(a[0]=="--lvm-opcodes"){cout<<"Generic LVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::Set);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTyped LVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt MathUnary\n";return 0;}if(a[0]=="--lvm-disassemble"){
     if(a.size()!=2)throw Error("--lvm-disassemble requires FILE.lmno");
     auto p=lvm::Compiler().block(Parser(readfile(lpm_paths::from_utf8(a[1]))).seq());
     lvm::disassemble(p,cout);return 0;
