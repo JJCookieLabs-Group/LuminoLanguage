@@ -1,7 +1,7 @@
 {
   "format": "lmpkg-2",
   "name": "LGUI",
-  "version": "1.1.0",
-  "description": "Native Win32 graphical user interfaces for Lumino",
+  "version": "2.0.0",
+  "description": "Experimental DPI-aware native graphical interfaces and CSS styles for Lumino 2.4.56",
   "dependencies": {}
 }
