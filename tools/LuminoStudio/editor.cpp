@@ -1,7 +1,13 @@
 // Lumino Studio: native Windows Unicode editor, no LGUI or Python required.
+#ifndef UNICODE
 #define UNICODE
+#endif
+#ifndef _UNICODE
 #define _UNICODE
+#endif
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #include <commdlg.h>
 #include <commctrl.h>
@@ -20,7 +26,7 @@
 #include <iterator>
 namespace fs=std::filesystem;
 using std::wstring;using std::string;
-enum { NEW=100,OPEN,SAVE,SAVEAS,QUIT,UNDO,REDO,CUT,COPY,PASTE,SELECTALL,FIND,CHECK,RUN,STOP,SHELL,LPM,CLEAR,ZOOMIN,ZOOMOUT,ABOUT,EDIT=201,OUTPUT,STATUS,SEARCH,INPUT,SEND };
+enum { NEW=100,OPEN,SAVE,SAVEAS,QUIT,UNDO,REDO,CUT,COPY,PASTE,SELECTALL,FIND,CHECK,RUN,STOP,SHELL,LPM,CLEAR,ZOOMIN,ZOOMOUT,ABOUT,EDIT=201,OUTPUT,STATUS,SEARCH };
 static HWND mainWindow,editor,output,status,searchBox;
 static HFONT uiFont,codeFont;
 static HINSTANCE instance;
