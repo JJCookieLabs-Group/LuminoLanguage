@@ -202,7 +202,7 @@ struct State {
         int n=GetWindowTextLengthW(w.h);wstring caption(n+1,L'\0');caption.resize(GetWindowTextW(w.h,caption.data(),n+1));
         auto oldFont=SelectObject(d.hDC,w.font?static_cast<HGDIOBJ>(w.font):GetStockObject(DEFAULT_GUI_FONT));
         SetBkMode(d.hDC,TRANSPARENT);SetTextColor(d.hDC,fg);
-        RECT textRect=d.rcItem;int padding=scale(std::max(0,lgui_css::length(lgui_css::get(p,"padding"),0,6)),dpi);InflateRect(&textRect,-padding,0);
+        RECT textRect=d.rcItem;std::istringstream ps(lgui_css::get(p,"padding","6px"));string pv,ph;ps>>pv;if(!(ps>>ph))ph=pv;int padding=scale(std::max(0,lgui_css::length(ph,0,6)),dpi);padding=std::min(padding,int((textRect.right-textRect.left)/2));InflateRect(&textRect,-padding,0);
         auto align=lgui_css::get(p,"text-align","center");
         DrawTextW(d.hDC,caption.c_str(),int(caption.size()),&textRect,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX|(align=="left"?DT_LEFT:align=="right"?DT_RIGHT:DT_CENTER));
         SelectObject(d.hDC,oldFont);
@@ -342,7 +342,7 @@ struct State {
     V nextEvent(){thread();if(events.empty())return val();auto e=events.front();events.pop_front();auto result=val("dct");dictput(result,text("id"),integer(e.id));dictput(result,text("type"),text(e.kind));return result;}
     V getText(int n){auto h=widget(n).h;int len=GetWindowTextLengthW(h);if(len<0||len>1048576)throw Error("LGUI: text too long");wstring s(len+1,L'\0');int actual=GetWindowTextW(h,s.data(),len+1);s.resize(actual);return text(utf8(s));}
     V call(const string& k,A a){
-        thread();
+        thread();DpiScope awareness;
         if(k=="window"){open(a);return val();}
         if(k=="loadCSS"||k=="setCSS"||k=="clearCSS"){
             argc(a,k=="clearCSS"?0:1,k=="clearCSS"?0:1);
@@ -416,6 +416,8 @@ struct State {
             else if(k=="addClass")w.classes.insert(value);else w.classes.erase(value);
             refresh();return val();
         }
+        if(k=="getComputedStyle"){argc(a,1,1);auto result=val("dct");for(auto& p:style(w))dictput(result,text(p.first),text(p.second));return result;}
+        if(k=="getBounds"){argc(a,1,1);RECT r{};GetWindowRect(h,&r);MapWindowPoints(HWND_DESKTOP,window,reinterpret_cast<POINT*>(&r),2);return arr({integer(unscale(r.left,dpi)),integer(unscale(r.top,dpi)),integer(unscale(r.right-r.left,dpi)),integer(unscale(r.bottom-r.top,dpi))},"tuple");}
         if(k=="getText"){argc(a,1,1);return getText(n);}
         if(k=="setText"){argc(a,2,2);auto s=wide(stringval(a[1]));if(!SetWindowTextW(h,s.c_str()))throw Error("LGUI: cannot set text");InvalidateRect(h,nullptr,TRUE);return val();}
         if(k=="setEnabled"||k=="setVisible"){argc(a,2,2);bool b=boolean(a[1]);if(k=="setEnabled")EnableWindow(h,b);else ShowWindow(h,b?SW_SHOW:SW_HIDE);return val();}
@@ -450,7 +452,7 @@ LUMINO_EXPORT const char* lumino_native_abi(){return native_abi();}
 LUMINO_EXPORT const char* lumino_native_name(){return "LGUI";}
 LUMINO_EXPORT NativeModule* lumino_native_open(const NativeHost* host){
     auto state=make_shared<lgui::State>(*host);auto out=make_unique<NativeModule>();out->lifetime=state;
-    for(string k:{"window","label","button","input","textarea","checkbox","radio","dropdown","slider","progressbar","poll","mainloop","isOpen","close","nextEvent","show","hide","alert","confirm","filedialog","colordialog","timer","stopTimer","setTitle","on","onClick","getText","setText","setEnabled","setVisible","move","getChecked","setChecked","getIndex","setIndex","getValue","setValue","click","loadCSS","setCSS","clearCSS","setId","addClass","removeClass","getDPI","getWindowSize","getScreenSize","maximize","restore","onResize"})
+    for(string k:{"window","label","button","input","textarea","checkbox","radio","dropdown","slider","progressbar","poll","mainloop","isOpen","close","nextEvent","show","hide","alert","confirm","filedialog","colordialog","timer","stopTimer","setTitle","on","onClick","getText","setText","setEnabled","setVisible","move","getChecked","setChecked","getIndex","setIndex","getValue","setValue","click","loadCSS","setCSS","clearCSS","setId","addClass","removeClass","getDPI","getWindowSize","getScreenSize","maximize","restore","onResize","getComputedStyle","getBounds"})
         out->functions[k]=native([state,k](A a){return state->call(k,move(a));});
     return out.release();
 }
