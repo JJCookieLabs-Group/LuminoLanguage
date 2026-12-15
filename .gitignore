@@ -4,3 +4,7 @@
 /__pycache__/
 **/__pycache__/
 *.o
+/build-cxx23/
+*.exe
+*.dll
+*.vsix
