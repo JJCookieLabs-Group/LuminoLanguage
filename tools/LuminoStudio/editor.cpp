@@ -27,7 +27,7 @@
 #include <memory>
 namespace fs=std::filesystem;
 using std::wstring;using std::string;
-enum { NEW=100,OPEN,SAVE,SAVEAS,QUIT,UNDO,REDO,CUT,COPY,PASTE,SELECTALL,FIND,CHECK,RUN,STOP,SHELL,LPM,CLEAR,ZOOMIN,ZOOMOUT,ABOUT,SHOWSHELL,NATIVECONSOLE,SENDINPUT,EOF_INPUT,CLOSESHELL,EDIT=201,OUTPUT,STATUS,INPUT,SHELLSTATUS };
+enum { NEW=100,OPEN,SAVE,SAVEAS,QUIT,UNDO,REDO,CUT,COPY,PASTE,SELECTALL,FIND,CHECK,RUN,STOP,SHELL,LPM,CLEAR,ZOOMIN,ZOOMOUT,ABOUT,SHOWSHELL,NATIVECONSOLE,SENDINPUT,EOF_INPUT,CLOSESHELL,EDIT=201,OUTPUT,STATUS,INPUT_CONTROL,SHELLSTATUS };
 static HWND mainWindow,editor,output,status,shellWindow,shellInput,shellStatus,shellLabel,findWindow;
 static UINT findMessage;
 static FINDREPLACEW findData{};
@@ -321,7 +321,7 @@ static LRESULT CALLBACK shellProc(HWND h,UINT m,WPARAM w,LPARAM l){
             shellWindow=h;
             output=make(h,MSFTEDIT_CLASS,L"",ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL|WS_TABSTOP,OUTPUT,WS_EX_CLIENTEDGE);
             shellLabel=make(h,L"STATIC",L"Input:",SS_LEFT,0);
-            shellInput=make(h,L"EDIT",L"",ES_AUTOHSCROLL|WS_TABSTOP,INPUT,WS_EX_CLIENTEDGE);
+            shellInput=make(h,L"EDIT",L"",ES_AUTOHSCROLL|WS_TABSTOP,INPUT_CONTROL,WS_EX_CLIENTEDGE);
             shellStatus=make(h,STATUSCLASSNAMEW,L"",SBARS_SIZEGRIP,SHELLSTATUS);
             if(!output||!shellInput||!shellStatus||!shellLabel)return -1;
             SendMessageW(shellInput,EM_SETLIMITTEXT,4096,0);SetWindowSubclass(shellInput,inputProc,1,0);
@@ -339,7 +339,7 @@ static LRESULT CALLBACK shellProc(HWND h,UINT m,WPARAM w,LPARAM l){
             case COPY:SendMessageW(target,WM_COPY,0,0);return 0;
             case SELECTALL:SendMessageW(target,EM_SETSEL,0,-1);return 0;
             case EOF_INPUT:if(!inputThread){closeHandle(pipeInput);shellState(L"Input closed");}return 0;
-            case INPUT:return 0;
+            case INPUT_CONTROL:return 0;
             default:SendMessageW(mainWindow,WM_COMMAND,w,l);return 0;
             }
         }
