@@ -1,3 +1,29 @@
+# LLE — Lumino Local Editor
+
+**Lumino Studio 2.0 Classic** + **Lumino 2.5.0-rc5** (native C++23 engine).
+
+Windows x64: clone this branch, install the MSYS2 UCRT64 toolchain described below, then run:
+
+```powershell
+git clone -b LLE https://github.com/JJCookieLabs-Group/LuminoLanguage.git
+cd LuminoLanguage
+cmd /c compile.bat
+.\dist\LuminoStudio.exe
+```
+
+The build installs Studio, the RC5 engine, LPM, DLLs and internal packages together in `dist/`. The graphical editor uses Win32/RichEdit and requires no Python or browser. F4 checks syntax; F5 runs a saved Lumino program; F6 stops it.
+
+To run the editor's automated self-test from PowerShell:
+
+```powershell
+$p = Start-Process .\dist\LuminoStudio.exe -ArgumentList '--self-test' -Wait -PassThru
+$p.ExitCode
+```
+
+See [Studio documentation](studio/README-Studio.md) for all shortcuts and details. The engine sources below are inherited from RC5.
+
+---
+
 # Lumino — Native programming language
 
 **Lumino 2.5.0-rc5 development snapshot** · Native C++23 runtime · LuminoVM (LVM) · Lumino Value System (LVS) · `.lmno` programs
