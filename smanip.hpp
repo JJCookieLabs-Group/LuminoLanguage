@@ -30,26 +30,40 @@ inline unsigned next_scalar(const string& s,size_t& pos){
     if(cp<min_cp||cp>0x10ffff||(cp>=0xd800&&cp<=0xdfff))bad();
     return cp;
 }
+// Shared byte-to-text codec for generic and typed VM paths. Destination must not alias source.
+inline void encode_base64_text(const string& s,string& out,bool url){
+        const char* alphabet=!url?"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/":"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        const size_t groups=s.size()/3, tail=s.size()%3;
+        if(groups+(tail!=0)>out.max_size()/4)throw Error("encoded string too large");
+        out.resize(4*(groups+(tail!=0)));
+        size_t i=0,j=0;
+        for(;i<groups*3;i+=3,j+=4){
+            const unsigned x=static_cast<unsigned char>(s[i]), y=static_cast<unsigned char>(s[i+1]), z=static_cast<unsigned char>(s[i+2]);
+            out[j]=alphabet[x>>2];out[j+1]=alphabet[((x&3)<<4)|(y>>4)];
+            out[j+2]=alphabet[((y&15)<<2)|(z>>6)];out[j+3]=alphabet[z&63];
+        }
+        if(tail){
+            const unsigned x=static_cast<unsigned char>(s[i]),y=tail==2?static_cast<unsigned char>(s[i+1]):0;
+            out[j]=alphabet[x>>2];out[j+1]=alphabet[((x&3)<<4)|(y>>4)];
+            out[j+2]=tail==2?alphabet[(y&15)<<2]:'=';out[j+3]='=';
+        }
+
+}
+inline void encode_hex_text(const string& s,string& out){
+    const char* digits="0123456789abcdef";
+    if(s.size()>out.max_size()/2)throw Error("encoded string too large");
+    out.resize(s.size()*2);size_t i=0;
+    for(unsigned char c:s){out[i++]=digits[c>>4];out[i++]=digits[c&15];}
+}
 inline V encode(const string& s,const A& a){
     arity(a,1,1);
     if(a[0]->k()!="string")throw Error("TypeError: smanip.encode expects an encoding name (string)");
     const string name=encoding_name(a[0]->s());
     if(name=="base64"||name=="base64url"){
-        const char* alphabet=name=="base64"?"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/":"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-        string out;
-        for(size_t i=0;i<s.size();){
-            unsigned x=static_cast<unsigned char>(s[i++]);
-            bool b=i<s.size();unsigned y=b?static_cast<unsigned char>(s[i++]):0;
-            bool c=i<s.size();unsigned z=c?static_cast<unsigned char>(s[i++]):0;
-            out+=alphabet[x>>2];out+=alphabet[((x&3)<<4)|(y>>4)];
-            out+=b?alphabet[((y&15)<<2)|(z>>6)]:'=';
-            out+=c?alphabet[z&63]:'=';
-        }
-        return text(out);
+        string out;encode_base64_text(s,out,name=="base64url");return text(std::move(out));
     }
     if(name=="hex"||name=="base16"){
-        const char* digits="0123456789abcdef";string out;
-        for(unsigned char c:s){out+=digits[c>>4];out+=digits[c&15];}return text(out);
+        string out;encode_hex_text(s,out);return text(std::move(out));
     }
     bool utf8=name=="utf8"||name=="utf8sig",ascii=name=="ascii"||name=="usascii",latin=name=="latin1"||name=="iso88591";
     bool utf16=name=="utf16"||name=="utf16le"||name=="utf16be";
@@ -82,7 +96,7 @@ inline V apply(V v,const string& n,const A& a){
     const string& s=v->s();
     if(n=="encode")return encode(s,a);
     if(conversion(n)){arity(a,0,0);return lumino_data::convert(s,n);}
-    if(n=="len"){arity(a,0,0);return integer(iterable(v).size());}
+    if(n=="len"){arity(a,0,0);return integer(string_group_count(s));}
     if(n=="contains"||n=="find"||n=="rfind"||n=="count"||n=="startswith"||n=="endswith"||n=="removeprefix"||n=="removesuffix"){
         arity(a,1,1);auto x=stringval(a[0]);
         if(n=="contains")return make_lumino_bool(s.find(x)!=string::npos);

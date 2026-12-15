@@ -1,0 +1,56 @@
+addm //lumlan//
+lumlan.init()
+addm //rescon//
+rescon.init()
+lumlan.defin("recursive sum",(n:(int)),int):{if(n<=0):{return 0} return n+function("recursive sum",(n-1,))}
+lumlan.defin("offset",(n:(int),k:(int).default(4)),int):{return n*3+k}
+lumlan.defin("overflow",(n:(int)),int):{return n+1}
+lumlan.defin("underflow",(n:(int)),int):{return n-1}
+lumlan.defin("mul overflow",(n:(int)),int):{return n*2}
+assert(function("recursive sum",(20,))==210)
+assert(function("offset",(7,))==25)
+assert(function("offset",(7,5))==26)
+assert(function("overflow",(9223372036854775807,))==9223372036854775808)
+assert(function("underflow",(-9223372036854775808,))==-9223372036854775809)
+assert(function("mul overflow",(9223372036854775807,))==18446744073709551614)
+var data:(lst)=[5,-3,9,0,9,-7]
+var alias:(lst)=data
+data.sort()
+assert(data==[-7,-3,0,5,9,9])
+assert(alias==data)
+data.append(9223372036854775808)
+data.sort()
+assert(data[-1]==9223372036854775808)
+var strings:(lst)=["z","a","b","a"]
+strings.sort()
+assert(strings==["a","a","b","z"])
+var p:(lst)=[9,2,4,0,-1,4]
+for(i:(int)=1,i<6,i++):{var v:(int)=p[i] var j:(int)=i-1 while(j>=0 AND p[j]>v):{p[j+1]=p[j] j--} p[j+1]=v}
+assert(p==[-1,0,2,4,4,9])
+var x:(int)=-10
+var sum:(int)=0
+for(i:(int)=0,i<20,i++):{sum+=x%8 x++}
+assert(sum==70)
+var wide:(int)=-18446744073709551617
+var result:(int)=0
+for(i:(int)=0,i<2,i++):{result+=wide%8 wide++}
+assert(result==7)
+var counter:(int)=0
+var empty:(lst)=[]
+for(i:(int)=0,i<10,i++):{if(i<0 AND empty[i]>0):{counter++}else():{counter+=2}}
+assert(counter==20)
+var j:(int)=0
+while(j<3 AND j>=0 AND j<5):{j++}
+assert(j==3)
+list values:(int)=[1,2,9223372036854775807]
+var accum:(int)=0
+for(i:(int)=0,i<3,i++):{values[i]=values[i]+1 accum+=values[i]}
+assert(values==[2,3,9223372036854775808])
+assert(accum==9223372036854775813)
+var power:(int)=3
+for(i:(int)=0,i<4,i++):{power=power*2}
+assert(power==48)
+var d:(dct)={0:1,1:2,2:3}
+var key:(int)=0
+for(i:(int)=0,i<3,i++):{key=d[key]}
+assert(key==3)

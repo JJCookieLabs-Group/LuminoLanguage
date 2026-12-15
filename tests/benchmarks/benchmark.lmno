@@ -1,0 +1,341 @@
+addm //lumlan//
+lumlan.init()
+addm //rescon//
+rescon.init()
+addm //smanip//
+smanip.init()
+
+var total_ms:(float)=0.0
+lumlan.cprint("LUMINO BENCHMARK - 27 tests\n\n")
+
+lumlan.cprint("[01/27] integer: ")
+var b1_bench_start:(float)=rescon.elapsed()
+var b1_s:(int)=0
+for(b1_i:(int)=0,b1_i<250000,b1_i++):{b1_s+=b1_i}
+var b1_bench_result:(any)=b1_s
+var b1_bench_elapsed:(float)=rescon.elapsed()-b1_bench_start
+assert(b1_bench_result==31249875000)
+var b1_ms:(float)=b1_bench_elapsed*1000.0
+total_ms+=b1_ms
+lumlan.cprint(b1_ms," ms | OK\n")
+
+lumlan.cprint("[02/27] modular: ")
+var b2_bench_start:(float)=rescon.elapsed()
+var b2_x:(int)=1
+for(b2_i:(int)=0,b2_i<50000,b2_i++):{b2_x=(b2_x*31+b2_i)%1000003}
+var b2_bench_result:(any)=b2_x
+var b2_bench_elapsed:(float)=rescon.elapsed()-b2_bench_start
+assert(b2_bench_result==763166)
+var b2_ms:(float)=b2_bench_elapsed*1000.0
+total_ms+=b2_ms
+lumlan.cprint(b2_ms," ms | OK\n")
+
+lumlan.cprint("[03/27] float: ")
+var b3_bench_start:(float)=rescon.elapsed()
+var b3_x:(float)=0.0
+for(b3_i:(int)=0,b3_i<200000,b3_i++):{b3_x+=0.125}
+var b3_bench_result:(any)=b3_x
+var b3_bench_elapsed:(float)=rescon.elapsed()-b3_bench_start
+assert(b3_bench_result==25000.0)
+var b3_ms:(float)=b3_bench_elapsed*1000.0
+total_ms+=b3_ms
+lumlan.cprint(b3_ms," ms | OK\n")
+
+lumlan.cprint("[04/27] nested: ")
+var b4_bench_start:(float)=rescon.elapsed()
+var b4_s:(int)=0
+for(b4_i:(int)=0,b4_i<150,b4_i++):{for(b4_j:(int)=0,b4_j<150,b4_j++):{b4_s+=(b4_i+b4_j)%17}}
+var b4_bench_result:(any)=b4_s
+var b4_bench_elapsed:(float)=rescon.elapsed()-b4_bench_start
+assert(b4_bench_result==180045)
+var b4_ms:(float)=b4_bench_elapsed*1000.0
+total_ms+=b4_ms
+lumlan.cprint(b4_ms," ms | OK\n")
+
+lumlan.cprint("[05/27] branches: ")
+var b5_bench_start:(float)=rescon.elapsed()
+var b5_s:(int)=0
+for(b5_i:(int)=0,b5_i<100000,b5_i++):{if(b5_i%3==0):{b5_s+=b5_i}else(if(b5_i%3==1)):{b5_s-=1}else():{b5_s+=2}}
+var b5_bench_result:(any)=b5_s
+var b5_bench_elapsed:(float)=rescon.elapsed()-b5_bench_start
+assert(b5_bench_result==1666716666)
+var b5_ms:(float)=b5_bench_elapsed*1000.0
+total_ms+=b5_ms
+lumlan.cprint(b5_ms," ms | OK\n")
+
+lumlan.cprint("[06/27] calls: ")
+var b6_bench_start:(float)=rescon.elapsed()
+lumlan.defin("bench_fn_6",(b6_x:(int),b6_y:(int)),int):{return b6_x*2+b6_y}
+var b6_s:(int)=0
+for(b6_i:(int)=0,b6_i<20000,b6_i++):{b6_s+=function("bench_fn_6",(b6_i,3))}
+var b6_bench_result:(any)=b6_s
+var b6_bench_elapsed:(float)=rescon.elapsed()-b6_bench_start
+assert(b6_bench_result==400040000)
+var b6_ms:(float)=b6_bench_elapsed*1000.0
+total_ms+=b6_ms
+lumlan.cprint(b6_ms," ms | OK\n")
+
+lumlan.cprint("[07/27] fib: ")
+var b7_bench_start:(float)=rescon.elapsed()
+lumlan.defin("bench_fn_7",(b7_x:(int)),int):{if(b7_x<2):{return b7_x} return function("bench_fn_7",(b7_x-1,))+function("bench_fn_7",(b7_x-2,))}
+var b7_bench_result:(any)=function("bench_fn_7",(22,))
+var b7_bench_elapsed:(float)=rescon.elapsed()-b7_bench_start
+assert(b7_bench_result==17711)
+var b7_ms:(float)=b7_bench_elapsed*1000.0
+total_ms+=b7_ms
+lumlan.cprint(b7_ms," ms | OK\n")
+
+lumlan.cprint("[08/27] list_build: ")
+var b8_bench_start:(float)=rescon.elapsed()
+var b8_a:(lst)=[]
+for(b8_i:(int)=0,b8_i<10000,b8_i++):{b8_a.append(b8_i*3)}
+var b8_bench_result:(any)=b8_a.len()+b8_a[10000-1]
+var b8_bench_elapsed:(float)=rescon.elapsed()-b8_bench_start
+assert(b8_bench_result==39997)
+var b8_ms:(float)=b8_bench_elapsed*1000.0
+total_ms+=b8_ms
+lumlan.cprint(b8_ms," ms | OK\n")
+
+lumlan.cprint("[09/27] list_index: ")
+var b9_bench_start:(float)=rescon.elapsed()
+var b9_a:(lst)=[]
+for(b9_i:(int)=0,b9_i<10000,b9_i++):{b9_a.append(b9_i)}
+var b9_s:(int)=0
+for(b9_i:(int)=0,b9_i<10000,b9_i++):{b9_a[b9_i]=b9_a[b9_i]+7 b9_s+=b9_a[b9_i]}
+var b9_bench_result:(any)=b9_s
+var b9_bench_elapsed:(float)=rescon.elapsed()-b9_bench_start
+assert(b9_bench_result==50065000)
+var b9_ms:(float)=b9_bench_elapsed*1000.0
+total_ms+=b9_ms
+lumlan.cprint(b9_ms," ms | OK\n")
+
+lumlan.cprint("[10/27] dict_insert: ")
+var b10_bench_start:(float)=rescon.elapsed()
+var b10_d:(dct)={}
+for(b10_i:(int)=0,b10_i<1500,b10_i++):{b10_d[b10_i]=b10_i*3}
+var b10_s:(int)=0
+for(b10_i:(int)=0,b10_i<1500,b10_i++):{b10_s+=b10_d[b10_i]}
+var b10_bench_result:(any)=b10_s
+var b10_bench_elapsed:(float)=rescon.elapsed()-b10_bench_start
+assert(b10_bench_result==3372750)
+var b10_ms:(float)=b10_bench_elapsed*1000.0
+total_ms+=b10_ms
+lumlan.cprint(b10_ms," ms | OK\n")
+
+lumlan.cprint("[11/27] dict_lookup: ")
+var b11_bench_start:(float)=rescon.elapsed()
+var b11_d:(dct)={}
+for(b11_i:(int)=0,b11_i<1500,b11_i++):{b11_d[b11_i]=b11_i}
+var b11_s:(int)=0
+for(b11_i:(int)=0,b11_i<1500*3,b11_i++):{var b11_k:(int)=(b11_i*17)%1500 b11_d[b11_k]=b11_d[b11_k]+1 b11_s+=b11_d[b11_k]}
+var b11_bench_result:(any)=b11_s
+var b11_bench_elapsed:(float)=rescon.elapsed()-b11_bench_start
+assert(b11_bench_result==3381750)
+var b11_ms:(float)=b11_bench_elapsed*1000.0
+total_ms+=b11_ms
+lumlan.cprint(b11_ms," ms | OK\n")
+
+lumlan.cprint("[12/27] dict_text: ")
+var b12_bench_start:(float)=rescon.elapsed()
+var b12_keys:(lst)=[]
+var b12_d:(dct)={}
+var b12_alphabet:(string)="abcdefghijklmnopqrstuvwxyz"
+for(b12_i:(int)=0,b12_i<1000,b12_i++):{var b12_key:(string)=b12_alphabet[b12_i/%676]+b12_alphabet[(b12_i/%26)%26]+b12_alphabet[b12_i%26] b12_keys.append(b12_key) b12_d[b12_key]=b12_i}
+var b12_s:(int)=0
+for(b12_i:(int)=0,b12_i<1000,b12_i++):{var b12_k:(string)=b12_keys[b12_i] b12_d[b12_k]=b12_d[b12_k]+1 b12_s+=b12_d[b12_k]}
+var b12_bench_result:(any)=b12_s
+var b12_bench_elapsed:(float)=rescon.elapsed()-b12_bench_start
+assert(b12_bench_result==500500)
+var b12_ms:(float)=b12_bench_elapsed*1000.0
+total_ms+=b12_ms
+lumlan.cprint(b12_ms," ms | OK\n")
+
+lumlan.cprint("[13/27] string_concat: ")
+var b13_bench_start:(float)=rescon.elapsed()
+var b13_s:(string)=""
+for(b13_i:(int)=0,b13_i<1500,b13_i++):{b13_s=b13_s+"abcd"}
+var b13_bench_result:(any)=b13_s.len()
+var b13_bench_elapsed:(float)=rescon.elapsed()-b13_bench_start
+assert(b13_bench_result==6000)
+var b13_ms:(float)=b13_bench_elapsed*1000.0
+total_ms+=b13_ms
+lumlan.cprint(b13_ms," ms | OK\n")
+
+lumlan.cprint("[14/27] string_compare: ")
+var b14_bench_start:(float)=rescon.elapsed()
+var b14_s:(int)=0
+var b14_a:(string)="lumino"
+var b14_b:(string)="python"
+for(b14_i:(int)=0,b14_i<20000,b14_i++):{if(b14_i%2==0):{if(b14_a!=b14_b):{b14_s++}}else():{if(b14_a=="lumino"):{b14_s+=2}}}
+var b14_bench_result:(any)=b14_s
+var b14_bench_elapsed:(float)=rescon.elapsed()-b14_bench_start
+assert(b14_bench_result==30000)
+var b14_ms:(float)=b14_bench_elapsed*1000.0
+total_ms+=b14_ms
+lumlan.cprint(b14_ms," ms | OK\n")
+
+lumlan.cprint("[15/27] sort: ")
+var b15_bench_start:(float)=rescon.elapsed()
+var b15_a:(lst)=[]
+for(b15_i:(int)=0,b15_i<250,b15_i++):{b15_a.append((b15_i*73+19)%1009)}
+for(b15_i:(int)=1,b15_i<250,b15_i++):{var b15_v:(int)=b15_a[b15_i] var b15_j:(int)=b15_i-1 while(b15_j>=0 AND b15_a[b15_j]>b15_v):{b15_a[b15_j+1]=b15_a[b15_j] b15_j--} b15_a[b15_j+1]=b15_v}
+var b15_s:(int)=0
+for(b15_i:(int)=0,b15_i<250,b15_i++):{b15_s+=(b15_i+1)*b15_a[b15_i]}
+var b15_bench_result:(any)=b15_s
+var b15_bench_elapsed:(float)=rescon.elapsed()-b15_bench_start
+assert(b15_bench_result==21049246)
+var b15_ms:(float)=b15_bench_elapsed*1000.0
+total_ms+=b15_ms
+lumlan.cprint(b15_ms," ms | OK\n")
+
+lumlan.cprint("[16/27] matrix: ")
+var b16_bench_start:(float)=rescon.elapsed()
+var b16_a:(lst)=[]
+var b16_b:(lst)=[]
+for(b16_i:(int)=0,b16_i<20,b16_i++):{for(b16_j:(int)=0,b16_j<20,b16_j++):{b16_a.append((b16_i*3+b16_j*7)%17) b16_b.append((b16_i*5+b16_j*11)%19)}}
+var b16_s:(int)=0
+for(b16_i:(int)=0,b16_i<20,b16_i++):{for(b16_j:(int)=0,b16_j<20,b16_j++):{for(b16_k:(int)=0,b16_k<20,b16_k++):{b16_s+=b16_a[b16_i*20+b16_k]*b16_b[b16_k*20+b16_j]}}}
+var b16_bench_result:(any)=b16_s
+var b16_bench_elapsed:(float)=rescon.elapsed()-b16_bench_start
+assert(b16_bench_result==571840)
+var b16_ms:(float)=b16_bench_elapsed*1000.0
+total_ms+=b16_ms
+lumlan.cprint(b16_ms," ms | OK\n")
+
+lumlan.cprint("[17/27] dynamic: ")
+var b17_bench_start:(float)=rescon.elapsed()
+var b17_a:(lst)=[0,"abc",TRUE]
+var b17_s:(int)=0
+var b17_x:(any)=0
+for(b17_i:(int)=0,b17_i<5000,b17_i++):{b17_x=b17_i b17_a[0]=b17_x b17_x="abc" b17_a[1]=b17_x b17_x=TRUE b17_a[2]=b17_x if(b17_a[2]):{b17_s+=b17_a[0]+b17_a[1].len()}}
+var b17_bench_result:(any)=b17_s
+var b17_bench_elapsed:(float)=rescon.elapsed()-b17_bench_start
+assert(b17_bench_result==12512500)
+var b17_ms:(float)=b17_bench_elapsed*1000.0
+total_ms+=b17_ms
+lumlan.cprint(b17_ms," ms | OK\n")
+
+lumlan.cprint("[18/27] bitwise: ")
+var b18_bench_start:(float)=rescon.elapsed()
+var b18_x:(int)=12345
+for(b18_i:(int)=0,b18_i<30000,b18_i++):{b18_x=((b18_x XOR b18_i)*3) BAND 65535}
+var b18_bench_result:(any)=b18_x
+var b18_bench_elapsed:(float)=rescon.elapsed()-b18_bench_start
+assert(b18_bench_result==23433)
+var b18_ms:(float)=b18_bench_elapsed*1000.0
+total_ms+=b18_ms
+lumlan.cprint(b18_ms," ms | OK\n")
+
+lumlan.cprint("[19/27] bigint: ")
+var b19_bench_start:(float)=rescon.elapsed()
+var b19_x:(int)=10000000000000000000000000000000000000000
+for(b19_i:(int)=0,b19_i<3000,b19_i++):{b19_x+=1}
+var b19_bench_result:(any)=b19_x
+var b19_bench_elapsed:(float)=rescon.elapsed()-b19_bench_start
+assert(b19_bench_result==10000000000000000000000000000000000003000)
+var b19_ms:(float)=b19_bench_elapsed*1000.0
+total_ms+=b19_ms
+lumlan.cprint(b19_ms," ms | OK\n")
+
+lumlan.cprint("[20/27] typed_list: ")
+var b20_bench_start:(float)=rescon.elapsed()
+list b20_a:(int)
+for(b20_i:(int)=0,b20_i<10000,b20_i++):{b20_a.append(b20_i)}
+var b20_s:(int)=0
+for(b20_i:(int)=0,b20_i<10000,b20_i++):{b20_a[b20_i]=b20_a[b20_i]+7 b20_s+=b20_a[b20_i]}
+var b20_bench_result:(any)=b20_s
+var b20_bench_elapsed:(float)=rescon.elapsed()-b20_bench_start
+assert(b20_bench_result==50065000)
+var b20_ms:(float)=b20_bench_elapsed*1000.0
+total_ms+=b20_ms
+lumlan.cprint(b20_ms," ms | OK\n")
+
+lumlan.cprint("[21/27] tuple_read: ")
+var b21_bench_start:(float)=rescon.elapsed()
+tuple b21_a:(int)=(1,3,5,7)
+var b21_s:(int)=0
+for(b21_i:(int)=0,b21_i<20000,b21_i++):{b21_s+=b21_a[b21_i%4]}
+var b21_bench_result:(any)=b21_s
+var b21_bench_elapsed:(float)=rescon.elapsed()-b21_bench_start
+assert(b21_bench_result==80000)
+var b21_ms:(float)=b21_bench_elapsed*1000.0
+total_ms+=b21_ms
+lumlan.cprint(b21_ms," ms | OK\n")
+
+lumlan.cprint("[22/27] set_membership: ")
+var b22_bench_start:(float)=rescon.elapsed()
+set b22_a:(int)
+for(b22_i:(int)=0,b22_i<1000,b22_i++):{b22_a.add(b22_i) b22_a.add(b22_i)}
+var b22_s:(int)=0
+for(b22_i:(int)=0,b22_i<1000*2,b22_i++):{if(b22_i in b22_a):{b22_s++}}
+var b22_bench_result:(any)=b22_s+b22_a.len()
+var b22_bench_elapsed:(float)=rescon.elapsed()-b22_bench_start
+assert(b22_bench_result==2000)
+var b22_ms:(float)=b22_bench_elapsed*1000.0
+total_ms+=b22_ms
+lumlan.cprint(b22_ms," ms | OK\n")
+
+lumlan.cprint("[23/27] default_calls: ")
+var b23_bench_start:(float)=rescon.elapsed()
+lumlan.defin("bench_fn_23",(b23_x:(int),b23_y:(int).default(3)),return:(int)):{<"bench_fn_23">:return b23_x*2+b23_y}
+var b23_s:(int)=0
+for(b23_i:(int)=0,b23_i<20000,b23_i++):{b23_s+=function("bench_fn_23",(b23_i))}
+var b23_bench_result:(any)=b23_s
+var b23_bench_elapsed:(float)=rescon.elapsed()-b23_bench_start
+assert(b23_bench_result==400040000)
+var b23_ms:(float)=b23_bench_elapsed*1000.0
+total_ms+=b23_ms
+lumlan.cprint(b23_ms," ms | OK\n")
+
+lumlan.cprint("[24/27] string_transform: ")
+var b24_bench_start:(float)=rescon.elapsed()
+var b24_sample:(string)="  Lumino Performance Lab  "
+var b24_s:(int)=0
+for(b24_i:(int)=0,b24_i<20000,b24_i++):{var b24_value:(string)=b24_sample.smanip.trim().smanip.upper() b24_s+=b24_value.len()}
+var b24_bench_result:(any)=b24_s
+var b24_bench_elapsed:(float)=rescon.elapsed()-b24_bench_start
+assert(b24_bench_result==440000)
+var b24_ms:(float)=b24_bench_elapsed*1000.0
+total_ms+=b24_ms
+lumlan.cprint(b24_ms," ms | OK\n")
+
+lumlan.cprint("[25/27] base64: ")
+var b25_bench_start:(float)=rescon.elapsed()
+var b25_sample:(string)="Lumino 2.4.53 - Python"
+var b25_s:(int)=0
+for(b25_i:(int)=0,b25_i<10000,b25_i++):{var b25_value:(string)=b25_sample.smanip.encode("base64") b25_s+=b25_value.len()}
+var b25_bench_result:(any)=b25_s
+var b25_bench_elapsed:(float)=rescon.elapsed()-b25_bench_start
+assert(b25_bench_result==320000)
+var b25_ms:(float)=b25_bench_elapsed*1000.0
+total_ms+=b25_ms
+lumlan.cprint(b25_ms," ms | OK\n")
+
+lumlan.cprint("[26/27] dict_insert_large: ")
+var b26_bench_start:(float)=rescon.elapsed()
+var b26_d:(dct)={}
+for(b26_i:(int)=0,b26_i<150000,b26_i++):{b26_d[b26_i]=b26_i*3}
+var b26_s:(int)=0
+for(b26_i:(int)=0,b26_i<150000,b26_i++):{b26_s+=b26_d[b26_i]}
+var b26_bench_result:(any)=b26_s
+var b26_bench_elapsed:(float)=rescon.elapsed()-b26_bench_start
+assert(b26_bench_result==33749775000)
+var b26_ms:(float)=b26_bench_elapsed*1000.0
+total_ms+=b26_ms
+lumlan.cprint(b26_ms," ms | OK\n")
+
+lumlan.cprint("[27/27] dict_lookup_large: ")
+var b27_bench_start:(float)=rescon.elapsed()
+var b27_d:(dct)={}
+for(b27_i:(int)=0,b27_i<150000,b27_i++):{b27_d[b27_i]=b27_i}
+var b27_s:(int)=0
+for(b27_i:(int)=0,b27_i<150000*3,b27_i++):{var b27_k:(int)=(b27_i*17)%150000 b27_d[b27_k]=b27_d[b27_k]+1 b27_s+=b27_d[b27_k]}
+var b27_bench_result:(any)=b27_s
+var b27_bench_elapsed:(float)=rescon.elapsed()-b27_bench_start
+assert(b27_bench_result==33750675000)
+var b27_ms:(float)=b27_bench_elapsed*1000.0
+total_ms+=b27_ms
+lumlan.cprint(b27_ms," ms | OK\n")
+
+lumlan.cprint("\nTotal calcul: ",total_ms," ms\n")
+lumlan.cprint("27/27 tests OK\n")

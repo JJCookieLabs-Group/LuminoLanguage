@@ -19,7 +19,7 @@ struct CallSite {
     enum Kind {Direct,Member,Named,SelectValue,SelectCall} kind=Direct;
     string name,receiver_name;P receiver;
     vector<Argument> args;
-    bool direct_attr=false;
+    bool direct_attr=false; // exact quoted member lookup
 };
 struct Instruction {
     Op op;string t,u;size_t count=0,target=0;int line=0;
@@ -64,7 +64,7 @@ struct Compiler {
     shared_ptr<CallSite> callsite(N n){
         auto c=make_shared<CallSite>();auto f=n->a()[0];
         if(f->k()=="name"&&f->t=="function"){c->kind=CallSite::Named;}
-        else if(f->k()=="attr"){c->kind=CallSite::Member;c->name=f->t;c->receiver=expression(f->a()[0]);if(f->a()[0]->k()=="name")c->receiver_name=f->a()[0]->t;}
+        else if(f->k()=="attr"||f->k()=="qattr"){c->direct_attr=f->k()=="qattr";c->kind=CallSite::Member;c->name=f->t;c->receiver=expression(f->a()[0]);if(f->a()[0]->k()=="name")c->receiver_name=f->a()[0]->t;}
         else{c->kind=CallSite::Direct;c->receiver=expression(f);}
         for(size_t i=1;i<n->a().size();i++)c->args.push_back(arg(n->a()[i]));
         return c;
@@ -134,7 +134,7 @@ struct Compiler {
                 emit(p,Op::Pop);expr(a[1],p);emit(p,Op::Truth);p->ins[j].target=p->ins.size();
             }else{expr(a[1],p);emit(p,Op::Binary,t);}return;
         }
-        if(k=="attr"){expr(a[0],p);emit(p,Op::GetAttr,t);return;}
+        if(k=="attr"||k=="qattr"){expr(a[0],p);emit(p,Op::GetAttr,t).u=k=="qattr"?"quoted":"";return;}
         if(k=="index"){expr(a[0],p);expr(a[1],p);emit(p,Op::GetIndex);return;}
         if(k=="slice"){expr(a[0],p);expr(a[1],p);expr(a[2],p);auto& i=emit(p,Op::Slice);i.count=(a[1]?1:0)|(a[2]?2:0);return;}
         if(k=="call"){

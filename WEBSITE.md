@@ -1,3 +1,5 @@
+> 2.5.0-rc1: C++23 runtime, based on the 2.4.56 language. Historical version labels below describe the original documentation. Rebuild native extensions with the matching beta SDK and compiler.
+
 > **Lumino 2.4.51 branch:** install the matching `lumWebsite` native package with LPM before running these examples. It is **not built into `lumino.exe`**. Native ABI v5 compatibility is required; see [NATIVE-SDK.md](NATIVE-SDK.md).
 
 # lumWebsite — native development preview (2.4.51 branch)

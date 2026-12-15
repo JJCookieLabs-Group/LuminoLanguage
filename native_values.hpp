@@ -1,6 +1,8 @@
 #pragma once
 #ifdef _WIN32
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <shellapi.h>
@@ -52,6 +54,12 @@ string show(V v,int depth=0){if(depth>12)return "...";if(v->k()=="int")return v-
 bool equal(V a,V b,int depth=0){if(a==b)return true;if(depth>50)return false;if(a->k()!=b->k()){return numeric(a)&&numeric(b)&&real(a)==real(b);}if(a->is_integer()){if(a->type_id==LVSId::SmallInt&&b->type_id==LVSId::SmallInt)return a->small_value()==b->small_value();return a->i()==b->i();}if(a->k()=="float")return a->d()==b->d();if(a->k()=="bool")return a->b()==b->b();if(a->k()=="string")return a->s()==b->s();if(a->k()=="void")return true;if(a->k()=="lst"||a->k()=="tuple"||a->k()=="bytes"){auto av=clvs_sequence(a),bv=clvs_sequence(b);if(av.size()!=bv.size())return false;for(size_t i=0;i<av.size();i++)if(!equal(av[i],bv[i],depth+1))return false;return true;}if(a->k()=="set"){if(a->a().size()!=b->a().size())return false;for(auto&x:a->a()){bool ok=false;for(auto&y:b->a())if(equal(x,y,depth+1)){ok=true;break;}if(!ok)return false;}return true;}if(a->k()=="dct"){if(a->dict().size()!=b->dict().size())return false;for(auto&x:a->dict()){bool ok=false;for(auto&y:b->dict())if(equal(x.first,y.first,depth+1)&&equal(x.second,y.second,depth+1)){ok=true;break;}if(!ok)return false;}return true;}if(a->k()=="complex")return a->z()==b->z();return false;}
 bool lessv(V a,V b){if(a->is_integer()&&b->is_integer()){if(a->type_id==LVSId::SmallInt&&b->type_id==LVSId::SmallInt)return a->small_value()<b->small_value();return a->i()<b->i();}if(numeric(a)&&numeric(b))return real(a)<real(b);if(a->k()=="string"&&b->k()=="string")return a->s()<b->s();throw Error("incomparable types");}
 A tupleargs(V v){if(v->k()!="tuple")throw Error("function arguments must be a tuple; use () or (value,)");return clvs_sequence(v).copy();}
+inline size_t string_group_count(const string& s){
+    if(s.empty())return 0;
+    size_t count=1;
+    for(size_t i=1;i<s.size();++i)count+=(static_cast<unsigned char>(s[i])&0xc0)!=0x80;
+    return count;
+}
 A iterable(V v){if(v->k()=="lst"||v->k()=="set"||v->k()=="tuple"||v->k()=="bytes")return clvs_sequence(v).copy();A a;if(v->k()=="dct"){for(auto&x:v->dict())a.push_back(x.first);return a;}if(v->k()=="string"){for(size_t i=0;i<v->s().size();){size_t j=i+1;while(j<v->s().size()&&((unsigned char)v->s()[j]&0xc0)==0x80)j++;a.push_back(text(v->s().substr(i,j-i)));i=j;}return a;}throw Error("not iterable");}
 // Ordered vectors remain the canonical collection representation. Only stable
 // scalar keys are indexed; mutable/composite keys retain the legacy scan.
@@ -164,8 +172,8 @@ inline void clvs_set_add(const V& v,V key){
 }
 bool contains(V v,V x){
     if(v->type_id==LVSId::String)return v->s().find(stringval(x))!=string::npos;
-    if(v->type_id==LVSId::Dict)return clvs_dict_find(v,x)!=clvs_missing;
-    if(v->type_id==LVSId::Set)return clvs_set_find(v,x)!=clvs_missing;
+    if(v->type_id==LVSId::Dict){if(x->type_id==LVSId::SmallInt)if(auto p=clvs_packed_dict(v))return p->contains_key(x->small_value());return clvs_dict_find(v,x)!=clvs_missing;}
+    if(v->type_id==LVSId::Set){if(x->type_id==LVSId::SmallInt)if(auto p=clvs_packed_set(v))return p->contains_key(x->small_value());return clvs_set_find(v,x)!=clvs_missing;}
     if(clvs_hash_enabled()&&x->type_id==LVSId::SmallInt){auto key=x->small_value();if(v->type_id==LVSId::List)if(auto p=clvs_native_list(v))return find(p->native_values.begin(),p->native_values.end(),key)!=p->native_values.end();if(v->type_id==LVSId::Tuple)if(auto p=clvs_native_tuple(v)){for(size_t i=0;i<p->native_length;++i)if(p->native_values[i]==key)return true;return false;}}
     if(v->type_id==LVSId::List||v->type_id==LVSId::Tuple||v->type_id==LVSId::Bytes){for(const auto& item:clvs_sequence(v))if(equal(item,x))return true;return false;}
     for(const auto& item:iterable(v))if(equal(item,x))return true;
@@ -182,7 +190,7 @@ void dictput(V v,V k,V x){
 inline void clvs_dict_put_small(const V& v,int64_t key,V x){if(x->type_id==LVSId::SmallInt)if(auto p=clvs_packed_dict(v)){p->put(key,x->small_value());return;}auto pos=clvs_dict_find_small(v,key);auto& entries=clvs_dict_entries(v);if(pos!=clvs_missing){entries[pos].second=std::move(x);return;}auto k=integer_small(key);auto p=dynamic_cast<LVSIndexedDict*>(v.get());pos=entries.size();entries.push_back({k,std::move(x)});clvs_append_index(p?&p->index:nullptr,pos,k);}
 inline void clvs_dict_put_string(const V& v,const string& key,V x){auto pos=clvs_dict_find_string(v,key);auto& entries=clvs_dict_entries(v);if(pos!=clvs_missing){entries[pos].second=std::move(x);return;}auto k=text(key);auto p=dynamic_cast<LVSIndexedDict*>(v.get());pos=entries.size();entries.push_back({k,std::move(x)});clvs_append_index(p?&p->index:nullptr,pos,k);}
 V indexv(V v,V k){
-    if(v->type_id==LVSId::Dict){if(k->type_id==LVSId::SmallInt)if(auto p=clvs_packed_dict(v)){auto pos=p->locate(k->small_value());if(pos==clvs_missing)throw Error("KeyError: "+show(k));return integer_small(p->native_items[pos].second);}auto pos=clvs_dict_find(v,k);if(pos!=clvs_missing)return clvs_dict_entries(v)[pos].second;throw Error("KeyError: "+show(k));}
+    if(v->type_id==LVSId::Dict){if(k->type_id==LVSId::SmallInt)if(auto p=clvs_packed_dict(v)){int64_t value;if(!p->get(k->small_value(),value))throw Error("KeyError: "+show(k));return integer_small(value);}auto pos=clvs_dict_find(v,k);if(pos!=clvs_missing)return clvs_dict_entries(v)[pos].second;throw Error("KeyError: "+show(k));}
     if(v->type_id==LVSId::Set)throw Error("set is not indexable");
     if(clvs_hash_enabled()&&v->type_id==LVSId::List)if(auto p=clvs_native_list(v))return integer_small(p->native_values[idx(k,p->native_values.size())]);
     if(clvs_hash_enabled()&&v->type_id==LVSId::Tuple)if(auto p=clvs_native_tuple(v))return integer_small(p->native_values[idx(k,p->native_length)]);
@@ -238,7 +246,7 @@ V check(V v,string t){
             if(kind=="set")clvs_set_add(result,checked);else result->a().push_back(checked);
         }
         return result;
-    }if(t=="VOID")t="void";if(t=="str")t="string";if(v->k()=="unset"||t=="any")return v;if(t=="float"&&v->k()=="int")return num(real(v));if(t=="byte"&&v->k()=="int"&&v->i()>=0&&v->i()<=255)return v;if(t=="char"&&v->k()=="string"&&iterable(v).size()==1)return v;if(v->k()=="instance"){for(auto c=v->parent();c;c=c->parent())if(c->s()==t)return v;}if(t==v->k())return v;throw Error("expected "+t+", got "+v->k());}
+    }if(t=="VOID")t="void";if(t=="str")t="string";if(v->k()=="unset"||t=="any")return v;if(t=="float"&&v->k()=="int")return num(real(v));if(t=="byte"&&v->k()=="int"&&v->i()>=0&&v->i()<=255)return v;if(t=="char"&&v->k()=="string"&&string_group_count(v->s())==1)return v;if(v->k()=="instance"){for(auto c=v->parent();c;c=c->parent())if(c->s()==t)return v;}if(t==v->k())return v;throw Error("expected "+t+", got "+v->k());}
 inline V list_element(V list,V value){
     auto typed=dynamic_cast<const LVSTypedList*>(list.get());
     if(typed)return check(value,typed->element_type);

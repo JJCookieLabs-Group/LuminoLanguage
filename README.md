@@ -1,11 +1,11 @@
 # Lumino — Native programming language
 
-**Lumino 2.4.56 development snapshot** · Native C++17 runtime · LuminoVM (LVM) · Lumino Value System (LVS) · `.lmno` programs
+**Lumino 2.5.0 Stable** · Native C++23 runtime · LuminoVM (LVM) · Lumino Value System (LVS) · `.lmno` programs
 
 > Write. Run. Create.  
-> This page documents the `native-2.4.56-lvm` branch. **2.4.56 is the runtime and VS Code extension version**; the engine's historical documentation/version strings may use different development labels. This branch is a preview, not a stability promise.
+> Lumino 2.5.0 is the stable release based on RC5 HPE, with RC3 typed LVM, adaptive dense dictionaries, both compact call engines, QMA and grouped module syntax. The runtime and VS Code extension share version **2.5.0**.
 
-Lumino is an experimental programming language with typed variables, arbitrary-precision integers, explicit module imports, first-class functions and classes, and a native bytecode VM. It runs **without a Python interpreter**. Lumino focuses on explicit language constructs, native extensibility and observable execution.
+Lumino is a programming language with typed variables, arbitrary-precision integers, explicit module imports, first-class functions and classes, and a native bytecode VM. It runs **without a Python interpreter**. Lumino focuses on explicit language constructs, native extensibility and observable execution.
 
 ## Try Lumino
 
@@ -20,7 +20,9 @@ Save as `hello.lmno` and run `lumino hello.lmno` (or `.\dist\lumino.exe hello.lm
 
 **[Run Lumino online](https://jjcookielabs.github.io/index.html)** — select the published 2.4.51 C++ WebAssembly engine. The [repository editor](playground/) is a separate static editor. Browser execution has virtual files and restricted system capabilities.
 
-## What makes this branch interesting?
+For a standalone comparison of the 27 operations, run `lumino tests/benchmarks/benchmark.lmno`. This is the unchanged benchmark used for the RC2/RC3 Windows comparison; use repeated alternating runs for performance conclusions.
+
+## Features in 2.5.0
 
 | Feature | Actual state |
 | --- | --- |
@@ -28,9 +30,10 @@ Save as `hello.lmno` and run `lumino hello.lmno` (or `.\dist\lumino.exe hello.lm
 | **Lumino Value System (LVS)** | Type-specific values and small-integer fast paths; arbitrary-precision promotion on overflow. |
 | **Resource observability (rescon)** | Monitor memory, CPU/time, module states and LVM counters. **No enforced memory/time limits yet.** |
 | **Packages (LPM 0.2 preview)** | Source packages and platform-specific native packages; DLL/SO binaries require a matching private ABI. |
+| **QMA / CLVS-ADT** | Exact quoted member names; adaptive integer dictionaries/sets and fused updates. |
 | **Built-in modules** | `lumlan`, `math`, `random`, `time`, `filemgr`, `OS`, `smanip` and `rescon`. |
 | **lumWebsite** | Optional native module installed separately through LPM; local development HTTP and static HTML export. |
-| **VS Code 2.4.56** | Syntax highlighting, run/check commands and running an individual saved `.lmno` file without a folder. |
+| **VS Code 2.5.0** | Syntax highlighting, run/check commands and running an individual saved `.lmno` file without a folder. |
 
 The VM is **not a JIT** and does not produce persistent bytecode files; performance depends on workload. Native modules run with the user's privileges and are not sandboxed.
 
@@ -57,7 +60,7 @@ Keep compatible runtime DLLs alongside the Windows executable when your build su
 
 ### Linux
 
-With CMake, a C++17 compiler and the project dependencies:
+With CMake, a C++23 compiler and the project dependencies:
 
 ~~~bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -70,7 +73,7 @@ Linux builds that include LPM need the documented development dependencies for l
 
 ### VS Code
 
-The extension source is under [`vscode-extension/`](vscode-extension/). On trusted workspaces, run with **Ctrl+F5**, check with **Ctrl+Shift+F5**. Version 2.4.56 also supports directly opening a saved `.lmno` file without a workspace folder. This branch's extension is not proof of a Marketplace publication or a new downloadable Windows binary.
+The extension source is under [`vscode-extension/`](vscode-extension/). On trusted workspaces, run with **Ctrl+F5**, check with **Ctrl+Shift+F5**. The extension also supports directly opening a saved `.lmno` file without a workspace folder. Download the Windows x64 VSIX from a successful [main workflow run](https://github.com/JJCookieLabs-Group/LuminoLanguage/actions/workflows/native-windows.yml?query=branch%3Amain). Install with Extensions: Install from VSIX or `code --install-extension lumino-syntax-2.5.0.vsix`. Marketplace publication is separate.
 
 ## Documentation
 
@@ -83,6 +86,14 @@ The extension source is under [`vscode-extension/`](vscode-extension/). On trust
 - [Version history](CHANGELOG.md) · [Native compatibility](NATIVE.md).
 
 ## Modules and packages
+
+~~~lmno
+addm //lumlan, math, random// as //math: m//
+#[lumlan, m, random]#.init()
+lumlan.cprint(m.sqrt(81))
+~~~
+
+Grouped imports and initialization are sequential. Existing single-module syntax remains valid.
 
 ~~~lmno
 addm //math// as //m//
@@ -104,18 +115,18 @@ lpm verify
 
 The registry and installation must actually be configured; package availability is not guaranteed. The 2.4 layout separates bundled metadata (`packages/int`) from installed external packages (`packages/ext`). Native packages must match the engine ABI and platform.
 
-## Development status and safety
+## Compatibility and limitations
 
 - Resource limits, garbage collection, OS-level DLL unloading and sandboxing are **not implemented** by `rescon`.
 - `LUMINO_VM=0` disables typed specialization but **still uses generic LVM bytecode**, not AST interpretation.
 - `lumWebsite` development HTTP server is loopback-only, not production hosting; exported HTML is static.
-- The private native C++ ABI is **v5** in this branch; rebuild native extensions after incompatible changes.
+- The private native C++ ABI retains RC5's `lumino-private-6-adt-qma-cxx23-rc5-hpe` identifier. Matching SDK, platform and compiler dependencies remain required; rebuild older native extensions.
 - General named arguments for arbitrary user functions, production web sessions, broad Unicode parity and stable binary portability are not promised.
 - Check **GitHub Actions** and run the test suites for real build status. Documentation updates alone do not validate runtime behavior.
 
-**Repository:** [JJCookieLabs-Group/LuminoLanguage](https://github.com/JJCookieLabs-Group/LuminoLanguage) · [This branch](https://github.com/JJCookieLabs-Group/LuminoLanguage/tree/native-2.4.56-lvm)
+**Repository:** [JJCookieLabs-Group/LuminoLanguage](https://github.com/JJCookieLabs-Group/LuminoLanguage) · [Version archive (2.4.56)](https://github.com/JJCookieLabs-Group/LuminoLanguage/tree/history/2.4.56)
 
-### 2.4.56
+### Historical syntax changes in 2.4.56
 New `string.smanip.encode(encoding)` method: Base64/Base64url, Hex, UTF-8/16/32, ASCII and Latin-1. See [SMANIP.md](SMANIP.md).
 
 **Syntax convenience (2.4.56):** `function("f",(x))` now accepts a single argument without a trailing comma. The original `(x,)` spelling remains valid; ordinary tuples are unchanged.

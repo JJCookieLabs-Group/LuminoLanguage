@@ -1,14 +1,15 @@
 'use strict';
 const {modules,docs,apiMethods,stringMethods}=require('./members.json');
 const keywords='addm as from use var if else while for in break continue pass return try except finally default switch case raise assert exit enum lambda extends class self AND OR NOT BAND BOR XOR BNOT LSHIFT RSHIFT TRUE FALSE VOID NULL int float string str bool lst dct void any tmp global const byte bytes char tuple set complex function'.split(' ');
-function aliases(source){const map=Object.create(null);for(const m of source.matchAll(/\baddm\s+\/\/([A-Za-z_]\w*)\/\/(?:\s+as\s+\/\/([A-Za-z_]\w*)\/\/)?/g))map[m[2]||m[1]]=m[1];return map;}
+function aliases(source){const map=Object.create(null);for(const m of source.matchAll(/\baddm\s+\/\/([A-Za-z_][\w,\s]*)\/\/(?:\s+as\s+\/\/([A-Za-z_][\w,:\s]*)\/\/)?/g)){const names=m[1].split(',').map(n=>n.trim()),pairs=Object.create(null);if(m[2]){if(names.length===1&&/^\s*[A-Za-z_]\w*\s*$/.test(m[2]))pairs[names[0]]=m[2].trim();else for(const entry of m[2].split(',')){const [name,alias]=entry.split(':').map(n=>n.trim());if(names.includes(name)&&alias)pairs[name]=alias;}}for(const name of names)if(/^[A-Za-z_]\w*$/.test(name))map[pairs[name]||name]=name;}return map;}
 const conversions={dict:'Parse a data object into dct',dct:'Alias of dict()',list:'Parse a sequence into lst',lst:'Alias of list()',tuple:'Convert parsed collection to tuple',set:'Convert parsed collection to unique values',bytes:'Convert collection of integers 0–255 into bytes',int:'Parse a decimal integer',float:'Parse a finite number',bool:'Parse TRUE/FALSE, true/false, 0/1',byte:'Parse an integer 0–255',char:'Require exactly one character',complex:'Parse a number or pair (real, imaginary)',value:'Parse any supported literal without executing code',str:'Return the string unchanged',string:'Return the string unchanged'};
 function conversionItems(){return [{name:'smanip',kind:'member',doc:'Integrated string manipulation namespace (initialize smanip first)'},...Object.entries(conversions).map(([name,doc])=>({name,kind:'member',doc:name+'() — '+doc+' (legacy direct string conversion)'}))];}
 function isString(source,name){return [...source.matchAll(/\bvar\s+([A-Za-z_]\w*)\s*:\s*\((?:const\s+|tmp\s+|global\s+)*(?:string|str)\)/g)].some(m=>m[1]===name)||[...source.matchAll(/\bvar\s+([A-Za-z_]\w*)\s*=\s*["']/g)].some(m=>m[1]===name);}
 function candidates(source,prefix,local={}){
  const map=aliases(source),names=[...new Set([...Object.keys(modules).filter(x=>!x.includes('.')),...Object.keys(local)])];
  const entry=(name,mod)=>({name,kind:'member',doc:docs[`${mod}.${name}`]||`${mod}.${name} — Lumino 2.3-dev3`});
- if(/\baddm\s+\/\/\w*$/.test(prefix)||/\bfrom\s+#\w*$/.test(prefix))return names.map(name=>({name,kind:'module'}));
+ if(/#\[\s*(?:[A-Za-z_]\w*\s*,\s*)*\w*$/.test(prefix))return Object.keys(map).map(name=>({name,kind:'module'}));
+ if(/\baddm\s+\/\/\s*(?:[A-Za-z_]\w*\s*,\s*)*\w*$/.test(prefix)||/\bfrom\s+#\w*$/.test(prefix))return names.map(name=>({name,kind:'module'}));
  if(/\.smanip\.\w*$/.test(prefix))return stringMethods.map(n=>entry(n,'smanip'));
  if(/\b[A-Za-z_]\w*\.api\.\w*$/.test(prefix))return apiMethods.map(name=>({name,kind:'member',doc:docs[`api.${name}`]}));
  const p=prefix.match(/\b([A-Za-z_]\w*)\.path\.\w*$/);if(p&&(map[p[1]]||p[1])==='OS')return modules['OS.path'].map(n=>entry(n,'OS.path'));

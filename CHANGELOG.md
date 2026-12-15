@@ -1,3 +1,83 @@
+## 2.5.0 — Stable (2026-12-15)
+
+- Promote RC5 HPE without changing its execution algorithms: RC3 typed VM, RC4 dense integer dictionaries, compact call kernels, ALF, QMA, grouped module imports and initialization.
+- Public runtime and VS Code version 2.5.0; retain the RC5 private ABI identifier (matching compiler and dependencies required).
+- Windows workflow rebuilds, runs regression tests and packages a version-matched VSIX and runtime.
+- Keep 2.4.56 and all release-candidate branches in the repository history.
+- LPM remains 0.2.0-dev1; native packages are not universally binary compatible. The browser runtime and Marketplace are separately released.
+
+## 2.5.0-rc5 — Conservative HPE integration
+
+- Restore the RC3 typed LVM exactly, removing the RC4 MulAddHint and dictionary-accumulator instruction fusions.
+- Retain RC4 implicit consecutive-key storage, multi-module imports, initialization, aliases, and all regression tests.
+- Keep the RC3 HPE call selector; its fused execution path is the same as RC2.
+- Rebuild native extensions with the matching RC5 SDK. Performance must be measured again on Windows.
+
+## 2.5.0-rc4 — Multi-module syntax
+
+- `addm //m1, m2, m3//` with optional named aliases.
+- `#[m1, m2, m3]#.init()` with sequential initialization.
+- Parser validation, completion, highlighting, and regression tests.
+
+## 2.5.0-rc4 — HPE dense dictionary and integer fusion
+
+- Implicit consecutive integer keys; allocate order/occupancy only on transition to a nonconsecutive dictionary.
+- Fuse adjacent integer multiplication/addition and dictionary update/accumulation with exact overflow fallback.
+- Keep RC3 HPE kernels, language and filemgr diagnostics. Rebuild native extensions.
+
+## 2.5.0-rc3 — experimental HPE
+
+- Integrate the original compact LCE and RC2 fused LCE in one engine.
+- Select by eligible instruction shape; retain diagnostic legacy/fused modes.
+- Add filemgr timeout diagnostics and six HPE parity tests.
+- Native private ABI changes; rebuild native extensions.
+
+## 2.5.0-rc2 — register and branch improvements
+
+- Fuse checked integer backedges with their less-than condition.
+- Reuse fresh integer expression registers for local declarations.
+- Evaluate invariant string comparisons once per typed plan.
+- Sync changed public integer bindings on exit or fallback instead of marking every register write.
+- Fuse LCE local comparisons and branches.
+- Accelerate sequential dense dictionary/set insertion.
+- Preserve RC1 and R2 functionality; private ABI rc2 requires rebuilding native plugins.
+
+## 2.5.0-rc1 — performance and release candidate
+
+- Fuse local integer arithmetic/comparisons with constant operands in the compact call engine, preserving BigInt fallback and recursion guards.
+- Compile short-circuit AND conditions directly to false branches in the typed VM.
+- Specialize modulo by a literal positive power of two as an exact bit mask.
+- Write eligible pure integer expression results directly into their destination register.
+- Fuse packed-list read/add/write and reuse an immediate read of the updated cell, with exact generic fallback.
+- Sort packed integer lists directly; stable boxed fallback for other lists and sets.
+- Resolve QMA module/instance members with one map lookup, without a persistent cache.
+- Preserve beta2-R2 codecs, ALF, CLVS-ADT, QMA, filemgr isolation and C++23. Native SDK ABI label changes: rebuild native modules.
+
+## 2.5.0-beta2 — performance and parity
+
+- Exact widened sum for monotone additive/subtractive counted loops, with original overflow fallback.
+- Guarded reciprocal division for nonnegative int64 operands, preserving signed floor semantics and mutable divisors.
+- Split small-register arithmetic dispatch and skip occupancy bitmap reads for consecutive dense keys.
+- Retain QMA, CLVS-ADT, UTF-8 and Base64 improvements; bump private ABI.
+
+## 2.5.0-beta — QMA and CLVS-ADT
+
+- Quoted Member Access: `module.#"custom name"#(args)` and read access `module.#"name"#`.
+- Functions, constructors and methods can use exact public names, including spaces, Unicode and punctuation.
+- Preserve normal `function()`, `from #module# use {...}`, and normal dot calls. Initialized modules only; private exports remain inaccessible.
+- Port 2.4.57 adaptive direct dense integer storage, sparse hash fallback, insertion order, and typed dictionary-update fusion. Start dense allocations at 16 values rather than 64.
+- Keep alpha2 UTF-8 and Base64 improvements; update native ABI to private-6-adt-qma-cxx23-beta.
+- Add QMA and ADT regression tests in typed and generic execution modes.
+
+## 2.5.0-alpha2 — C++23 string performance
+
+- Retain the 2.4.56 dictionary representation and C++23 migration from alpha1.
+- Count UTF-8 character groups without allocating character objects, including in the typed VM and char validation.
+- Encode Base64 and Base64URL into a pre-sized buffer, preserving byte semantics and padding.
+- Direct string method calls avoid creating a temporary native callable, preserving module and argument checks.
+- Replace deprecated filesystem::u8path with char8_t path conversion, guard NOMINMAX, and use Boost CONFIG mode.
+- Rebuild native extensions with the matching alpha2 SDK/ABI.
+
 ## 2.4.56 — CLVS Compact / LCE
 
 - Pure integer call frames, guarded recursion and fast defaults.

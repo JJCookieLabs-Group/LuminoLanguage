@@ -1,0 +1,5 @@
+addm //lumlan, math// as //math: m//
+#[lumlan,m]#.init()
+var count:(global int)=0
+lumlan.defin("bump",(),int):{count++ return count}
+lumlan.defin("squareRoot",(x:(int)),float):{return m.sqrt(x)}

@@ -1,6 +1,6 @@
 # Lumino Native development notes
 
-Branch snapshot: native-2.4.51-lvm (VS Code extension 2.4.51). C++17. Started from the 2.1 native prototype, migrated to 2.2 tuple declarations and function calls. No CPython dependency at runtime.
+Lumino 2.5.0 (VS Code extension 2.5.0), native C++23 runtime. Based on RC5 HPE; no CPython dependency at runtime.
 
 ## Supported behavior
 
@@ -17,7 +17,7 @@ Branch snapshot: native-2.4.51-lvm (VS Code extension 2.4.51). C++17. Started fr
 - Complex number behavior, floating formatting, math domain errors and some optional parameters are not fully equivalent to Python. Random sequences are not identical to Python's.
 - Module/member loading has no OS-level unloading: external native libraries remain loaded until process exit. Custom modules with arbitrary executable top-level statements require .init(). Standard native .lmno wrapper files are included for reference; they are not executed by this build.
 - File manager timestamps currently have seconds precision, move uses rename (same filesystem), glob supports *, ? and **, not bracket character classes. Filesystem error classes and symlink behavior are platform-dependent. Text input does not validate UTF-8 strictly. Destination checks do not protect against concurrent filesystem changes. Do not treat this interpreter as a sandbox.
-- The extension sources in this branch use version 2.4.51 and support running a single saved .lmno file outside a workspace. Distribution and Marketplace publication status must be checked separately.
+- The extension sources in this branch use version 2.5.0 and support running a single saved .lmno file outside a workspace. Distribution and Marketplace publication status must be checked separately.
 
 ## Verification
 

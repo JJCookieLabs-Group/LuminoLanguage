@@ -1,11 +1,15 @@
 {
-  "name": "Lumino 2.4.54",
+  "name": "Lumino 2.5.0",
   "scopeName": "source.lumino",
   "patterns": [
     {
       "name": "comment.block.lum",
       "begin": "\\^",
       "end": "\\^"
+    },
+    {
+      "name": "entity.name.function.quoted.lum",
+      "match": "#\"(?:\\\\.|[^\"\\\\])*\"#"
     },
     {
       "name": "string.quoted.double.lum",
@@ -71,7 +75,7 @@
     },
     {
       "name": "entity.name.namespace.lum",
-      "match": "//[A-Za-z_]\\w*//|#[A-Za-z_]\\w*#"
+      "match": "//\\s*[A-Za-z_]\\w*(?:\\s*:\\s*[A-Za-z_]\\w*)?(?:\\s*,\\s*[A-Za-z_]\\w*(?:\\s*:\\s*[A-Za-z_]\\w*)?)*\\s*//|#[A-Za-z_]\\w*#|#\\[\\s*[A-Za-z_]\\w*(?:\\s*,\\s*[A-Za-z_]\\w*)*\\s*\\]#"
     },
     {
       "name": "storage.type.declaration.lum",

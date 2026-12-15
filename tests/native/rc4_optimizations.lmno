@@ -1,0 +1,70 @@
+addm //lumlan//
+lumlan.init()
+dict d
+for(i:(int)=0,i<130,i++):{d[i]=i*3}
+assert(d.len()==130 AND d.find(129)==129 AND NOT (130 in d))
+assert(d[0]==0 AND d[63]==189 AND d[64]==192 AND d[129]==387)
+d[135]=8
+d[132]=9
+d[130]=7
+d[129]=10
+assert(d.len()==133 AND d.find(135)==130 AND d.find(132)==131 AND d.find(130)==132)
+assert(NOT (131 in d) AND NOT (134 in d) AND d[129]==10)
+d[-1]=17
+assert(d.find(-1)==133 AND d[63]==189 AND d[135]==8)
+assert(d.del(132)==9 AND NOT (132 in d))
+dict empty
+empty[2]=4
+empty[0]=5
+assert(empty.keys()==[2,0])
+set dense_set:(int)
+for(i:(int)=0,i<65,i++):{dense_set.add(i)}
+assert(dense_set.find(64)==64 AND NOT (65 in dense_set))
+dense_set.add(68)
+dense_set.add(65)
+assert(dense_set.find(68)==65 AND dense_set.find(65)==66 AND NOT (67 in dense_set))
+dense_set.add(-2)
+assert(dense_set.find(-2)==67)
+dict sum_dict
+for(i:(int)=0,i<64,i++):{sum_dict[i]=i}
+var sum:(int)=0
+for(i:(int)=0,i<128,i++):{var key:(int)=(i*17)%64 sum_dict[key]=sum_dict[key]+3 sum+=sum_dict[key]}
+assert(sum==4608 AND sum_dict[0]==6 AND sum_dict[63]==69)
+dict wide
+wide[0]=3
+var acc:(int)=9223372036854775806
+var key0:(int)=0
+for(i:(int)=0,i<2,i++):{wide[key0]=wide[key0]+1 acc+=wide[key0]}
+assert(acc==9223372036854775815 AND wide[0]==5)
+dict wideval
+wideval[0]=9223372036854775807
+var wideacc:(int)=0
+for(i:(int)=0,i<2,i++):{wideval[key0]=wideval[key0]+1 wideacc+=wideval[key0]}
+assert(wideval[0]==9223372036854775809 AND wideacc==18446744073709551617)
+var product:(int)=0
+for(i:(int)=0,i<100,i++):{product+=i*3+2}
+assert(product==15050)
+var overflow:(int)=0
+for(i:(int)=0,i<2,i++):{overflow=9223372036854775807*2+i}
+assert(overflow==18446744073709551615)
+var sumoverflow:(int)=0
+for(i:(int)=0,i<2,i++):{sumoverflow=4611686018427387903*2+2+i}
+assert(sumoverflow==9223372036854775809)
+lumlan.cprint("RC4 dense and arithmetic parity OK\n")
+var modulo_total:(int)=0
+for(i:(int)=-50,i<50,i++):{modulo_total+=(i*17+2)%13}
+assert(modulo_total==598)
+var bigmod:(int)=0
+for(i:(int)=0,i<2,i++):{bigmod=(9223372036854775807*2+i)%17}
+assert(bigmod==0)
+var addmod:(int)=0
+for(i:(int)=0,i<2,i++):{addmod=(9223372036854775807+i)%17}
+assert(addmod==9)
+var varying:(int)=0
+var divisor:(int)=2
+for(i:(int)=0,i<40,i++):{varying+=(i+2)%divisor divisor+=1}
+assert(varying==0)
+var zero:(int)=0
+var caught:(int)=0
+try:{for(i:(int)=0,i<2,i++):{zero=(i+1)%(1-i)}}except():{caught++}
+assert(caught==1 AND zero==0)

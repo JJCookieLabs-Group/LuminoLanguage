@@ -1,8 +1,10 @@
-# Lumino Language 2.4.51 — Native LVM Developer Preview
+# Lumino Language 2.5.0
 
-The extension manifest in this branch declares **2.4.51**. Its native runtime is a development preview using LuminoVM (LVM) and LVS, with **LPM 0.2.0-dev1**. Engine version strings, bundled artifacts and Marketplace publication have their own timelines; do not infer a new binary release from this source documentation. See [README](../README.md), [Language](../LANGUAGE.md), [LVS](../LVS.md) and [French guide](../Guide-Lumino-2.4.51.md). Windows x64 bundles the matching GitHub Actions native distribution, including GCC runtime DLLs and an optional local lumWebsite package. No Python required. Linux and other hosts must supply compatible `lumino` and `lpm` executables via PATH or settings; native plug-ins currently target Windows/Linux only.
+Lumino 2.5.0 Stable uses the RC5 HPE native runtime, with **LPM 0.2.0-dev1**. Windows x64 VSIX bundles the matching tested Lumino and LPM executables and GCC runtime DLLs. lumWebsite is an optional separate native package. No Python required for execution. Linux hosts need compatible `lumino` and `lpm` via PATH or settings. See [Language reference](docs/LANGUAGE.md) and [Native SDK](docs/NATIVE-SDK.md). Marketplace publication is separate.
 
 ## Usage
+
+Grouped module imports and initialization are supported: `addm //lumlan, math//` followed by `#[lumlan, math]#.init()`.
 
 Open a trusted folder and a `.lmno` file. Run with Ctrl+F5, check syntax with Ctrl+Shift+F5, or open the command palette with Ctrl+Shift+P and type `Lumino`. Run uses the native console; the syntax checker runs the native parser on a temporary copy (not the program). Diagnostics are line-level when the parser reports a line. No breakpoint debugger is included.
 
@@ -16,7 +18,7 @@ Open a trusted folder and a `.lmno` file. Run with Ctrl+F5, check syntax with Ct
 ### Native C++ modules
 
 1. `Lumino: New Native Module (lmpkg-2)` — creates NAME.cpp, SDK headers, manifest, and test.lmno.
-2. Install a matching C++17 toolchain (on Windows, MSYS2 UCRT64 GCC and Boost). The bundled distribution was built with GCC 16.2.0 and Boost 1.92.0. The precise compiler, Boost and libstdc++ ABI must match. Set `lumino.compilerPath` if necessary. A compiler is not included.
+2. Install a matching C++23 toolchain (on Windows, MSYS2 UCRT64 GCC and Boost). Native modules must be built with a matching toolchain before packaging. The precise compiler, Boost and libstdc++ ABI must match. Set `lumino.compilerPath` if necessary. A compiler is not included.
 3. `Lumino: Build Native Library` — compiles the template with g++ into NAME.dll (Windows) or NAME.so (Linux).
 4. `Lumino: Build Package` — runs LPM build. It stamps the LPM ABI; actual compatibility is checked by the engine on import. Do not mix toolchains.
 5. `Lumino: Install Local Package` and run test.lmno. The starter `twice(21)` should print 42.
@@ -25,7 +27,7 @@ If a package file already exists, LPM refuses to overwrite it. Increment the ver
 
 ### LPM and lumWebsite
 
-Commands: LPM Install, Uninstall, Update, Search, Package Information, List, Verify; Open Installed Packages Folder. The extension uses the engine's normal LUMINO_HOME and LPM_REGISTRY environment variables, not a separate package directory. The default on Windows is `%LOCALAPPDATA%/Lumino/packages`. Native code runs with your permissions, so review packages before installing. `Lumino: Install Bundled lumWebsite (Windows x64)` installs the matching local package supplied by the official build (explicit confirmation required). Alternatively use `Lumino: LPM: Install Package` and enter lumWebsite to use the online registry.
+Commands: LPM Install, Uninstall, Update, Search, Package Information, List, Verify; Open Installed Packages Folder. The extension uses the engine's normal LUMINO_HOME and LPM_REGISTRY environment variables, not a separate package directory. The default on Windows is `%LOCALAPPDATA%/Lumino/packages`. Native code runs with your permissions, so review packages before installing. Install the separately distributed matching lumWebsite package, or use LPM when a compatible registry package is available. The standard runtime bundle does not preinstall lumWebsite.
 
 The extension provides syntax highlighting, snippets, standard-library completions including OS.path, API methods, and simple discovery of source module declarations (heuristic, not a full language server). Installed native modules can be suggested by name; their arbitrary exported members cannot be inferred automatically. The native SDK is a private C++ ABI preview, not a stable plug-in interface. See the included documentation.
 
@@ -55,7 +57,7 @@ var enabled:(bool)="false".bool()
 var pair:(tuple)="(1,2)".tuple()
 ```
 
-`.dict()` / `.dct()`, `.list()` / `.lst()`, `.tuple()`, `.set()`, `.bytes()`, `.int()`, `.float()`, `.bool()`, `.byte()`, `.char()`, `.complex()`, `.str()`, `.string()` and `.value()` are available. `.value()` infers the type of the parsed data. `dict` and `list` are method aliases only; declarations still use `dct` and `lst`. JSON booleans/null and Lumino TRUE/FALSE/VOID are accepted. Tuples, sets, single-quoted data and nested literals are supported. `.bytes()` expects integers 0–255, `.complex()` accepts a number or a pair (real, imaginary), `.char()` requires one character, and `.bool()` accepts boolean literals or 0/1. Old `.int`, `.float`, `.bool`, `.str` and `.string` property conversions retain their previous semantics; in particular `.bool` uses truthiness, but `.bool()` parses text. No code, expressions, variable references or function calls are evaluated. Malformed input and type mismatches raise errors. Data parser limits: 1 MiB, depth 64, 10,000 nodes, 4,096 characters per numeric literal.
+`.dict()` / `.dct()`, `.list()` / `.lst()`, `.tuple()`, `.set()`, `.bytes()`, `.int()`, `.float()`, `.bool()`, `.byte()`, `.char()`, `.complex()`, `.str()`, `.string()` and `.value()` are available. `.value()` infers the type of the parsed data. The canonical type names are `dct` and `lst`; collection declaration shortcuts `dict` and `list` are also available. JSON booleans/null and Lumino TRUE/FALSE/VOID are accepted. Tuples, sets, single-quoted data and nested literals are supported. `.bytes()` expects integers 0–255, `.complex()` accepts a number or a pair (real, imaginary), `.char()` requires one character, and `.bool()` accepts boolean literals or 0/1. Old `.int`, `.float`, `.bool`, `.str` and `.string` property conversions retain their previous semantics; in particular `.bool` uses truthiness, but `.bool()` parses text. No code, expressions, variable references or function calls are evaluated. Malformed input and type mismatches raise errors. Data parser limits: 1 MiB, depth 64, 10,000 nodes, 4,096 characters per numeric literal.
 
 ## Windows terminal PATH (2.3.2)
 
@@ -65,7 +67,7 @@ After installing or updating the VSIX, reload VS Code in a trusted local Windows
 
 Import `addm //smanip//`, initialize `smanip.init()`, and use `text.smanip.upper()` and other methods. See [SMANIP.md](docs/SMANIP.md).
 
-## Running a single file (2.4.51)
+## Running a single file
 
 Open a saved `.lmno` file directly, without opening a folder, and choose Run Lumino or Ctrl+F5 in a trusted window. The runtime starts in the file's directory. The interactive terminal remains visible until Enter after the program exits. Stop closes an active Lumino terminal. Folder workspaces retain normal VS Code tasks. Restricted Mode remains enforced.
 

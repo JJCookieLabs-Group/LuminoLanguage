@@ -1,3 +1,5 @@
+> Lumino 2.5.0 retains the RC5 HPE private ABI identifier; matching SDK, platform and compiler dependencies are required. The following historical SDK notes describe the native-module interface.
+
 # Native modules — experimental SDK
 
 Lumino 2.3-dev3 can load a DLL on Windows or an SO on Linux after LPM installs it into the shared packages directory. `lumWebsite` is the reference implementation. A native package is not embedded in the interpreter. It is loaded when initialized or selectively imported; library handles remain loaded until process exit.

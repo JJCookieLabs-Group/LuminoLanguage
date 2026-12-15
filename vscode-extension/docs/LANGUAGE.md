@@ -1,6 +1,8 @@
-# Lumino native language reference — 2.4.51 branch
+> Lumino 2.5.0 Stable uses the RC5 HPE native C++23 runtime. Rebuild native extensions with matching SDK and compiler.
 
-This reference is for `native-2.4.51-lvm`, an experimental native C++17 implementation. **2.4.51 is the VS Code extension release number as well as this branch label**; older engine version strings in other files are historical. The grammar is not identical to the Python-era Lumino 2.1/2.2 grammar.
+# Lumino 2.5.0 — Language reference
+
+This reference describes Lumino 2.5.0. Historical feature labels are retained. The grammar is not identical to the Python-era Lumino 2.1/2.2 grammar.
 
 ## Basics
 
@@ -152,6 +154,41 @@ No-argument `lumino` opens the interactive console. On Windows the binary is `lu
 
 ## Known limitations
 
-Native DLL/SO packages require the matching **private ABI v5** and toolchain. They run with the user's privileges, and neither the loader nor `rescon` provides a security sandbox. `lumWebsite` supports local development HTTP, not production hosting. Unicode semantics and some Python-era behaviors are incomplete. See [NATIVE.md](NATIVE.md), [WEBSITE.md](WEBSITE.md) and [NATIVE-SDK.md](NATIVE-SDK.md).
+Native DLL/SO packages require the matching **private ABI v6 (RC5 HPE identifier)** and toolchain. They run with the user's privileges, and neither the loader nor `rescon` provides a security sandbox. `lumWebsite` supports local development HTTP, not production hosting. Unicode semantics and some Python-era behaviors are incomplete. See [NATIVE.md](NATIVE.md), [WEBSITE.md](WEBSITE.md) and [NATIVE-SDK.md](NATIVE-SDK.md).
 
 **Beginner-friendly walkthrough:** [Guide-Lumino-2.4.51.md](Guide-Lumino-2.4.51.md). **Static code playground:** [playground/](playground/).
+
+## Quoted Member Access (QMA, 2.5.0-rc1)
+
+Use a literal, double-quoted member name after a dot: `module.#"name"#(arguments)`.
+The name is decoded using the same escape rules as a function declaration. It is not interpolated or normalized. Names are case-sensitive. Initialize imported modules with `.init()` before using QMA, just as with ordinary member calls. Module names beginning with `_` remain private; empty names are rejected.
+
+Example `calculs.lmno`:
+~~~lmno
+addm //lumlan//
+lumlan.init()
+lumlan.defin("Calculer la somme",(a:(int),b:(int)),int):{return a+b}
+lumlan.defin("x²",(x:(int)),int):{return x*x}
+~~~
+Example `main.lmno` in the same directory:
+~~~lmno
+addm //lumlan//
+addm //calculs//
+lumlan.init()
+calculs.init()
+lumlan.cprint(calculs.#"Calculer la somme"#(12,30),"\n")
+lumlan.cprint(calculs.#"x²"#(5),"\n")
+~~~
+QMA can call imported classes and instance methods, and read existing attributes and exports without parentheses. This release does not provide quoted assignment targets, quoted type annotations, or dynamically computed names inside QMA. Use `any` for variables storing classes with non-identifier names. Ordinary `function("name",(...))` and `from #module# use {...}` remain valid.
+QMA is compiled to generic LVM member access with the literal name in the call site. It does not use a new inline cache or typed-call optimization. Ordinary built-in syntactic special cases (such as `cscan` and `del`) are not dispatched on QMA calls. A public module function named `init` can be called via QMA after normal module initialization.
+
+
+### Multi-module imports and initialization (2.5.0-rc4)
+
+~~~lmno
+addm //lumlan, math, time// as //math: m, time: clock//
+#[lumlan, m, clock]#.init()
+lumlan.cprint(m.sqrt(81), "\n")
+~~~
+
+Both forms expand to the ordinary statements in left-to-right order, in the same scope. Aliases are optional; unlisted modules keep their original names. The group initializer uses the **bound names**, including aliases, and takes no arguments. Repeated initialization remains idempotent. Imports, initialization and failures retain the normal sequential behavior (no rollback). Empty lists, duplicates, unknown alias sources and conflicting bindings inside a list are rejected. The older `addm //math// as //m//` syntax remains supported. `#[...]#.init()` is a statement, not an expression.

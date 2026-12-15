@@ -1,0 +1,47 @@
+addm //lumlan//
+lumlan.init()
+addm //smanip//
+var caught:(bool)=FALSE
+try:{for(i:(int)=0,i<1,i++):{var e:(string)="abc".smanip.encode("base64")}}except():{caught=TRUE}
+assert(caught)
+smanip.init()
+addm //rescon//
+rescon.init()
+var loops_before:(int)=rescon.vm_loops()
+var sample:(string)=""
+var b64:(string)=""
+var url:(string)=""
+var hex:(string)=""
+var size:(int)=0
+for(i:(int)=0,i<3,i++):{
+    sample+="é"
+    b64=sample.smanip.encode("BASE64")
+    url=sample.smanip.encode("base64_url")
+    hex=sample.smanip.encode("base16")
+    size+=b64.len()
+}
+if(rescon.vm_enabled()):{assert(rescon.vm_loops()==loops_before+1)}else():{assert(rescon.vm_loops()==loops_before)}
+assert(sample=="ééé")
+assert(b64=="w6nDqcOp" AND url==b64 AND hex=="c3a9c3a9c3a9" AND size==20)
+var star:(string)="🌟"
+for(i:(int)=0,i<5,i++):{
+    url=star.smanip.encode("BASE64-URL")
+    hex=star.smanip.encode("HEX")
+}
+assert(url=="8J-Mnw==" AND hex=="f09f8c9f")
+var a:(string)="f"
+for(i:(int)=0,i<2,i++):{a=a.smanip.encode("base64")}
+assert(a=="Wmc9PQ==")
+var mode:(string)="hex"
+for(i:(int)=0,i<3,i++):{hex=star.smanip.encode(mode)}
+assert(hex=="f09f8c9f")
+var unchanged:(string)="keep"
+for(i:(int)=0,i<0,i++):{unchanged=star.smanip.encode("hex")}
+assert(unchanged=="keep")
+var raw:(bytes)="".smanip.encode("utf8")
+for(i:(int)=0,i<2,i++):{raw=star.smanip.encode("utf8")}
+assert(raw=="[240,159,140,159]".smanip.bytes())
+var error_seen:(bool)=FALSE
+try:{for(i:(int)=0,i<1,i++):{hex=star.smanip.encode("invalid")}}except():{error_seen=TRUE}
+assert(error_seen)
+lumlan.cprint("typed codecs OK\n")

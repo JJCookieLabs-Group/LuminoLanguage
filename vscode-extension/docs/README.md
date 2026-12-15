@@ -1,4 +1,4 @@
-# Lumino documentation — 2.4.51 branch
+# Lumino documentation — 2.5.0
 
 The authoritative, current documentation for the Lumino native LVM branch is maintained at the repository root:
 

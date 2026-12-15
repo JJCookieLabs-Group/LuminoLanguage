@@ -1,6 +1,8 @@
-# Native modules — experimental SDK (Lumino 2.4.51 branch)
+> Lumino 2.5.0 retains the RC5 HPE private ABI identifier, `lumino-private-6-adt-qma-cxx23-rc5-hpe`. Matching SDK, compiler and dependencies are required.
 
-The Lumino 2.4.51 branch can load a DLL on Windows or an SO on Linux after LPM installs it into the shared packages directory. `lumWebsite` is the reference implementation. A native package is not embedded in the interpreter. It is loaded when initialized or selectively imported; library handles remain loaded until process exit.
+# Native modules — Lumino 2.5.0 SDK
+
+Lumino 2.5.0 can load a DLL on Windows or an SO on Linux after LPM installs it into the shared packages directory. `lumWebsite` is the reference implementation. A native package is not embedded in the interpreter. It is loaded when initialized or selectively imported; library handles remain loaded until process exit.
 
 The preview ABI shares C++ objects, not a stable C ABI. Build against the exact engine headers, GCC version, Boost version, libstdc++ version, architecture and standard library ABI. Windows ships shared GCC runtime DLLs beside lumino.exe; keep them together. Future SDK versions may break binary compatibility. macOS is not supported by this preview.
 

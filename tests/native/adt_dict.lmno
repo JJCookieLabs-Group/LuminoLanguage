@@ -1,0 +1,95 @@
+addm //lumlan//
+lumlan.init()
+dict d
+d[5]=0
+d[2]=11
+d[100]=8
+d[5]=7
+assert(d.len()==3)
+assert(d.find(5)==0)
+assert(d.find(2)==1)
+assert(d.find(100)==2)
+assert(NOT (4 in d))
+assert(d.keys()==[5,2,100])
+dict dense
+for(i:(int)=0,i<300,i++):{dense[i]=i}
+var total:(int)=0
+for(i:(int)=0,i<300,i++):{dense[i]=dense[i]+2 total+=dense[i]}
+assert(total==45450)
+assert(dense[0]==2)
+assert(dense[299]==301)
+var alias:(dct)=dense
+alias[7]=99
+assert(dense[7]==99)
+dense[-1]=0
+dense[99999999]=19
+assert(dense[-1]==0)
+assert(dense[99999999]==19)
+assert(dense.find(-1)==300)
+assert(dense.find(99999999)==301)
+assert(dense[0]==2)
+dense[7.0]=8
+assert(dense[7]==8)
+dense[7]="mixed"
+assert(dense[7]=="mixed")
+dense[2**100]=42
+assert(dense[2**100]==42)
+assert(dense.del(7)=="mixed")
+assert(NOT (7 in dense))
+dict wide
+wide[0]=9223372036854775807
+var s:(int)=0
+for(i:(int)=0,i<3,i++):{var k:(int)=0 wide[k]=wide[k]+1 s+=wide[k]}
+assert(wide[0]==9223372036854775810)
+assert(s==27670116110564327427)
+dict missing
+missing[0]=0
+var caught:(int)=0
+try:{for(i:(int)=0,i<3,i++):{missing[i]=missing[i]+1}}except():{caught++}
+assert(caught==1)
+assert(missing[0]==1)
+assert(missing.len()==1)
+set items:(int)
+items.add(63)
+items.add(0)
+items.add(64)
+assert(items.find(64)==2)
+assert(items.find(0)==1)
+assert(NOT (1 in items))
+items.add(-5)
+assert(items.find(-5)==3)
+assert(63 in items)
+lumlan.cprint("ADT dictionary OK\n")
+dict textkeys
+textkeys["a"]=0
+textkeys["b"]=9223372036854775807
+var key:(string)="a"
+var textsum:(int)=0
+for(i:(int)=0,i<300,i++):{textkeys[key]=textkeys[key]+1 textsum+=textkeys[key]}
+assert(textkeys["a"]==300)
+assert(textsum==45150)
+key="b"
+for(i:(int)=0,i<2,i++):{textkeys[key]=textkeys[key]+1}
+assert(textkeys["b"]==9223372036854775809)
+key="missing"
+try:{for(i:(int)=0,i<2,i++):{textkeys[key]=textkeys[key]+1}}except():{caught++}
+assert(caught==2)
+assert(NOT ("missing" in textkeys))
+assert(textkeys.keys()==["a","b"])
+lumlan.cprint("ADT string update OK\n")
+^ Dense capacity/bitmap boundaries after reducing initial capacity. ^
+dict boundary
+boundary[15]=1
+boundary[0]=2
+boundary[16]=3
+boundary[31]=4
+boundary[32]=5
+boundary[63]=6
+boundary[64]=7
+boundary[15]=9
+assert(boundary.keys()==[15,0,16,31,32,63,64])
+assert(boundary[15]==9 AND boundary[0]==2 AND boundary[16]==3 AND boundary[64]==7)
+assert(boundary.find(32)==4 AND NOT (62 in boundary))
+boundary[-3]=8
+assert(boundary.keys()==[15,0,16,31,32,63,64,-3])
+assert(boundary[64]==7 AND boundary[-3]==8)

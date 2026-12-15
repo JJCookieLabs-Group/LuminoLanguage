@@ -1,3 +1,5 @@
+> 2.5.0-rc1: C++23 runtime, based on the 2.4.56 language. Historical version labels below describe the original documentation. Rebuild native extensions with the matching beta SDK and compiler.
+
 > Dev3: install the matching `lumWebsite` native package before running the examples. It is not built into lumino.exe.
 
 # lumWebsite — native 2.3-dev2 preview

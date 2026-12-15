@@ -1,0 +1,34 @@
+addm //lumlan//
+lumlan.init()
+var s:(int)=0
+var b:(int)=8
+for(i:(int)=0,i<b,i++):{var j:(int)=i*2 j+=1 s+=j b-=1}
+assert(s==16)
+var total:(int)=0
+for(i:(int)=0,i<10,i++):{for(j:(int)=0,j<i,j++):{var k:(int)=i+j total+=k}}
+assert(total==405)
+var a:(string)="abc"
+var z:(string)="def"
+var score:(int)=0
+for(i:(int)=0,i<10,i++):{if(a!=z):{score++} if(a=="abc"):{score+=2}}
+assert(score==30)
+for(i:(int)=0,i<4,i++):{if(a=="abc"):{score++} a="def"}
+assert(score==31)
+var d:(dct)={}
+for(i:(int)=0,i<129,i++):{d[i]=i*2}
+d[7]=19
+d[300]=7
+d[-2]=17
+assert(d[128]==256)
+assert(d[7]==19)
+assert(d[300]==7)
+assert(d[-2]==17)
+var overflow:(int)=9223372036854775806
+for(i:(int)=0,i<3,i++):{overflow+=2}
+assert(overflow==9223372036854775812)
+var x:(int)=0
+try:{for(i:(int)=0,i<10,i++):{x+=1 var q:(int)=1/%(5-i)}}except():{pass}
+assert(x==6)
+lumlan.defin("recursive sum",(n:(int)),int):{if(n<=0):{return 0} return n+function("recursive sum",(n-1,))}
+assert(function("recursive sum",(100,))==5050)
+lumlan.cprint("RC2 OK\n")
