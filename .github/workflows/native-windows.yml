@@ -32,6 +32,7 @@ on:
       - 'tests/lpm-test.cmake'
       - 'tests/run-filemgr.cmake'
       - 'CMakeLists.txt'
+      - 'studio/**'
       - 'tests/native/**'
       - 'tests/benchmarks/**'
       - '.github/workflows/native-windows.yml'
@@ -68,6 +69,12 @@ jobs:
           ./dist/lpm.exe --version
           objdump -p dist/lpm.exe | grep 'DLL Name'
           objdump -p dist/lumino.exe | grep 'DLL Name' || true
+      - name: Lumino Studio 2.0 self-test
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Join-Path $PWD 'dist/LuminoStudio.exe') -ArgumentList '--self-test' -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); throw 'Studio self-test timed out' }
+          if ($p.ExitCode -ne 0) { throw "Studio self-test failed: $($p.ExitCode)" }
       - name: RC4 oracle and native website integration tests
         shell: pwsh
         run: |
@@ -99,5 +106,5 @@ jobs:
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-2.5.0-rc5-Optimized-LVM-windows-x64
+          name: LuminoStudio-2.0-RC5-LLE-Windows-x64
           path: dist/
