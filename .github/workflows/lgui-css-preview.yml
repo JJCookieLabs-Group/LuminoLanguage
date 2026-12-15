@@ -1,0 +1,47 @@
+name: LGUI 2.0 CSS preview
+on:
+  push:
+    branches: [lgui-2.0-css-preview]
+    paths:
+      - 'modules/LGUI/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/lgui-css-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable-css:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -Wall -Wextra -pedantic modules/LGUI/test_css.cpp -o /tmp/lgui-css-test && /tmp/lgui-css-test
+  windows-build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-boost
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+      - shell: msys2 {0}
+        run: |
+          cmake -S . -B build-lgui -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-lgui --target LGUI lgui_css_test lumino lpm -j 2
+          ./build-lgui/lgui_css_test.exe
+          export PATH="$PWD/build-lgui:$PATH"
+          export LUMINO_HOME="$(cygpath -w "$PWD/lgui-test-home")"
+          mkdir -p lg-ui-package
+          cp build-lgui/LGUI.dll modules/LGUI/package.json lg-ui-package/
+          (cd lg-ui-package && lpm build && lpm install ./LGUI-2.0.0-windows-x64.lmpkg)
+          lumino check modules/LGUI/test_css.lmno
+          lumino modules/LGUI/test.lmno
+          lumino modules/LGUI/test_css.lmno
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LGUI-css-preview-windows
+          path: lg-ui-package/*.lmpkg
