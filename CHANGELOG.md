@@ -1,3 +1,10 @@
+## 2.5.0-rc5 — Conservative HPE integration
+
+- Restore the RC3 typed LVM exactly, removing the RC4 MulAddHint and dictionary-accumulator instruction fusions.
+- Retain RC4 implicit consecutive-key storage, multi-module imports, initialization, aliases, and all regression tests.
+- Keep the RC3 HPE call selector; its fused execution path is the same as RC2.
+- Rebuild native extensions with the matching RC5 SDK. Performance must be measured again on Windows.
+
 ## 2.5.0-rc4 — Multi-module syntax
 
 - `addm //m1, m2, m3//` with optional named aliases.

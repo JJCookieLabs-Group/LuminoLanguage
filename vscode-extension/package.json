@@ -1,8 +1,8 @@
 {
   "name": "lumino-syntax",
   "displayName": "Lumino Language",
-  "description": "Lumino 2.5.0-rc4 native LVM/LVS language support, run/check .lmno, rescon monitoring, LPM 0.2 and native SDK",
-  "version": "2.5.0-rc4",
+  "description": "Lumino 2.5.0-rc5 native LVM/LVS language support, run/check .lmno, rescon monitoring, LPM 0.2 and native SDK",
+  "version": "2.5.0-rc5",
   "publisher": "jjcookielabs",
   "engines": {
     "vscode": "^1.85.0"

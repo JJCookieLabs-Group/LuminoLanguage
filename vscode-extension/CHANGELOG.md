@@ -1,3 +1,7 @@
+## 2.5.0-rc5
+
+- RC5 runtime compatibility; retain RC4 grouped module syntax highlighting and completion.
+
 ## 2.5.0-rc4 — HPE dense dictionary and integer fusion
 
 - Implicit consecutive integer keys; allocate order/occupancy only on transition to a nonconsecutive dictionary.

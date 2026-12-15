@@ -1,9 +1,9 @@
 # Lumino — Native programming language
 
-**Lumino 2.5.0-rc4 development snapshot** · Native C++23 runtime · LuminoVM (LVM) · Lumino Value System (LVS) · `.lmno` programs
+**Lumino 2.5.0-rc5 development snapshot** · Native C++23 runtime · LuminoVM (LVM) · Lumino Value System (LVS) · `.lmno` programs
 
 > Write. Run. Create.  
-> This experimental release candidate builds on RC3 HPE, retaining both compact call engines and adding implicit consecutive-key storage plus checked typed-instruction fusions. **2.5.0-rc4 is the runtime and VS Code extension version**; the engine's historical documentation/version strings may use different development labels. This branch is a preview, not a stability promise.
+> This experimental release candidate restores the RC3 typed LVM, retains both compact call engines, and keeps RC4 implicit consecutive-key storage and grouped module syntax. **2.5.0-rc5 is the runtime and VS Code extension version**; the engine's historical documentation/version strings may use different development labels. This branch is a preview, not a stability promise.
 
 Lumino is an experimental programming language with typed variables, arbitrary-precision integers, explicit module imports, first-class functions and classes, and a native bytecode VM. It runs **without a Python interpreter**. Lumino focuses on explicit language constructs, native extensibility and observable execution.
 
@@ -33,7 +33,7 @@ For a standalone comparison of the 27 operations, run `lumino tests/benchmarks/b
 | **QMA / CLVS-ADT** | Exact quoted member names; adaptive integer dictionaries/sets and fused updates. |
 | **Built-in modules** | `lumlan`, `math`, `random`, `time`, `filemgr`, `OS`, `smanip` and `rescon`. |
 | **lumWebsite** | Optional native module installed separately through LPM; local development HTTP and static HTML export. |
-| **VS Code 2.5.0-rc4** | Syntax highlighting, run/check commands and running an individual saved `.lmno` file without a folder. |
+| **VS Code 2.5.0-rc5** | Syntax highlighting, run/check commands and running an individual saved `.lmno` file without a folder. |
 
 The VM is **not a JIT** and does not produce persistent bytecode files; performance depends on workload. Native modules run with the user's privileges and are not sandboxed.
 

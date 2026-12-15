@@ -149,7 +149,7 @@ if(BUILD_TESTING)
   add_test(NAME smanip_encode_generic COMMAND lumino "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/smanip_encode.lmno")
   set_tests_properties(smanip_encode_generic PROPERTIES ENVIRONMENT "LUMINO_VM=0" TIMEOUT 15)
   add_test(NAME version COMMAND lumino --version)
-  set_tests_properties(version PROPERTIES PASS_REGULAR_EXPRESSION "2[.]5[.]0-rc4")
+  set_tests_properties(version PROPERTIES PASS_REGULAR_EXPRESSION "2[.]5[.]0-rc5")
 endif()
 if(BUILD_TESTING)
   add_test(NAME lpm_integration COMMAND ${CMAKE_COMMAND}
