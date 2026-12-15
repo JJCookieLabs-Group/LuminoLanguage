@@ -38,6 +38,7 @@ static HMODULE rich;
 static HANDLE inputThread=nullptr;
 static bool testing=false;
 static fs::path home,document;
+static wstring runtimeLabel=L"Lumino";
 static bool dirty=false,painting=false,highlightPending=false;
 static int fontSize=16;
 static HANDLE child=nullptr,pipeRead=nullptr,pipeInput=nullptr,childJob=nullptr;
@@ -80,7 +81,7 @@ static void statusText(const wstring& message=L""){
     auto line=SendMessageW(editor,EM_EXLINEFROMCHAR,0,sel.cpMin);
     auto start=SendMessageW(editor,EM_LINEINDEX,line,0);
     wstring pos=L"Ln: "+std::to_wstring(line+1)+L"   Col: "+std::to_wstring(sel.cpMin-start+1);
-    wstring info=message.empty()?L"UTF-8  |  Lumino 2.4.56":message;
+    wstring info=message.empty()?L"UTF-8  |  "+runtimeLabel:message;
     SendMessageW(status,SB_SETTEXTW,0,reinterpret_cast<LPARAM>(info.c_str()));
     SendMessageW(status,SB_SETTEXTW,1,reinterpret_cast<LPARAM>(pos.c_str()));
 }
@@ -377,7 +378,7 @@ static void command(int id){
     case FIND:openFind();break;
     case CHECK:launch(true);break;case RUN:launch(false);break;case STOP:stopChild();break;case SHELL:launch(false,true);break;case SHOWSHELL:showShell();break;case NATIVECONSOLE:external(false);break;case LPM:external(true);break;case CLEAR:captured.clear();outputTruncated=false;showOutput();break;
     case ZOOMIN:case ZOOMOUT:{fontSize=std::clamp(fontSize+(id==ZOOMIN?1:-1),10,32);SendMessageW(editor,EM_SETZOOM,fontSize,16);SendMessageW(output,EM_SETZOOM,fontSize,16);break;}
-    case ABOUT:MessageBoxW(mainWindow,L"Lumino Studio 2.0 — Classic\nNative C++ / Win32 / RichEdit\nLumino 2.4.56 included.",L"About",MB_OK);break;
+    case ABOUT:{wstring about=L"Lumino Studio 2.0 — Classic\nNative C++ / Win32 / RichEdit\nRuntime: "+runtimeLabel;MessageBoxW(mainWindow,about.c_str(),L"About",MB_OK);break;}
     }
 }
 static LRESULT CALLBACK wnd(HWND h,UINT m,WPARAM w,LPARAM l){
@@ -411,6 +412,12 @@ static LRESULT CALLBACK wnd(HWND h,UINT m,WPARAM w,LPARAM l){
 int WINAPI wWinMain(HINSTANCE h,HINSTANCE,LPWSTR,int show){
     instance=h;using DPI=BOOL(WINAPI*)(HANDLE);auto dpi=reinterpret_cast<DPI>(GetProcAddress(GetModuleHandleW(L"user32.dll"),"SetProcessDpiAwarenessContext"));if(dpi)dpi(reinterpret_cast<HANDLE>(static_cast<INT_PTR>(-4)));
     wchar_t exe[32768]{};DWORD len=GetModuleFileNameW(nullptr,exe,32768);if(!len||len>=32768)return 1;home=fs::path(exe).parent_path();
+    // Portable builds optionally declare their bundled runtime version here.
+    std::ifstream versionFile(home/L"runtime-version.txt",std::ios::binary);
+    char version[81]{};if(versionFile.getline(version,sizeof(version))){
+        string v(version);if(!v.empty()&&v.back()=='\r')v.pop_back();
+        if(!v.empty()&&v.find_first_not_of("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.-_")==string::npos)runtimeLabel=L"Lumino "+decode(v,true);
+    }
     SetEnvironmentVariableW(L"LUMINO_HOME",home.c_str());DWORD size=GetEnvironmentVariableW(L"PATH",nullptr,0);wstring path(size,L'\0');if(size){GetEnvironmentVariableW(L"PATH",path.data(),size);path.resize(wcslen(path.c_str()));}path=home.wstring()+L";"+path;SetEnvironmentVariableW(L"PATH",path.c_str());
     rich=LoadLibraryW(L"Msftedit.dll");if(!rich){error(L"Windows RichEdit is unavailable.");return 1;}
     INITCOMMONCONTROLSEX cc{sizeof(cc),ICC_STANDARD_CLASSES|ICC_BAR_CLASSES};InitCommonControlsEx(&cc);
@@ -425,7 +432,7 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,LPWSTR,int show){
     if(sx+sw>mi.rcWork.right)sx=std::max(mi.rcWork.left,mi.rcWork.right-sw);
     if(sy+sh>mi.rcWork.bottom)sy=std::max(mi.rcWork.top,mi.rcWork.bottom-sh);
     shellWindow=CreateWindowExW(0,sc.lpszClassName,L"Lumino Shell",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,sx,sy,sw,sh,nullptr,shellMenus(),h,nullptr);
-    if(!shellWindow){DestroyWindow(w);return 1;}fonts();highlight();shellLayout();captured="Lumino 2.4.56 | Lumino Studio Shell\n";showOutput();
+    if(!shellWindow){DestroyWindow(w);return 1;}fonts();highlight();shellLayout();captured=encode(runtimeLabel)+" | Lumino Studio Shell\n";showOutput();
     int argc=0;auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);if(argv&&argc>1&&wstring(argv[1])==L"--self-test"){LocalFree(argv);int result=selfTest();DestroyWindow(w);FreeLibrary(rich);return result;}if(argv&&argc>1)openFile(fs::path(argv[1]));if(argv)LocalFree(argv);
     ACCEL keys[]={{FVIRTKEY|FCONTROL,'N',NEW},{FVIRTKEY|FCONTROL,'O',OPEN},{FVIRTKEY|FCONTROL,'S',SAVE},{FVIRTKEY|FCONTROL|FSHIFT,'S',SAVEAS},{FVIRTKEY|FCONTROL,'F',FIND},{FVIRTKEY,VK_F4,CHECK},{FVIRTKEY,VK_F5,RUN},{FVIRTKEY,VK_F6,STOP},{FVIRTKEY|FCONTROL,VK_OEM_PLUS,ZOOMIN},{FVIRTKEY|FCONTROL,VK_OEM_MINUS,ZOOMOUT}};
     auto accel=CreateAcceleratorTableW(keys,sizeof(keys)/sizeof(keys[0]));ShowWindow(w,show);UpdateWindow(w);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){if(findWindow&&IsDialogMessageW(findWindow,&msg))continue;HWND root=GetAncestor(msg.hwnd,GA_ROOT);if(root==shellWindow){if(msg.message==WM_KEYDOWN&&msg.wParam==VK_F6){stopChild();continue;}TranslateMessage(&msg);DispatchMessageW(&msg);}else if(!TranslateAcceleratorW(w,accel,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}}DestroyAcceleratorTable(accel);FreeLibrary(rich);return int(msg.wParam);
