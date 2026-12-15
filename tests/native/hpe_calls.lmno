@@ -1,0 +1,16 @@
+addm //lumlan//
+lumlan.init()
+lumlan.defin("plain",(a:(int),b:(int)),int):{if(a<b):{return a+b} return a*b}
+lumlan.defin("fused",(n:(int)),int):{if(n<2):{return n} return function("fused",(n-1,))+function("fused",(n-2,))}
+lumlan.defin("default add",(a:(int),b:(int).default(5)),int):{if(a<b):{return a+b} return a-b}
+assert(function("plain",(3,4))==7)
+assert(function("plain",(4,3))==12)
+assert(function("fused",(15,))==610)
+assert(function("default add",(3,))==8)
+assert(function("default add",(10,))==5)
+assert(function("plain",(9223372036854775807,2))==18446744073709551614)
+assert(function("plain",(100000000000000000000,2))==200000000000000000000)
+var total:(int)=0
+for(i:(int)=0,i<100,i++):{total+=function("plain",(i,100-i))}
+assert(total==89575)
+lumlan.cprint("HPE call parity OK\n")

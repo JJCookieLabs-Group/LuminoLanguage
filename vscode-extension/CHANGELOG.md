@@ -1,3 +1,10 @@
+## 2.5.0-rc3 — experimental HPE
+
+- Integrate the original compact LCE and RC2 fused LCE in one engine.
+- Select by eligible instruction shape; retain diagnostic legacy/fused modes.
+- Add filemgr timeout diagnostics and six HPE parity tests.
+- Native private ABI changes; rebuild native extensions.
+
 ## 2.5.0-rc2 — register and branch improvements
 
 - Fuse checked integer backedges with their less-than condition.

@@ -1,9 +1,10 @@
 #pragma once
+#include "lce_legacy.hpp"
 // Pure integer functions use a checked, allocation-free local stack.
 namespace lce {
 enum class Op:uint8_t {Constant,Local,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,Eq,Ne,Branch,Jump,Self,Return,LocalAdd,LocalSub,LocalMul,LocalLess,LocalLessEq,LocalGreater,LocalGreaterEq,LocalEq,LocalNe,LocalLessBranch,LocalLessEqBranch,LocalGreaterBranch,LocalGreaterEqBranch,LocalEqBranch,LocalNeBranch};
 struct Ins {Op op; int64_t operand=0; uint8_t local=0; uint16_t target=0;};
-struct Code {vector<Ins> ins;vector<int64_t> defaults;size_t required=0,arity=0;bool recursive=false;};
+struct Code {shared_ptr<const lce_legacy::Code> legacy;vector<Ins> ins;vector<int64_t> defaults;size_t required=0,arity=0;bool recursive=false;};
 struct Compiler {
     string name;vector<string> params;Code code;
     void emit(Op op,int64_t n=0){code.ins.push_back({op,n});}
@@ -47,7 +48,13 @@ struct Compiler {
             if(cond){ends.push_back(code.ins.size());emit(Op::Jump);code.ins[branch].operand=code.ins.size();}}
         for(auto j:ends)code.ins[j].operand=code.ins.size();
     }return true;}
-    shared_ptr<const Code> compile(N n){if(n->k()!="def"||n->names.empty()||n->names[0]!="int")return nullptr;name=n->t;bool optional=false;
+    shared_ptr<const Code> compile(N n){
+        const char* mode=std::getenv("LUMINO_HPE_CALLS");
+        if(mode&&string(mode)=="legacy"){
+            auto old=lce_legacy::Compiler().compile(n);if(!old)return nullptr;
+            code.legacy=std::move(old);code.recursive=code.legacy->recursive;code.required=code.legacy->required;code.arity=code.legacy->arity;return make_shared<Code>(std::move(code));
+        }
+if(n->k()!="def"||n->names.empty()||n->names[0]!="int")return nullptr;name=n->t;bool optional=false;
         for(auto& p:n->a()[0]->a()){
             if(p->names!=vector<string>{"int"}||p->t==name||has(params,p->t)||params.size()>=16)return nullptr;
             params.push_back(p->t);int64_t v=0;
@@ -60,10 +67,18 @@ struct Compiler {
                 a.op=static_cast<Op>(static_cast<unsigned>(Op::LocalLessBranch)+static_cast<unsigned>(a.op)-static_cast<unsigned>(Op::LocalLess));a.target=static_cast<uint16_t>(b.operand);
             }
         }
+        // For functions with no fused operation, retain the original compact instruction layout.
+        // Both kernels have the same guarded integer semantics; do not dispatch by function name.
+        if(!(mode&&string(mode)=="fused")&&std::none_of(code.ins.begin(),code.ins.end(),[](const Ins& i){return i.op>=Op::LocalAdd;})){
+            auto old=make_shared<lce_legacy::Code>();old->arity=code.arity;old->required=code.required;old->recursive=code.recursive;old->defaults=code.defaults;
+            old->ins.reserve(code.ins.size());for(const auto& i:code.ins)old->ins.push_back({static_cast<lce_legacy::Op>(i.op),i.operand});
+            code.legacy=std::move(old);vector<Ins>().swap(code.ins);
+        }
         return make_shared<Code>(std::move(code));}
 };
 // Pure speculative execution can retry safely in the boxed VM on overflow.
 inline bool execute(const Code& c,const A& args,int64_t& result){
+    if(c.legacy)return lce_legacy::execute(*c.legacy,args,result);
 #if defined(__GNUC__) || defined(__clang__)
     if(args.size()<c.required||args.size()>c.arity)return false;
     constexpr size_t value_limit=8192,frame_limit=256;
