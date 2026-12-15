@@ -1,3 +1,70 @@
+# LGUI 2.0.0 — CSS preview (unreleased)
+
+Development branch based on Lumino 2.4.56 (C++17). The Win32 backend retains the existing controls and function signatures, with CSS styling and responsive layout added. There is no Chromium, WebView, Electron or editor-specific widget.
+
+## Build and try (Windows x64, matching MSYS2 UCRT64 compiler and Boost)
+
+From the repository root in UCRT64:
+
+```sh
+g++ -std=c++17 -O2 -shared -I. modules/LGUI/LGUI.cpp -o modules/LGUI/LGUI.dll -lcomctl32 -lcomdlg32 -lgdi32 -luser32 -lws2_32 -lmswsock
+g++ -std=c++17 -O0 -I modules/LGUI modules/LGUI/test_css.cpp -o css_test.exe
+./css_test.exe
+cd modules/LGUI
+lpm build
+lpm install ./LGUI-2.0.0-windows-x64.lmpkg
+lumino test.lmno
+lumino test_css.lmno
+cd examples/css
+lumino main.lmno
+```
+
+Use the **matching** 2.4.56 engine/toolchain; installing this preview locally replaces LGUI in that LPM home. For isolated tests set LUMINO_HOME to a fresh directory first. To restore the stable package use lpm install LGUI@1.2.0. Do not publish the preview until Windows integration and DPI checks pass.
+
+CMake targets: LGUI (Windows only), lgui_css_test (portable).
+
+## New API
+
+| Function | Description |
+|---|---|
+| loadCSS(path) | Read a UTF-8 CSS file relative to the working directory. Replaces stylesheet. |
+| setCSS(text) | Parse and replace CSS from a string; may run before window(). |
+| clearCSS() | Remove custom rules and recompute layout. |
+| setId(handle,id) | Unique case-sensitive CSS ID; empty string clears. |
+| addClass(handle,name), removeClass(handle,name) | Add/remove a CSS class. |
+| getComputedStyle(handle) | Dictionary of matching declarations and inherited text properties. |
+| getBounds(handle) | (x,y,width,height) relative to client area, in logical pixels. |
+| getDPI() | Current window DPI. |
+| getWindowSize() | Client width and height in logical pixels. |
+| getScreenSize() | Current monitor work-area size in logical pixels. |
+| maximize(), restore() | Maximize or restore window. |
+| onResize(callback[,params]) | Bind resize callback; VOID unbinds. Resize event uses ID 0. |
+
+All existing controls, callback semantics, file dialogs, timers and handles remain available. Coordinates now use 96-DPI logical pixels, scaled for the current monitor. Windows 10/11 per-monitor v2 thread context is requested dynamically, with fallback on unsupported systems. Test actual multi-monitor behavior before release.
+
+## CSS subset
+
+- Selectors: universal *, control type, #id, .class, simple compound selectors, comma groups; specificity and source order.
+- Pseudo-classes: hover, active (buttons), focus, disabled, checked (checkbox/radio). Dynamic state rules affect colors and button paint; font and geometry use the base state.
+- Window background, inherited font-family (single family), font-size (logical px), font-weight, color.
+- Native label/input/textarea text and background colors, with OS-dependent behavior for other standard controls.
+- Owner-drawn buttons: colors, border-radius, border-width, border-color, border shorthand (solid/none), horizontal padding, text-align.
+- Root-level flex row/column with padding (single value), gap, align-items center/stretch. No nested flex, flex-grow, wrap or justify-content yet.
+- width/height, min/max width/height, left/top/right/bottom, position:absolute, px and percentage lengths. Absolute position remains default; CSS overrides the stored legacy geometry. Opposite-edge anchors resize on WM_SIZE.
+- Comments and quoted values. Invalid selector syntax/declarations are rejected. Unsupported properties are ignored by rendering; they may still appear in getComputedStyle.
+
+Example: see examples/css/main.lmno and style.css. The first CSS renderer uses native Win32 controls and GDI owner-drawn buttons with ClearType fonts. It is not Direct2D/DirectWrite yet and is not a full browser CSS implementation.
+
+Not yet implemented: nested containers/panel API, images/canvas/table/tree/menu/tabs, shadows, gradients, opacity, animations, transitions, full flexbox, accessibility audit, macOS/Linux backend. No custom code editor component is planned as a dependency.
+
+## Validation status
+
+Source preview only. Portable parser tests and native GUI integration test included. Do not claim successful Windows execution or publish to the online registry before actual validation.
+
+---
+
+## LGUI 1.x API reference (historical)
+
 # LGUI 1.1.0 — Lumino Graphical User Interface
 
 Native Windows x64 module, C++17 and Win32. Requires matching Lumino 2.3-dev3/LPM 0.2 ABI. No Python or browser at runtime.
