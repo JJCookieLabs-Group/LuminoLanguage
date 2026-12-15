@@ -2,6 +2,8 @@
 
 **Lumino Studio 2.0 Classic** + **Lumino 2.5.0-rc5** (native C++23 engine).
 
+**Source-only distribution:** the editor GUI, runtime and LPM are all built locally; no precompiled LLE binaries are included or distributed by the CI workflow.
+
 Windows x64: clone this branch, install the MSYS2 UCRT64 toolchain described below, then run:
 
 ```powershell
@@ -11,7 +13,7 @@ cmd /c compile.bat
 .\dist\LuminoStudio.exe
 ```
 
-The build installs Studio, the RC5 engine, LPM, DLLs and internal packages together in `dist/`. The graphical editor uses Win32/RichEdit and requires no Python or browser. F4 checks syntax; F5 runs a saved Lumino program; F6 stops it.
+The build compiles Studio itself from `studio/editor.cpp` (native C++17), then installs Studio, the RC5 engine, LPM, DLLs and internal packages together in `dist/`. The graphical editor uses Win32/RichEdit and requires no Python or browser. F4 checks syntax; F5 runs a saved Lumino program; F6 stops it.
 
 To run the editor's automated self-test from PowerShell:
 
