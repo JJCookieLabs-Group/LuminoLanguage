@@ -51,6 +51,23 @@ else()
   target_link_libraries(lumWebsite PRIVATE PkgConfig::LPM_DEPS)
 endif()
 install(TARGETS lumino lpm RUNTIME DESTINATION .)
+
+# LLE (Lumino Local Editor): Windows-native Lumino Studio 2.0.
+if(WIN32)
+  add_executable(LuminoStudio WIN32 studio/editor.cpp)
+  set_target_properties(LuminoStudio PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+  target_link_libraries(LuminoStudio PRIVATE comctl32 comdlg32 gdi32 user32 shell32 ole32)
+  if(MINGW)
+    target_compile_options(LuminoStudio PRIVATE -municode)
+    target_link_options(LuminoStudio PRIVATE -municode)
+  elseif(MSVC)
+    target_compile_options(LuminoStudio PRIVATE /utf-8)
+  endif()
+  install(TARGETS LuminoStudio RUNTIME DESTINATION .)
+  install(FILES studio/Launch.bat studio/hello.lmno studio/runtime-version.txt
+    studio/README-Studio.md DESTINATION .)
+endif()
+
 install(DIRECTORY packages/int DESTINATION packages)
 install(DIRECTORY DESTINATION packages/ext)
 install(TARGETS lumWebsite LIBRARY DESTINATION native-build RUNTIME DESTINATION native-build)
