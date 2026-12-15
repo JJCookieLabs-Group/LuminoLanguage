@@ -1,0 +1,25 @@
+addm //lumlan// as //ll//
+addm //LGUI// as //gui//
+ll.init()
+gui.init()
+gui.window("LGUI 2.0 | CSS demonstration",900,620)
+gui.loadCSS("style.css")
+var title:(int)=gui.label("Native Lumino applications",20,20,500,40)
+gui.setId(title,"title")
+var info:(int)=gui.label("Change the text or press the button.",20,70,500,32)
+var entry:(int)=gui.input("Hello Lumino",20,120,400,40)
+var area:(int)=gui.textarea("A general-purpose text area.",20,180,600,200)
+gui.addClass(area,"editor")
+var button:(int)=gui.button("Apply",20,440,140,44)
+gui.addClass(button,"primary")
+var closeButton:(int)=gui.button("Close",180,440,140,44)
+gui.addClass(closeButton,"secondary")
+ll.defin("apply",(),return:(VOID)):{
+    gui.setText(info,gui.getText(entry))
+}
+ll.defin("quitApp",(),return:(VOID)):{
+    gui.close()
+}
+gui.onClick(button,apply,())
+gui.onClick(closeButton,quitApp,())
+gui.mainloop()
