@@ -1,0 +1,22 @@
+/* Root-level vertical layout. All lengths are logical pixels. */
+window {
+    background-color: #111827;
+    color: #e5e7eb;
+    font-family: "Segoe UI";
+    font-size: 16px;
+    display: flex;
+    flex-direction: column;
+    padding: 24px;
+    gap: 12px;
+}
+#title { font-size: 28px; font-weight: bold; width: 100%; }
+label { width: 100%; }
+input, textarea { background-color: #1f2937; color: #f9fafb; width: 100%; }
+input:focus, textarea:focus { background-color: #263448; }
+.editor { font-family: "Consolas"; font-size: 17px; height: 40%; }
+button { background-color: #374151; color: #ffffff; border: 1px solid #4b5563; border-radius: 8px; width: 180px; height: 44px; padding: 10px 20px; }
+.primary { background-color: #2563eb; border: none; }
+.primary:hover { background-color: #3b82f6; }
+.primary:active { background-color: #1d4ed8; }
+button:disabled { background-color: #4b5563; color: #9ca3af; }
+.secondary:hover { background-color: #4b5563; }
