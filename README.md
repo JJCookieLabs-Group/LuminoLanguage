@@ -24,6 +24,16 @@ $p.ExitCode
 
 See [Studio documentation](studio/README-Studio.md) for all shortcuts and details. The engine sources below are inherited from RC5.
 
+### Uninstall LLE (Windows)
+
+Close the editor and running Lumino/LPM processes, then run from the repository root:
+
+```powershell
+.\uninstaller.bat
+```
+
+Confirm with `Y` to remove the generated `dist/` and `build-cxx23/` directories, this installation's user PATH entry and its matching shortcuts. **Back up any programs and external packages stored in those directories first.** The source repository, Git, MSYS2 and unrelated Lumino installations are kept. You can rebuild with `compile.bat` later.
+
 ---
 
 # Lumino — Native programming language
