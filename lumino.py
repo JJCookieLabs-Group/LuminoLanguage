@@ -605,6 +605,10 @@ def interactive(runtime=None):
     if runtime is None:
         runtime = Runtime()
     print(f"Lumino {VERSION} — Interactive console")
+    print("Copyright (c) 2026 JJCookieLabs")
+    print("Licensed under the Apache License, Version 2.0 (Apache-2.0)")
+    print("https://www.apache.org/licenses/LICENSE-2.0")
+    print()
     print("Type exit() or quit() to exit. Ctrl+C cancels input.")
     pending = []
     while True:
