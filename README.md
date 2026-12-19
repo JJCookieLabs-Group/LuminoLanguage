@@ -77,7 +77,7 @@ The extension source is under [`vscode-extension/`](vscode-extension/). On trust
 
 ## Documentation
 
-- **[Programming guide (French, 2.4.51)](Guide-Lumino.md)** — learn syntax step by step.
+- **[Programming guide (French, 2.5.0)](Guide-Lumino.md)** — learn syntax step by step.
 - **[Language reference](LANGUAGE.md)** — expressions, data, functions and modules.
 - **[Playground](playground/)** and [playground instructions](playground/README.md).
 - **[VM & values](LVS.md)** · **[Resource control](RESCON.md)** · **[Package manager](LPM.md)**.
