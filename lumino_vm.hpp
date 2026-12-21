@@ -5,9 +5,9 @@ namespace lumino_vm {
 inline bool enabled(){const char* e=std::getenv("LUMINO_VM");return !e||string(e)!="0";}
 // Detached specialization recipe. Constructed at the source compilation boundary.
 struct Recipe;using R=shared_ptr<Recipe>;
-struct Recipe {string kind,t;vector<R> children;vector<string> names;const string& k() const{return kind;}const vector<R>& a() const{return children;}};
+struct Recipe {string kind,t,u;vector<R> children;vector<string> names;const string& k() const{return kind;}const vector<R>& a() const{return children;}};
 inline R recipe(N n){
-    if(!n)return nullptr;auto r=make_shared<Recipe>();r->kind=n->k();r->t=n->t;r->names=n->names;
+    if(!n)return nullptr;auto r=make_shared<Recipe>();r->kind=n->k();r->t=n->t;r->u=n->u;r->names=n->names;
     for(auto& child:n->a())r->children.push_back(recipe(child));return r;
 }
 struct InlineFunction{vector<string> params;vector<R> defaults;R expression;};
@@ -29,6 +29,10 @@ struct Instruction {
 struct Plan {
     S context;
     vector<Instruction> code;
+    // Pending jumps are attached to the nearest matching lexical loop.
+    struct LoopControl {string kind;vector<size_t> breaks,continues;};
+    vector<LoopControl> loop_controls;
+
     vector<Reg> regs;
     vector<Binding*> bindings;
     vector<unsigned char> dirty;
@@ -347,17 +351,35 @@ struct Plan {
     bool false_branches(R n,vector<size_t>& branches){
         if(n&&n->k()=="bin"&&n->t=="AND"&&n->a().size()==2)
             return false_branches(n->a()[0],branches)&&false_branches(n->a()[1],branches);
+        // A constant condition requires no per-iteration truth test.
+        cpp_int number;
+        if(literal(n,number)||(n&&n->k()=="literal"&&(n->t=="TRUE"||n->t=="FALSE"||n->t=="VOID"||n->t=="NULL"))){
+            bool yes=n->k()=="literal"?n->t=="TRUE":number!=0;
+            if(!yes){branches.push_back(code.size());code.push_back({Op::Jump,0});}
+            return true;
+        }
         size_t branch;if(!condition(n,branch))return false;branches.push_back(branch);return true;
     }
     bool statement(R n){
         if(!n)return false;if(n->k()=="pass")return true;
         if(n->k()=="for"||n->k()=="while")return compile_loop(n,false);
+        if(n->k()=="jump"&&(n->t=="break"||n->t=="continue")){
+            for(auto it=loop_controls.rbegin();it!=loop_controls.rend();++it){
+                if(!n->u.empty()&&it->kind!=n->u)continue;
+                auto& pending=n->t=="break"?it->breaks:it->continues;
+                pending.push_back(code.size());code.push_back({Op::Jump,0});return true;
+            }
+            // A targeted exit can cross an unsupported enclosing loop; let
+            // the generic engine propagate that signal instead of guessing.
+            return false;
+        }
+
         if(n->k()=="if"){
             vector<size_t> ends;
             for(size_t i=0;i<n->a().size();i+=2){
                 vector<size_t> branches;bool test=bool(n->a()[i]);if(test&&!false_branches(n->a()[i],branches))return false;
                 for(auto& st:n->a()[i+1]->a())if(!statement(st))return false;
-                if(test){ends.push_back(code.size());code.push_back({Op::Jump,0});for(auto branch:branches)code[branch].d=code.size();}
+                if(test){if(i+2<n->a().size()){ends.push_back(code.size());code.push_back({Op::Jump,0});}for(auto branch:branches)code[branch].d=code.size();}
             }
             for(size_t j:ends)code[j].d=code.size();return true;
         }
@@ -423,6 +445,7 @@ struct Plan {
         }
         size_t top=code.size();vector<size_t> branches;
         if(!false_branches(n->a()[isfor?1:0],branches))return false;
+        loop_controls.push_back({isfor?"for":"while",{},{}});
         vector<string> locals;
         for(auto& st:n->a()[isfor?3:1]->a()){
             if(st->k()=="decl"){
@@ -440,12 +463,21 @@ struct Plan {
         }
         // Body declarations are not in scope in the for update expression.
         for(const auto& name:locals){slots.erase(name);string_slots.erase(name);}
+        // A for-continue must execute the update, unlike a while-continue.
+        size_t update=code.size();
         if(isfor&&!statement(n->a()[2]))return false;
-        // Fuse the final integer increment and the back-edge, retaining the
-        // original jump slot so existing branch targets remain valid.
-        if(isfor&&!code.empty()&&code.back().op==Op::Add){auto& last=code.back();last.op=code[top].op==Op::Less?Op::AddLoopLess:Op::AddJump;last.c=static_cast<uint32_t>(top);}
+        // Retain original instruction positions for all patched jump targets.
+        // Only fuse an actual body/update add, never a condition instruction.
+        if(code.size()>top&&code.back().op==Op::Add&&(!isfor||code.size()>update)){
+            auto& last=code.back();
+            last.op=code[top].op==Op::Less?Op::AddLoopLess:Op::AddJump;
+            last.c=static_cast<uint32_t>(top);
+        }
         code.push_back({Op::Jump,top});
         for(auto branch:branches)code[branch].d=static_cast<uint32_t>(code.size());
+        for(auto jump:loop_controls.back().breaks)code[jump].d=static_cast<uint32_t>(code.size());
+        for(auto jump:loop_controls.back().continues)code[jump].d=static_cast<uint32_t>(isfor?update:top);
+        loop_controls.pop_back();
         if(!outer&&isfor)slots.erase(n->a()[0]->t);
         return true;
     }

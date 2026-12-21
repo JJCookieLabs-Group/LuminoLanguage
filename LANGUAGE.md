@@ -52,7 +52,7 @@ while (j<5):{j++}
 while (TRUE):{break:<"while">}
 ~~~
 
-Targeted `break` and `continue`, `switch/case/default`, `try/except/finally`, `raise`, `assert` and `enum` are available.
+Bare and targeted `break` and `continue`, `switch/case/default`, `try/except/finally`, `raise`, `assert` and `enum` are available.
 
 ## Named functions and tuple arguments
 
@@ -177,7 +177,7 @@ for(i:(int)=0,i<10,i++):{
 
 The suffix `.default(expression)` declares a parameter fallback, evaluated when that argument is omitted using the existing default-argument semantics. The old `default(n:(int)=2)` syntax remains supported. The type notation `:(type)` is unchanged.
 
-A named return is checked against the enclosing function at parse time. `<"f">:return` returns without a value. Ordinary `return value` and `return` remain valid. For break and continue, the quoted target is either `"for"` or `"while"` and selects the nearest enclosing loop of that kind in the same function. The previous `break:<"for">` and `continue:<"while">` forms are retained. The change does not add arbitrary loop labels or bare break/continue.
+A named return is checked against the enclosing function at parse time. `<"f">:return` returns without a value. Ordinary `return value` and `return` remain valid. For break and continue, the quoted target is either `"for"` or `"while"` and selects the nearest enclosing loop of that kind in the same function. The previous `break:<"for">` and `continue:<"while">` forms are retained. Bare `break` and `continue` select the innermost enclosing loop, including foreach. A for-continue runs the update before the next test. Invalid targets and loop controls outside a loop are rejected. There are no arbitrary loop labels. Eligible loops compile these controls into direct typed LVM jumps; unsupported operations retain generic execution.
 
 ## Declaration shortcuts (2.4.53)
 

@@ -29,8 +29,11 @@ else {k="op";string p=s.substr(i,2);static set<string> ops={"==","!=","<=",">=",
 a.push_back({s.substr(j,i-j),k,start});}a.push_back({"<EOF>","eof",l});return a;}
 string unescape(const string&s){string r;for(size_t i=0;i<s.size();i++){if(s[i]!='\\'||i+1==s.size()){r+=s[i];continue;}char c=s[++i];switch(c){case 'n':r+='\n';break;case 't':r+='\t';break;case 'r':r+='\r';break;case 'f':r+='\f';break;case 'b':r+='\b';break;case '\\':case '\'':case '"':r+=c;break;default:r+='\\';r+=c;}}return r;}
 string quoted(Tok t){if(t.k!="str")throw Error("expected quoted name");return unescape(t.s.substr(1,t.s.size()-2));}
-struct Parser{vector<Tok> ts;size_t i=0;string current_function;bool inside_function=false;Parser(string s):ts(lex(s)){} string p(size_t n=0){return ts[min(i+n,ts.size()-1)].s;} void err(string s){string m="line "+to_string(ts[min(i,ts.size()-1)].line)+": "+s;if(p()=="<EOF>")throw Incomplete(m);throw Error(m);} Tok take(){if(p()=="<EOF>")err("unexpected end of input");return ts[i++];} bool accept(string s){if(p()==s){take();return true;}return false;}void need(string s){if(!accept(s))err("expected "+s+", got "+p());}string id(){if(ts[i].k!="id")err("expected identifier");return take().s;}
+struct Parser{vector<Tok> ts;size_t i=0;string current_function;bool inside_function=false;vector<string> loop_targets;Parser(string s):ts(lex(s)){} string p(size_t n=0){return ts[min(i+n,ts.size()-1)].s;} void err(string s){string m="line "+to_string(ts[min(i,ts.size()-1)].line)+": "+s;if(p()=="<EOF>")throw Incomplete(m);throw Error(m);} Tok take(){if(p()=="<EOF>")err("unexpected end of input");return ts[i++];} bool accept(string s){if(p()==s){take();return true;}return false;}void need(string s){if(!accept(s))err("expected "+s+", got "+p());}string id(){if(ts[i].k!="id")err("expected identifier");return take().s;}
 N seq(string end="<EOF>"){auto n=node("block");while(p()!=end){if(accept(";"))continue;int l=ts[i].line;auto st=stmt();if(st->k()=="stmt_group"){for(auto& part:st->a()){part->line=l;n->a().push_back(part);}}else{st->line=l;n->a().push_back(st);}}if(end!="<EOF>")need(end);return n;}N block(){need(":");need("{");return seq("}");}
+N loop_block(const string& kind){loop_targets.push_back(kind);auto body=block();loop_targets.pop_back();return body;}
+void check_loop_target(const string& target){if(loop_targets.empty()||(!target.empty()&&find(loop_targets.begin(),loop_targets.end(),target)==loop_targets.end()))throw Error("line "+to_string(ts[i-1].line)+": loop control outside matching loop");}
+
 vector<string> types(){accept(":");need("(");vector<string> r;while(p()!=")"){r.push_back(id());if(p()!=")")accept(",");}need(")");if(r.empty())err("missing type");set<string> q(r.begin(),r.end());int count=0;for(auto&t:r){if(t=="list"||t=="long")err("unknown type "+t);if(t!="const"&&t!="tmp"&&t!="global")count++;}if(q.size()!=r.size()||count>1||(q.count("global")&&q.count("tmp")))err("invalid type modifiers");return r;}
 N decl(){accept("var");auto n=node("decl",id());n->names=p()==":"||p()=="("?types():vector<string>{"infer"};if(accept("="))n->a().push_back(expr());return n;}
 N shortcut_decl(){
@@ -97,23 +100,23 @@ if(q=="<"){
         return n;
     }
     if(keyword.s=="break"||keyword.s=="continue"){
-        if(target!="for"&&target!="while")err("invalid loop target "+target);
+        if(target!="for"&&target!="while")err("invalid loop target "+target);check_loop_target(target);
         auto n=node("jump",keyword.s);n->u=target;return n;
     }
     err("expected return, break or continue after control target");
 }
-if(q=="break"||q=="continue"){take();need(":");need("<");auto n=node("jump",q);n->u=quoted(take());need(">");if(n->u!="for"&&n->u!="while")err("invalid loop target");return n;}
+if(q=="break"||q=="continue"){take();auto n=node("jump",q);if(accept(":")){need("<");n->u=quoted(take());need(">");if(n->u!="for"&&n->u!="while")err("invalid loop target");}check_loop_target(n->u);return n;}
 if(q=="pass"){take();return node("pass");}if(q=="return"){int l=take().line;auto n=node("jump","return");if(p()!="}"&&p()!=";"&&p()!="<EOF>"&&ts[i].line==l)n->a().push_back(expr());return n;}
 if(q=="raise"||q=="assert"||q=="exit"){take();need("(");return node("special",q,args(")"));}if(q=="repeat"||q=="do")err("removed instruction "+q);
 if(q=="if"){take();auto n=node("if");need("(");n->a().push_back(expr());need(")");n->a().push_back(block());while(accept("else")){need("(");N c;if(accept("if")){need("(");c=expr();need(")");}need(")");n->a().push_back(c);n->a().push_back(block());if(!c)break;}return n;}
-if(q=="while"){take();need("(");auto c=expr();need(")");return node("while","",{c,block()});}
-if(q=="for"){take();need("(");accept("var");auto d=node("decl",id());d->names=types();if(accept("in")){auto v=expr();need(")");return node("each","",{d,v,block()});}need("=");d->a().push_back(expr());need(",");auto c=expr();need(",");auto st=assignment(false);need(")");return node("for","",{d,c,st,block()});}
+if(q=="while"){take();need("(");auto c=expr();need(")");return node("while","",{c,loop_block("while")});}
+if(q=="for"){take();need("(");accept("var");auto d=node("decl",id());d->names=types();if(accept("in")){auto v=expr();need(")");return node("each","",{d,v,loop_block("for")});}need("=");d->a().push_back(expr());need(",");auto c=expr();need(",");auto st=assignment(false);need(")");return node("for","",{d,c,st,loop_block("for")});}
 if(q=="try"){take();auto n=node("try","",{block()});while(accept("except")){need("(");string t=p()==")"?"":id();need(")");n->a().push_back(node("except",t,{block()}));}if(accept("finally"))n->a().push_back(node("finally","",{block()}));if(n->a().size()==1)err("try requires except or finally");return n;}
 if(q=="switch"){take();need("(");auto n=node("switch","",{expr()});need(")");need(":");need("{");while(accept("case")){need("(");auto c=expr();need(")");n->a().push_back(node("case","",{c,block()}));}if(accept("default"))n->a().push_back(node("default","",{block()}));need("}");return n;}
 if(q=="enum"){take();auto n=node("enum",id());need(":");need("{");n->names.push_back(id());while(accept(","))n->names.push_back(id());need("}");return n;}
 if(p(1)=="."&&(p(2)=="defin"||p(2)=="class"||p(2)=="defclass")){string m=id();need(".");string k=id();need("(");bool sh=p()!="name";if(!sh){need("name");need(":");need("(");id();need(")");accept("=");}auto n=node(k=="defin"?"def":"class",quoted(take()));n->u=m;
 if(k=="defin"){need(",");need("(");auto params=node("params");if(p()!=")")while(true){bool d=accept("default");if(d)need("(");auto a=node("param",id());a->names=p()==":"?types():vector<string>{"any"};if(d){need("=");a->a().push_back(expr());need(")");}else if(accept(".")){need("default");need("(");a->a().push_back(expr());need(")");}params->a().push_back(a);if(!accept(",")||p()==")")break;}need(")");need(",");string ret;if(accept("return"))ret=p()==":"?types().at(0):"VOID";else if(sh)ret=id();else err("expected return");if(ret=="void"||ret=="list"||ret=="long")err("invalid return type");n->names={ret};n->a().push_back(params);}
-else{N parent;if(accept(",")){need("extends");need("=");parent=expr();}n->a().push_back(parent);}need(")");auto saved_function=current_function;bool saved_inside=inside_function;inside_function=(k=="defin");current_function=inside_function?n->t:string();n->a().push_back(block());inside_function=saved_inside;current_function=saved_function;return n;}
+else{N parent;if(accept(",")){need("extends");need("=");parent=expr();}n->a().push_back(parent);}need(")");auto saved_function=current_function;bool saved_inside=inside_function;inside_function=(k=="defin");current_function=inside_function?n->t:string();auto saved_loops=std::move(loop_targets);loop_targets.clear();n->a().push_back(block());loop_targets=std::move(saved_loops);inside_function=saved_inside;current_function=saved_function;return n;}
 return assignment(true);}
 N assignment(bool multi){auto a=expr();string q=p();if(q=="++"||q=="--"){take();return node("assign",q=="++"?"+=":"-=",{a,node("num","1")});}if(q=="="||q=="+="||q=="-="||q=="*="||q=="/="||q=="%="){take();return node("assign",q,{a,expr()});}if(multi&&q==","){auto lhs=node("targets","",{a});while(accept(","))lhs->a().push_back(expr());need("=");auto rhs=node("values","",{expr()});while(accept(","))rhs->a().push_back(expr());return node("multi","",{lhs,rhs});}if(multi&&q==":"&&a->k()=="call")return node("webblock","",{a,block()});return node("expr","",{a});}
 bool whole_group(size_t first,size_t last){
@@ -336,7 +339,7 @@ void set_attr(V o,const string& name,V v){
 }
 void blockrun(const lvm::P& p,S parent){auto s=scope(parent);try{execute(p,s);}catch(...){s->cleanup();throw;}s->cleanup();}
 string loop(const lvm::P& p,S s,const string& k,bool reuse=false){
-    try{execute(p,s);}catch(Jump& j){if(!reuse)s->cleanup();if(j.target==k&&(j.k=="break"||j.k=="continue"))return j.k;throw;}catch(...){if(!reuse)s->cleanup();throw;}if(!reuse)s->cleanup();return "";
+    try{execute(p,s);}catch(Jump& j){if(!reuse)s->cleanup();if((j.target.empty()||j.target==k)&&(j.k=="break"||j.k=="continue"))return j.k;throw;}catch(...){if(!reuse)s->cleanup();throw;}if(!reuse)s->cleanup();return "";
 }
 V execute(const lvm::P& p,S s,A stack={},bool class_body=false,const A* locals=nullptr){
     using O=lvm::Op;
