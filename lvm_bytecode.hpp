@@ -103,8 +103,22 @@ struct Compiler {
         return has({"<","<=",">",">=","==","!="},n->t)&&pure_int(n->a()[0],names)&&pure_int(n->a()[1],names);
     }
     void inline_function(const shared_ptr<Function>& f,N n){
-        if(f->cls||f->ret!="int"||f->params.size()>16)return;
-        auto body=n->a()[1];if(body->a().empty()||body->a().size()>2)return;
+        if(f->cls||f->params.size()>16)return;
+        auto body=n->a()[1];
+        // A no-argument VOID method with exactly one integer field update.
+        if(f->ret=="VOID"&&f->params.empty()&&body->a().size()==1){
+            auto a=body->a()[0];
+            if(a->k()=="assign"&&a->a().size()==2&&has({"=","+=","-=","*="},a->t)){
+                auto lhs=a->a()[0];auto rhs=a->a()[1];
+                bool literal=rhs->k()=="num"||(rhs->k()=="un"&&rhs->a().size()==1&&rhs->a()[0]->k()=="num");
+                if(lhs->k()=="attr"&&lhs->a().size()==1&&lhs->a()[0]->k()=="name"&&lhs->a()[0]->t=="self"&&literal&&pure_int(rhs,{})){
+                    auto result=make_shared<lumino_vm::InlineFunction>();result->effect_field=lhs->t;result->effect_operator=a->t;
+                    result->expression=lumino_vm::recipe(rhs);f->inline_int=std::move(result);
+                }
+            }
+            return;
+        }
+        if(f->ret!="int")return;if(body->a().empty()||body->a().size()>2)return;
         auto is_return=[](const N& r){return r&&r->k()=="jump"&&r->t=="return"&&r->a().size()==1;};
         N ret,condition,alternate;
         auto first=body->a()[0];

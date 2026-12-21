@@ -10,7 +10,7 @@ inline R recipe(N n){
     if(!n)return nullptr;auto r=make_shared<Recipe>();r->kind=n->k();r->t=n->t;r->u=n->u;r->names=n->names;
     for(auto& child:n->a())r->children.push_back(recipe(child));return r;
 }
-struct InlineFunction{vector<string> params;vector<R> defaults;R expression,condition,alternate;};
+struct InlineFunction{vector<string> params;vector<R> defaults;R expression,condition,alternate;string effect_field,effect_operator;};
 using InlineLookup=function<shared_ptr<const InlineFunction>(const V&)>;
 using MathUnary=double(*)(double);
 inline MathUnary math_unary(const string& name){
@@ -86,7 +86,7 @@ struct Plan {
         string name;if(!string_literal(n->a()[1],name)||slots.count(name)||string_slots.count(name))return false;
         auto args=n->a()[2];if(args->k()!="tuple"&&args->k()!="argpack")return false;
         auto b=lookup(name);if(!b||b->v->type_id!=LVSId::Function)return false;
-        auto fn=inline_lookup(b->v);if(!fn||args->a().size()>fn->params.size())return false;
+        auto fn=inline_lookup(b->v);if(!fn||!fn->effect_field.empty()||args->a().size()>fn->params.size())return false;
         map<string,size_t> locals;
         for(size_t j=0;j<args->a().size();++j){size_t regid;if(!expression(args->a()[j],regid))return false;locals.emplace(fn->params[j],regid);}
         inline_slots=&locals;inline_scope=b->v->scope();
@@ -435,6 +435,24 @@ struct Plan {
         }
         size_t branch;if(!condition(n,branch))return false;branches.push_back(branch);return true;
     }
+    bool inline_method(R e){
+        if(!inline_lookup||!e||e->k()!="call"||e->a().size()!=1)return false;
+        auto m=e->a()[0];if(m->k()!="attr"||m->a().size()!=1||m->a()[0]->k()!="name"||has({"del","cscan","cscann"},m->t))return false;
+        auto name=m->a()[0]->t;if(slots.count(name)||string_slots.count(name))return false;
+        auto b=lookup(name);if(!b||b->v->type_id!=LVSId::Instance)return false;
+        auto obj=b->v;auto sc=obj->scope();if(!sc||sc->resolver)return false;
+        auto method=sc->data.find(m->t);if(method==sc->data.end()||method->second.v->type_id!=LVSId::Function)return false;
+        auto f=method->second.v;if(f->scope()!=sc)return false;
+        auto self=sc->data.find("self");if(self==sc->data.end()||self->second.v!=obj)return false;
+        auto fn=inline_lookup(f);if(!fn||fn->effect_field.empty())return false;
+        auto field=sc->data.find(fn->effect_field);
+        if(field==sc->data.end()||field->second.type!="int"||field->second.constant||!field->second.v->is_integer())return false;
+        size_t dst=binding_reg(&field->second),src;
+        // Only a literal RHS is accepted: no additional reads, calls or side effects.
+        cpp_int value;if(!literal(fn->expression,value))return false;src=reg(std::move(value));
+        Op op;if(fn->effect_operator=="+=")op=Op::Add;else if(fn->effect_operator=="-=")op=Op::Sub;else if(fn->effect_operator=="*=")op=Op::Mul;else if(fn->effect_operator=="=")op=Op::Move;else return false;
+        code.push_back({op,dst,op==Op::Move?src:dst,src});return true;
+    }
     bool statement(R n){
         if(!n)return false;if(n->k()=="pass")return true;
         if(n->k()=="for"||n->k()=="while")return compile_loop(n,false);
@@ -459,7 +477,7 @@ struct Plan {
             for(size_t j:ends)code[j].d=code.size();return true;
         }
         if(n->k()=="expr"&&n->a().size()==1){
-            auto e=n->a()[0];if(e->k()!="call"||e->a().size()!=2)return false;
+            auto e=n->a()[0];if(e->k()=="call"&&e->a().size()==1)return inline_method(e);if(e->k()!="call"||e->a().size()!=2)return false;
             auto fn=e->a()[0];if(fn->k()!="attr"||(fn->t!="append"&&fn->t!="add")||fn->a().size()!=1||fn->a()[0]->k()!="name")return false;
             size_t c,src;if(!resolve_collection(fn->a()[0]->t,c))return false;
             if(collections[c]->type_id==LVSId::List&&fn->t=="append"&&expr_type(e->a()[1])=="string"){

@@ -5,6 +5,7 @@ This branch builds on native-2.5.1. The release version and VSIX packaging are u
 - String register indexing caches ASCII classification and UTF-8 character boundaries until the register is written. Existing grouping and negative-index behavior are preserved.
 - Integer/string foreach over eligible named lists, tuples, or strings uses a snapshot and the typed loop engine. Unsupported iterators, shadowed locals, complex bodies, and other types use generic execution.
 - Integer membership in eligible sets, dictionaries, and integer sequences and string-key dictionary membership can use typed instructions. A direct dictionary keys().contains() test need not allocate the intermediate list.
+- No-argument VOID instance methods containing exactly one literal integer field update can be lowered to register arithmetic, after verifying the receiver, lexical self, field type, and mutability. Aliases share the same field register.
 - OR branches short-circuit directly, without constructing temporary boolean values.
 
 These optimizations deliberately fall back when a typed plan cannot prove its assumptions. They do not introduce general-purpose JIT compilation or arbitrary class-method inlining.

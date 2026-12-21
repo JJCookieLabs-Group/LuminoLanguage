@@ -35,7 +35,7 @@ case("while_continue","var i:(int)=0\nvar total:(int)=0","while(i<200000):{i++ i
 exe=Path(sys.argv[1]).resolve()
 env=dict(os.environ,LUMINO_VM="1",LUMINO_CLVS="1")
 failed=0
-required={"global_function","branch_function","list_foreach","string_foreach_utf8_8192","dict_key_membership","dict_keys_contains","list_contains","or_condition"}
+required={"object_method","global_function","branch_function","list_foreach","string_foreach_utf8_8192","dict_key_membership","dict_keys_contains","list_contains","or_condition"}
 required.update(name for name, *_ in cases if name.startswith("string_index_"))
 with tempfile.TemporaryDirectory() as work:
     path=Path(work)/"audit.lmno"
