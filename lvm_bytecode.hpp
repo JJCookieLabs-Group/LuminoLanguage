@@ -87,7 +87,7 @@ struct Compiler {
     }
     bool pure_int(const N& n,const vector<string>& names){
         if(!n)return false;
-        if(n->k()=="name")return has(names,n->t);
+        if(n->k()=="name")return true; // lexical integer captures are validated by the typed plan
         if(n->k()=="num")return !n->t.empty()&&n->t.find_first_not_of("0123456789")==string::npos;
         if(n->k()=="un"&&(n->t=="+"||n->t=="-")&&n->a().size()==1)
             return n->a()[0]->k()=="num"&&pure_int(n->a()[0],names);
@@ -95,16 +95,37 @@ struct Compiler {
             return pure_int(n->a()[0],names)&&pure_int(n->a()[1],names);
         return false;
     }
+    bool pure_condition(const N& n,const vector<string>& names){
+        if(!n)return false;
+        if(n->k()=="literal")return n->t=="TRUE"||n->t=="FALSE";
+        if(n->k()!="bin"||n->a().size()!=2)return false;
+        if(n->t=="AND"||n->t=="OR")return pure_condition(n->a()[0],names)&&pure_condition(n->a()[1],names);
+        return has({"<","<=",">",">=","==","!="},n->t)&&pure_int(n->a()[0],names)&&pure_int(n->a()[1],names);
+    }
     void inline_function(const shared_ptr<Function>& f,N n){
-        if(f->cls||f->ret!="int"||!f->fast_body||f->params.size()>16)return;
-        auto body=n->a()[1];if(body->a().size()!=1)return;auto ret=body->a()[0];
-        if(ret->k()!="jump"||ret->t!="return"||ret->a().size()!=1)return;
+        if(f->cls||f->ret!="int"||f->params.size()>16)return;
+        auto body=n->a()[1];if(body->a().empty()||body->a().size()>2)return;
+        auto is_return=[](const N& r){return r&&r->k()=="jump"&&r->t=="return"&&r->a().size()==1;};
+        N ret,condition,alternate;
+        auto first=body->a()[0];
+        if(body->a().size()==1&&is_return(first))ret=first;
+        else if(first->k()=="if"&&(first->a().size()==2||first->a().size()==4)){
+            auto one=first->a()[1];if(one->a().size()!=1||!is_return(one->a()[0]))return;
+            ret=one->a()[0];condition=first->a()[0];
+            if(first->a().size()==4&&body->a().size()==1&&!first->a()[2]){
+                auto other=first->a()[3];if(other->a().size()!=1||!is_return(other->a()[0]))return;alternate=other->a()[0];
+            }else if(first->a().size()==2&&body->a().size()==2&&is_return(body->a()[1]))alternate=body->a()[1];
+            else return;
+        }else return;
         auto result=make_shared<lumino_vm::InlineFunction>();
-        for(size_t j=0;j<f->params.size();++j){auto& x=f->params[j];if(x.types!=vector<string>{"int"})return;
+        for(size_t j=0;j<f->params.size();++j){auto& x=f->params[j];if(x.types!=vector<string>{"int"}||has(result->params,x.name))return;
             auto a=n->a()[0]->a()[j];if(!a->a().empty()&&!pure_int(a->a()[0],result->params))return;
             result->defaults.push_back(a->a().empty()?nullptr:lumino_vm::recipe(a->a()[0]));result->params.push_back(x.name);}
         if(!pure_int(ret->a()[0],result->params))return;
-        result->expression=lumino_vm::recipe(ret->a()[0]);f->inline_int=std::move(result);
+        result->expression=lumino_vm::recipe(ret->a()[0]);
+        if(condition){if(!pure_condition(condition,result->params)||!pure_int(alternate->a()[0],result->params))return;
+            result->condition=lumino_vm::recipe(condition);result->alternate=lumino_vm::recipe(alternate->a()[0]);}
+        f->inline_int=std::move(result);
     }
     shared_ptr<Function> function_def(N n){
         auto f=make_shared<Function>();f->name=n->t;f->module=n->u;f->cls=n->k()=="class";
@@ -178,7 +199,7 @@ struct Compiler {
         else if(k=="if"){auto& i=emit(p,Op::IfBlock);for(size_t j=0;j<a.size();j+=2){i.blocks.push_back(a[j]?expression(a[j]):nullptr);i.blocks.push_back(block(a[j+1]));}}
         else if(k=="while"){auto& i=emit(p,Op::While);i.blocks={expression(a[0]),block(a[1])};i.typed_recipe=lumino_vm::recipe(n);}
         else if(k=="for"){auto& i=emit(p,Op::For);i.blocks={statement(a[0]),expression(a[1]),statement(a[2]),block(a[3])};i.typed_recipe=lumino_vm::recipe(n);}
-        else if(k=="each"){auto& i=emit(p,Op::Each,a[0]->t);i.names=a[0]->names;i.blocks={expression(a[1]),block(a[2])};}
+        else if(k=="each"){auto& i=emit(p,Op::Each,a[0]->t);i.names=a[0]->names;i.blocks={expression(a[1]),block(a[2])};i.typed_recipe=lumino_vm::recipe(n);}
         else if(k=="special"){for(auto& x:a)expr(x,p);emit(p,Op::Special,t).count=a.size();}
         else if(k=="switch"){expr(a[0],p);auto& i=emit(p,Op::Switch);for(size_t j=1;j<a.size();j++){i.blocks.push_back(a[j]->k()=="default"?nullptr:expression(a[j]->a()[0]));i.blocks.push_back(block(a[j]->a().back()));}}
         else if(k=="def"||k=="class"){auto& i=emit(p,Op::Define,t);i.fn=function_def(n);if(k=="class"&&a[0])i.blocks.push_back(expression(a[0]));}

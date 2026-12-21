@@ -22,7 +22,7 @@ lumlan.defin("globalref",(x:(int)),int):{return x+external}
 var before2:(int)=rescon.vm_loops()
 for(i:(int)=0,i<10,i++):{total+=function("globalref",(i,))}
 assert(total==425)
-assert(rescon.vm_loops()==before2)
+if(rescon.vm_enabled()):{assert(rescon.vm_loops()==before2+1)}else():{assert(rescon.vm_loops()==before2)}
 lumlan.class(name:(string)="Counter"):{
 var value:(int)=0
 lumlan.defin("increment",(),VOID):{self.value++}

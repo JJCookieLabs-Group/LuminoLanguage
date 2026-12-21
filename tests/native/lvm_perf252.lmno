@@ -1,0 +1,99 @@
+addm //lumlan, rescon//
+#[lumlan, rescon]#.init()
+var before:(int)=rescon.vm_loops()
+var delta:(int)=2
+lumlan.defin("capture",(x:(int)),int):{return x+delta}
+var result:(int)=0
+for(i:(int)=0,i<5,i++):{
+    delta++
+    result+=function("capture",(i,))
+}
+assert(result==35 AND delta==7)
+^ A caller's loop counter is not the lexical global. ^
+for(delta:(int)=0,delta<3,delta++):{result+=function("capture",(delta,))}
+assert(result==59 AND delta==7)
+lumlan.defin("with_default",(x:(int),default(y:(int)=delta)),int):{return x+y}
+for(i:(int)=0,i<2,i++):{result+=function("with_default",(i,))}
+assert(result==74)
+lumlan.defin("branch",(x:(int)),int):{if(x>=0):{return x+delta} return x-delta}
+var branch_sum:(int)=0
+for(i:(int)=-2,i<3,i++):{branch_sum+=function("branch",(i,))}
+assert(branch_sum==7)
+var big:(int)=9223372036854775807
+for(i:(int)=0,i<1,i++):{big=function("capture",(big,))}
+assert(big==9223372036854775814)
+
+^ OR must skip the divide-by-zero RHS when the LHS is true. ^
+var visits:(int)=0
+for(i:(int)=0,i<8,i++):{
+    if(i==0 OR 8/%i>1):{visits++}
+}
+assert(visits==5)
+var word:(string)="aé中"
+var charout:(string)=""
+var lengths:(int)=0
+for(i:(int)=0,i<4,i++):{
+    charout+=word[-1]
+    lengths+=word.len()
+    if(i==0):{word="bc"}
+    else(if(i==1)):{word="🙂多"}
+    else(if(i==2)):{word="z"}
+}
+assert(charout=="中c多z" AND lengths==8)
+var changed:(string)="abc"
+var picked:(string)=""
+for(i:(int)=0,i<2,i++):{
+    picked+=changed[0]
+    changed="ébc"
+}
+assert(picked=="aé")
+
+list items:(int)=[1,2,3,4]
+var total:(int)=0
+for(item:(int) in items):{
+    items.append(99)
+    items[2]=30
+    if(item==2):{continue}
+    total+=item
+}
+assert(total==8 AND items.len()==8 AND items[2]==30)
+var foreach_string:(string)="éa中"
+var joined:(string)=""
+for(c:(string) in foreach_string):{
+    joined+=c
+    foreach_string="x"
+}
+assert(joined=="éa中" AND foreach_string=="x")
+tuple vals:(int)=(2,4,8)
+var tuple_sum:(int)=0
+for(v:(int) in vals):{
+    tuple_sum+=v
+    if(v==4):{break}
+}
+assert(tuple_sum==6)
+
+dict numbers={1:5,3:7}
+var hits:(int)=0
+for(i:(int)=0,i<6,i++):{
+    if(i in numbers):{hits++}
+    if(numbers.keys().contains(i)):{hits++}
+    if(i NOT in numbers):{hits+=10}
+}
+assert(hits==44)
+dict words={"a":1,"b":2}
+var key:(string)="a"
+var keyhits:(int)=0
+for(i:(int)=0,i<3,i++):{
+    if(key in words):{keyhits++}
+    if(words.keys().contains(key)):{keyhits++}
+    key="none"
+}
+assert(keyhits==2)
+var list_hits:(int)=0
+for(i:(int)=0,i<5,i++):{
+    if(i in items):{list_hits++}
+}
+assert(list_hits==3)
+if(rescon.vm_enabled()):{assert(rescon.vm_loops()-before>=13,"new typed paths must run")}
+else():{assert(rescon.vm_loops()==before)}
+lumlan.cprint("[OK] perf252\n")

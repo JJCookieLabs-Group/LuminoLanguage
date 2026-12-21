@@ -417,7 +417,9 @@ V execute(const lvm::P& p,S s,A stack={},bool class_body=false,const A* locals=n
             else{auto q=scope(s);execute(i.blocks[0],q);bool reuse=lvm::scope_free(i.blocks[3]);while(truth(execute(i.blocks[1],q))){if(loop(i.blocks[3],reuse?q:scope(q),"for",reuse)=="break")break;execute(i.blocks[2],q);}q->cleanup();}
             break;
         }
-        case O::Each:{++lvm_generic_loops;for(auto& v:iterable(execute(i.blocks[0],s))){auto q=scope(s);declare(q,i.t,dtype(i.names),v);if(loop(i.blocks[1],q,"for")=="break")break;}break;}
+        case O::Each:{
+            if(vm_enabled&&i.typed_recipe&&lumino_vm::try_loop(i.typed_recipe,s,modules.count("smanip")&&modules.at("smanip")->ready(),[](const V& f)->shared_ptr<const lumino_vm::InlineFunction>{return f->bytecode()->inline_int;},&lvm_tight_loops)){++vm_loops;break;}
+            ++lvm_generic_loops;for(auto& v:iterable(execute(i.blocks[0],s))){auto q=scope(s);declare(q,i.t,dtype(i.names),v);if(loop(i.blocks[1],q,"for")=="break")break;}break;}
         case O::Special:{
             auto a=take(i.count);if(i.t=="exit"){if(a.size()>1)throw Error("exit takes zero or one argument");throw Exit{a.empty()?0:int(small(a[0]))};}
             if(i.t=="raise"){if(a.size()!=1)throw Error("raise takes one argument");throw Error(show(a[0]));}
