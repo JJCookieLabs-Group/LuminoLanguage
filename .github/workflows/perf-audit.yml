@@ -1,0 +1,27 @@
+name: Lumino performance audit
+on:
+  push:
+    branches: [perf-audit-2.5.1]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumino-2.5.0-Optimized-LVM-windows-x64
+          run-id: 50873755910
+          github-token: ${{ github.token }}
+          path: dist
+      - name: Run independent loop diagnostics
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem dist -Recurse -Filter lumino.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Verified runtime artifact not found' }
+          python tests/benchmarks/audit_lvm.py $exe.FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
