@@ -1,0 +1,8 @@
+addm //lumlan//
+lumlan.init()
+list k=[1]
+dict d={}
+d[k]=7
+k.append(2)
+assert(d[[1,2]]==7)
+assert(NOT ([1] in d))

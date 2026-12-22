@@ -71,6 +71,7 @@ struct Plan {
     S inline_scope;
     vector<MathUnary> math_functions;
     bool smanip_ready;
+    vector<size_t> nested_snapshot_sources;size_t snapshot_serial=0;
     MathUnary resolve_math(R n){
         if(!n||n->k()!="call"||n->a().size()!=2)return nullptr;
         auto f=n->a()[0];if(f->k()!="attr"||f->a().size()!=1||f->a()[0]->k()!="name")return nullptr;
@@ -147,19 +148,19 @@ struct Plan {
     bool resolve_float(const string& name,size_t& id){
         if(slots.count(name))return false;
         auto it=float_slots.find(name);if(it!=float_slots.end()){id=it->second;return true;}
-        auto b=lookup(name);if(!b||b->type!="float"||b->v->type_id!=LVSId::Float)return false;
+        auto b=lookup(name);if(!b||(b->type!="float"&&b->type!="any")||b->v->type_id!=LVSId::Float)return false;
         id=freg(b->v->d(),b);float_slots.emplace(name,id);return true;
     }
     bool resolve_bool(const string& name,size_t& id){
         if(slots.count(name))return false;
         auto it=bool_slots.find(name);if(it!=bool_slots.end()){id=it->second;return true;}
-        auto b=lookup(name);if(!b||b->type!="bool"||b->v->type_id!=LVSId::Bool)return false;
+        auto b=lookup(name);if(!b||(b->type!="bool"&&b->type!="any")||b->v->type_id!=LVSId::Bool)return false;
         id=breg(b->v->b(),b);bool_slots.emplace(name,id);return true;
     }
     string expr_type(R n){
         if(!n)return "";
         auto k=n->k();
-        if(k=="name"){if(inline_slots){size_t id;if(inline_slots->count(n->t)||resolve_capture(n->t,id))return "int";return "";}if(slots.count(n->t))return "int";if(string_slots.count(n->t))return "string";auto b=lookup(n->t);if(!b)return "";auto t=b->type;return t=="str"?"string":t;}
+        if(k=="name"){if(inline_slots){size_t id;if(inline_slots->count(n->t)||resolve_capture(n->t,id))return "int";return "";}if(slots.count(n->t))return "int";if(string_slots.count(n->t))return "string";auto b=lookup(n->t);if(!b)return "";auto t=b->type;if(t=="any"&&b->v&&(b->v->is_integer()||b->v->type_id==LVSId::Float||b->v->type_id==LVSId::Bool||b->v->type_id==LVSId::String))return b->v->k();return t=="str"?"string":t;}
         if(k=="num")return n->t.find_first_of(".eE")==string::npos?"int":"float";
         if(k=="str"||k=="format")return "string";
         if(k=="literal")return n->t=="TRUE"||n->t=="FALSE"?"bool":"";
@@ -210,7 +211,8 @@ struct Plan {
         return false;
     }
     bool float_statement(R n,size_t dst){
-        if(float_bindings[dst]->constant)return false;Op op;
+        if(float_bindings[dst]->constant)return false;
+        if(float_bindings[dst]->type=="any"&&n->t=="="&&expr_type(n->a()[1])!="float")return false;Op op;
         if(n->t=="=")op=Op::FloatMove;else if(n->t=="+=")op=Op::FloatAdd;else if(n->t=="-=")op=Op::FloatSub;else if(n->t=="*=")op=Op::FloatMul;else if(n->t=="/=")op=Op::FloatDiv;else return false;
         size_t src;if(!float_expression(n->a()[1],src))return false;
         code.push_back({op,dst,op==Op::FloatMove?src:dst,src});return true;
@@ -231,7 +233,7 @@ struct Plan {
             auto i=s->data.find(name);
             if(i!=s->data.end()){
                 auto& b=i->second;
-                if((b.type!="string"&&b.type!="str")||b.v->k()!="string")return false;
+                if((b.type!="string"&&b.type!="str"&&b.type!="any")||b.v->k()!="string")return false;
                 id=strreg(b.v->s(),&b);string_slots.emplace(name,id);return true;
             }
             if(s->resolver)return false;
@@ -326,7 +328,7 @@ struct Plan {
             auto i=s->data.find(name);
             if(i!=s->data.end()){
                 auto& b=i->second;
-                if(b.type!="int"||b.v->k()!="int")return false;
+                if((b.type!="int"&&b.type!="any")||b.v->k()!="int")return false;
                 id=binding_reg(&b);slots.emplace(name,id);return true;
             }
             if(s->resolver)return false;
@@ -462,6 +464,7 @@ struct Plan {
     bool statement(R n){
         if(!n)return false;if(n->k()=="pass")return true;
         if(n->k()=="for"||n->k()=="while")return compile_loop(n,false);
+        if(n->k()=="each")return compile_each(n,false);
         if(n->k()=="jump"&&(n->t=="break"||n->t=="continue")){
             for(auto it=loop_controls.rbegin();it!=loop_controls.rend();++it){
                 if(!n->u.empty()&&it->kind!=n->u)continue;
@@ -580,17 +583,18 @@ struct Plan {
         if(!outer&&isfor)slots.erase(n->a()[0]->t);
         return true;
     }
-    bool compile_each(R n){
+    bool compile_each(R n,bool outer=true){
         if(n->a().size()!=3||n->a()[1]->k()!="name")return false;
         auto d=n->a()[0];auto name=n->a()[1]->t;
-        if(lookup(d->t)||d->t==name)return false;
-        const string snapshot="\001snapshot",counter="\001counter";
+        if(lookup(d->t)||d->t==name||slots.count(d->t)||string_slots.count(d->t)||slots.count(name)||string_slots.count(name))return false;
+        auto serial=to_string(snapshot_serial++);const string snapshot="\001snapshot"+serial,counter="\001counter"+serial;
         auto b=lookup(name);if(!b)return false;
         size_t length=0;
-        if(b->v->type_id==LVSId::String&&(d->names==vector<string>{"string"}||d->names==vector<string>{"str"})){
+        if(outer&&b->v->type_id==LVSId::String&&(d->names==vector<string>{"string"}||d->names==vector<string>{"str"})){
             length=string_group_count(b->v->s());string_slots.emplace(snapshot,strreg(b->v->s()));
         }else{
             size_t c;if(!resolve_collection(name,c))return false;
+            if(!outer)nested_snapshot_sources.push_back(c);
             auto v=collections[c];if(v->type_id!=LVSId::List&&v->type_id!=LVSId::Tuple)return false;
             unsigned char kind=d->names==vector<string>{"int"}?1:(d->names==vector<string>{"string"}||d->names==vector<string>{"str"})?2:0;
             if(!kind||!require_sequence_kind(c,kind))return false;
@@ -609,9 +613,14 @@ struct Plan {
         auto update=make("assign","+=",{index,make("num","1")});
         auto entry=make("decl",d->t,{make("index","",{make("name",snapshot),index})},d->names);
         auto body=make("block","",n->a()[2]->a());body->children.insert(body->children.begin(),entry);
-        return compile_loop(make("for","",{init,cond,update,body}),true);
+        bool ok=compile_loop(make("for","",{init,cond,update,body}),outer);
+        collection_slots.erase(snapshot);string_slots.erase(snapshot);return ok;
     }
     bool compile(R n){if(!(n->k()=="each"?compile_each(n):compile_loop(n,true)))return false;code.push_back({Op::Halt});
+        for(auto c:nested_snapshot_sources)for(const auto& i:code){
+            if((i.op==Op::ListSetInt||i.op==Op::ListSetString||i.op==Op::ListAppendInt||i.op==Op::ListAppendString)&&i.d==c)return false;
+            if(i.op==Op::ListGetAddHint&&i.a==c)return false;
+        }
         if(!strings.empty()){
             vector<unsigned char> written(strings.size(),0);
             for(const auto& i:code)switch(i.op){

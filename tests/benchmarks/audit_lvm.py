@@ -11,6 +11,9 @@ def loop(body,n=N):
 case("typed_int", "var total:(int)=0", loop("total+=i"), "total", S)
 case("any_int", "var total:(any)=0", loop("total+=i"), "total", S)
 case("typed_float", "var total:(float)=0.0", loop("total+=0.125"), "total", N/8)
+case("any_float","var total:(any)=0.0",loop("total+=0.125"),"total",N/8)
+case("any_bool","var total:(any)=FALSE",loop("total=NOT total"),"total","FALSE")
+case("nested_foreach","list items:(int)=[]\n"+loop("items.append(i)",100)+"\nvar total:(int)=0",loop("for(x:(int) in items):{total+=x}",2000),"total",2000*4950)
 case("or_condition", "var total:(int)=0", loop("if (i<50000 OR i>=150000):{total+=i}"), "total", sum(i for i in range(N) if i<50000 or i>=150000))
 case("split_condition", "var total:(int)=0", loop("if (i<50000):{total+=i}else(if(i>=150000)):{total+=i}"), "total", sum(i for i in range(N) if i<50000 or i>=150000))
 base="list items:(int)=[]\n"+loop("items.append(i)")+"\nvar total:(int)=0"
@@ -35,7 +38,7 @@ case("while_continue","var i:(int)=0\nvar total:(int)=0","while(i<200000):{i++ i
 exe=Path(sys.argv[1]).resolve()
 env=dict(os.environ,LUMINO_VM="1",LUMINO_CLVS="1")
 failed=0
-required={"object_method","global_function","branch_function","list_foreach","string_foreach_utf8_8192","dict_key_membership","dict_keys_contains","list_contains","or_condition"}
+required={"any_int","any_float","any_bool","nested_foreach","object_method","global_function","branch_function","list_foreach","string_foreach_utf8_8192","dict_key_membership","dict_keys_contains","list_contains","or_condition"}
 required.update(name for name, *_ in cases if name.startswith("string_index_"))
 with tempfile.TemporaryDirectory() as work:
     path=Path(work)/"audit.lmno"

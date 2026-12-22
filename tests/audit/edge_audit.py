@@ -1,4 +1,4 @@
-"""Lumino 2.5.3 edge case and differential audit (no external dependencies)."""
+"""Lumino 2.5.4 edge case and differential audit (no external dependencies)."""
 import os, sys, json, random, subprocess, tempfile, time
 from pathlib import Path
 from collections import Counter
@@ -97,7 +97,7 @@ ok("mutable_key_nested","collection",'''list key=[1,[2]]
 dict d={}
 d[key]=7
 key[1].append(3)
-assert(d[[1,[2,3]]]==7)
+assert(d[[1,[2]]]==7 AND NOT ([1,[2,3]] in d))
 assert(d.len()==1)''')
 ok("dict_copy_packed_isolation","collection",'''dict original={0:1,5:8}
 var clone:(dct)=original.copy()
@@ -247,7 +247,7 @@ dict d={}
 d[a]=11
 d[b]=22
 b[0]=1
-lumlan.cprint(d.len(),"|",d[[1]],"\\n")''')
+lumlan.cprint(d.len(),"|",d[[1]],"|",d[[2]],"\\n")''',"2|11|22")
 # Self-referential objects: keep bounded child process, compare with normal equality.
 ok("cyclic_list_self_equality","collection",'''list a=[]
 a.append(a)
@@ -260,8 +260,8 @@ try:{a.deepCopy()}except():{caught=TRUE}
 assert(caught)''')
 ok("recursion_depth_300","function",'''lumlan.defin("deep",(n:(int)),int):{if(n==0):{return 0} return 1+function("deep",(n-1,))}
 assert(function("deep",(300,))==300)''')
-case("recursion_depth_1500","function",'''lumlan.defin("deep",(n:(int)),int):{if(n==0):{return 0} return 1+function("deep",(n-1,))}
-assert(function("deep",(1500,))==1500)''',"Recursion limit exceeded",True)
+ok("recursion_depth_1500","function",'''lumlan.defin("deep",(n:(int)),int):{if(n==0):{return 0} return 1+function("deep",(n-1,))}
+assert(function("deep",(1500,))==1500)''')
 ok("union_duplicate_input","collection",'''set a={1,2}
 var b:(set)=a.union([2,3,3,4,4])
 assert(b.len()==4 AND 4 in b)''')
@@ -331,6 +331,69 @@ s="中文"
 assert(s[:1]=="中")''')
 ok("redundant_parentheses","parser","assert("+"("*4000+"1"+")"*4000+"==1)\nassert(((1,2))==(1,2))\nassert(((1),2)==(1,2))")
 case("parser_deep_expression","parser","assert("+"1+("*2000+"1"+")"*2000+")","Parser nesting limit exceeded",True)
+ok("collection_parameter_shortcuts","function",'''lumlan.defin("sum_list",(list l:(int)),return:(int)):{
+    var total:(int)=0
+    for (x:(int) in l):{total+=x}
+    return total
+}
+lumlan.defin("dict_get",(dict d,key:(string)),return:(int)):{return d[key]}
+lumlan.defin("dict_annotated",(dict d:(dct)),return:(int)):{return d.len()}
+lumlan.defin("mixed",(list a,dict b:(any),n:(int)),return:(int)):{return a[0]+b["x"]+n}
+lumlan.defin("defaults",(default(list l:(int)=[3,4])),return:(int)):{return l[0]}
+lumlan.defin("legacy",(l:(lst)),return:(int)):{return l[0]}
+assert(function("sum_list",([1,2,3],))==6)
+assert(function("dict_get",({"x":8},"x"))==8)
+assert(function("dict_annotated",({"x":8},))==1)
+assert(function("mixed",([1],{"x":2},3))==6)
+assert(function("defaults",())==3)
+assert(function("legacy",([9],))==9)
+var caught:(int)=0
+try:{function("sum_list",([1,"bad"],))}except():{caught++}
+try:{function("dict_annotated",([1],))}except():{caught++}
+assert(caught==2)''')
+ok("lavs_any_scalars","dynamic",'''var a:(any)=0
+var b:(any)=0.5
+var c:(any)=FALSE
+var d:(any)=""
+for(i:(int)=0,i<10,i++):{a+=i b+=0.5 c=NOT c d+="x"}
+assert(a==45 AND b==5.5 AND c==FALSE AND d=="xxxxxxxxxx")
+assert(a.type()=="int" AND b.type()=="float" AND c.type()=="bool" AND d.type()=="string")''')
+ok("lavs_float_changes_type","dynamic",'''var x:(any)=1.0
+for(i:(int)=0,i<3,i++):{x=2}
+assert(x.type()=="int" AND x==2)''')
+ok("nested_foreach_snapshot","collection",'''list a:(int)=[1,2,3]
+var total:(int)=0
+for(i:(int)=0,i<3,i++):{for(x:(int) in a):{total+=x}}
+assert(total==18)''')
+ok("nested_foreach_mutated_alias","collection",'''list a:(int)=[1,2]
+var alias:(lst)=a
+var total:(int)=0
+for(i:(int)=0,i<3,i++):{alias.append(3) for(x:(int) in a):{total+=x}}
+assert(total==27 AND a.len()==5)''')
+ok("lvcs_deep_string","function",'''lumlan.defin("r",(n:(int)),string):{if(n==0):{return ""} return function("r",(n-1,))+"x"}
+assert(function("r",(3500,)).len()==3500)''')
+ok("lvcs_mutual_tail","function",'''lumlan.defin("ev",(n:(int)),bool):{if(n==0):{return TRUE} return function("od",(n-1,))}
+lumlan.defin("od",(n:(int)),bool):{if(n==0):{return FALSE} return function("ev",(n-1,))}
+assert(function("ev",(100000,)))''')
+ok("lvcs_error_propagation","function",'''lumlan.defin("r",(n:(int)),int):{if(n==0):{raise("deep error")} return function("r",(n-1,))+1}
+var caught:(bool)=FALSE
+try:{function("r",(3000,))}except():{caught=TRUE}
+assert(caught)''')
+ok("dict_snapshot_exports","collection",'''list key=[1,[2]]
+dict d={}
+d[key]=9
+key[1].append(3)
+var keys:(lst)=d.keys()
+keys[0][1].append(4)
+var items:(lst)=d.items()
+items[0][0][1].append(5)
+for(k:(any) in d):{k[1].append(6)}
+assert(d[[1,[2]]]==9 AND d.len()==1)
+assert(NOT ([1,[2,3]] in d))''')
+case("dict_cyclic_key","collection",'''list a=[]
+a.append(a)
+dict d={}
+d[a]=1''',"Cyclic dictionary key",True)
 # Run independent processes with timeout (one crashing test cannot stop the rest).
 def run(path,mode):
     env=dict(os.environ,LUMINO_VM=MODES[mode][0],LUMINO_CLVS=MODES[mode][1])

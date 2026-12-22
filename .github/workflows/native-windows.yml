@@ -97,15 +97,15 @@ jobs:
       - name: Package tested VS Code extension
         shell: pwsh
         run: |
-          python scripts/package_vsix.py dist lumino-syntax-2.5.0.vsix
+          python scripts/package_vsix.py dist lumino-syntax-2.5.4.vsix
           if ($LASTEXITCODE -ne 0) { throw 'VSIX packaging failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-VSIX-2.5.0-windows-x64
-          path: lumino-syntax-2.5.0.vsix
+          name: Lumino-VSIX-2.5.4-windows-x64
+          path: lumino-syntax-2.5.4.vsix
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-2.5.0-Optimized-LVM-windows-x64
+          name: Lumino-2.5.4-Optimized-LVM-windows-x64
           path: dist/
 

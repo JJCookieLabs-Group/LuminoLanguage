@@ -35,7 +35,8 @@ list mutable_key=[1,2]
 keys[mutable_key]=42
 keys["other"]=3
 mutable_key.append(3)
-assert(keys[[1,2,3]]==42)
+assert(keys[[1,2]]==42)
+assert(NOT ([1,2,3] in keys))
 assert(keys["other"]==3)
 set values:(int)
 for(i:(int)=0,i<500,i++):{values.add(i)}

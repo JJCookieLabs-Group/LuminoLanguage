@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory() as work:
         for mode in ("1","0"):
             results=[run(path,mode) for _ in range(3 if timing else 1)]
             for r in results:
-                controlled=(not timing and name.startswith(("recursion_","recursive_string_")) and r["rc"]==1 and "Recursion limit exceeded" in (r["err"]+r["out"]))
+                controlled=False
                 if r["rc"]!=0 and not controlled:failures+=1
             if timing and all(r["rc"]==0 for r in results):
                 try:modes[mode]={"median_s":statistics.median(float(r["out"]) for r in results)}

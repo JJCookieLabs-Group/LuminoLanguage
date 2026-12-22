@@ -30,7 +30,7 @@ struct Instruction {
 };
 struct Code {vector<Instruction> ins;};
 struct Param {string name;vector<string> types;P fallback;};
-struct Function {string name,module,ret="any";bool cls=false;vector<Param> params;P body,fast_body;vector<string> fast_types;shared_ptr<lumino_vm::InlineFunction> inline_int;shared_ptr<const lce::Code> compact_call;};
+struct Function {string name,module,ret="any";bool cls=false;vector<Param> params;P body,fast_body,virtual_body;vector<string> fast_types;shared_ptr<lumino_vm::InlineFunction> inline_int;shared_ptr<const lce::Code> compact_call;};
 inline P program(){return make_shared<Code>();}
 inline Instruction& emit(P p,Op op,string t=""){p->ins.emplace_back(op,std::move(t));return p->ins.back();}
 inline const char* opname(Op x){
@@ -68,6 +68,50 @@ struct Compiler {
         else{c->kind=CallSite::Direct;c->receiver=expression(f);}
         for(size_t i=1;i<n->a().size();i++)c->args.push_back(arg(n->a()[i]));
         return c;
+    }
+    // LVCS can flatten scope-free conditionals into ordinary bytecode.
+    // Functions requiring structured unwinding, local declarations, closures
+    // or native callbacks deliberately retain the regular executor.
+    P virtual_flatten(const P& source,bool& has_call){
+        if(!source)return nullptr;
+        auto out=program();vector<size_t> positions(source->ins.size()+1),jumps;
+        for(size_t j=0;j<source->ins.size();++j){
+            positions[j]=out->ins.size();const auto& i=source->ins[j];
+            if(i.op==Op::IfBlock){
+                vector<size_t> ends;
+                for(size_t k=0;k<i.blocks.size();k+=2){
+                    auto body=virtual_flatten(i.blocks[k+1],has_call);if(!body)return nullptr;
+                    if(i.blocks[k]){
+                        auto condition=virtual_flatten(i.blocks[k],has_call);if(!condition)return nullptr;
+                        append(out,condition);size_t no=out->ins.size();emit(out,Op::JumpFalse);
+                        emit(out,Op::Pop);append(out,body);ends.push_back(out->ins.size());emit(out,Op::Jump);
+                        out->ins[no].target=out->ins.size();emit(out,Op::Pop);
+                    }else append(out,body);
+                }
+                for(auto end:ends)out->ins[end].target=out->ins.size();
+                continue;
+            }
+            switch(i.op){
+                case Op::CallNamed:case Op::CallNamedDirect:has_call=true;break;
+                case Op::Const:case Op::Load:case Op::Unary:case Op::Binary:case Op::Truth:
+                case Op::Pop:case Op::Format:case Op::List:case Op::Tuple:case Op::Dict:case Op::Set:
+                case Op::GetIndex:case Op::ArgPack:case Op::Store:case Op::CompoundName:
+                case Op::SetIndex:case Op::Special:case Op::Nop:break;
+                case Op::Jump:case Op::JumpFalse:case Op::JumpTrue:jumps.push_back(out->ins.size());break;
+                case Op::Signal:if(i.t!="return")return nullptr;break;
+                default:return nullptr;
+            }
+            out->ins.push_back(i);
+        }
+        positions.back()=out->ins.size();
+        for(auto j:jumps)out->ins[j].target=positions.at(out->ins[j].target);
+        return out;
+    }
+    void virtual_function(const shared_ptr<Function>& f){
+        if(f->cls)return;
+        for(auto& param:f->params)if(param.fallback||has(param.types,"tmp")||has(param.types,"global"))return;
+        bool has_call=false;auto p=virtual_flatten(f->body,has_call);
+        if(p&&has_call)f->virtual_body=std::move(p);
     }
     void fast_function(const shared_ptr<Function>& f){
         if(f->cls||f->params.size()>16||!f->body||f->body->ins.empty()||f->body->ins.size()>64)return;
@@ -144,7 +188,7 @@ struct Compiler {
     shared_ptr<Function> function_def(N n){
         auto f=make_shared<Function>();f->name=n->t;f->module=n->u;f->cls=n->k()=="class";
         if(!f->cls){f->ret=n->names.at(0);for(auto& a:n->a()[0]->a())f->params.push_back({a->t,a->names,a->a().empty()?nullptr:expression(a->a()[0])});}
-        f->body=block(n->a()[1]);fast_function(f);inline_function(f,n);f->compact_call=lce::Compiler().compile(n);return f;
+        f->body=block(n->a()[1]);fast_function(f);virtual_function(f);inline_function(f,n);f->compact_call=lce::Compiler().compile(n);return f;
     }
     void expr(N n,P p){
         if(!n){emit(p,Op::Const).constant=val();return;}

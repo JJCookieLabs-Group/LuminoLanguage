@@ -84,7 +84,43 @@ inline size_t string_group_count(const string& s){
     for(size_t i=1;i<s.size();++i)count+=(static_cast<unsigned char>(s[i])&0xc0)!=0x80;
     return count;
 }
-A iterable(V v){if(v->k()=="lst"||v->k()=="set"||v->k()=="tuple"||v->k()=="bytes")return clvs_sequence(v).copy();A a;if(v->k()=="dct"){for(auto&x:v->dict())a.push_back(x.first);return a;}if(v->k()=="string"){for(size_t i=0;i<v->s().size();){size_t j=i+1;while(j<v->s().size()&&((unsigned char)v->s()[j]&0xc0)==0x80)j++;a.push_back(text(v->s().substr(i,j-i)));i=j;}return a;}throw Error("not iterable");}
+// Snapshot structural dictionary keys at insertion and when exposing them.
+ // Legacy mutable-key programs can opt out explicitly.
+inline bool dict_snapshot_keys(){
+    static const bool enabled=[](){auto e=std::getenv("LUMINO_MUTABLE_KEYS");return !e||string(e)!="1";}();
+    return enabled;
+}
+inline bool structural_key(const V& v){
+    return v->type_id==LVSId::List||v->type_id==LVSId::Tuple||v->type_id==LVSId::Set||
+           v->type_id==LVSId::Dict||v->type_id==LVSId::Bytes;
+}
+struct KeySnapshot{
+    unordered_map<const Value*,V> memo;set<const Value*> active;
+    V copy(const V& v,size_t depth=0){
+        require_comparable(v);
+        if(!structural_key(v))return v;
+        if(depth>=48)throw Error("Dictionary key nesting limit exceeded");
+        if(active.count(v.get()))throw Error("Cyclic dictionary key");
+        auto found=memo.find(v.get());if(found!=memo.end())return found->second;
+        active.insert(v.get());V out;
+        if(v->type_id==LVSId::Dict){
+            out=val("dct");
+            for(auto& item:v->dict()){
+                auto k=copy(item.first,depth+1),x=copy(item.second,depth+1);
+                out->dict().emplace_back(std::move(k),std::move(x));
+            }
+        }else{
+            A items;auto view=clvs_sequence(v);items.reserve(view.size());
+            for(auto& item:view)items.push_back(copy(item,depth+1));
+            out=arr(std::move(items),v->k());
+        }
+        active.erase(v.get());memo.emplace(v.get(),out);return out;
+    }
+};
+inline V snapshot_dict_key(const V& v){
+    return dict_snapshot_keys()&&structural_key(v)?KeySnapshot().copy(v):v;
+}
+A iterable(V v){if(v->k()=="lst"||v->k()=="set"||v->k()=="tuple"||v->k()=="bytes")return clvs_sequence(v).copy();A a;if(v->k()=="dct"){for(auto&x:v->dict())a.push_back(snapshot_dict_key(x.first));return a;}if(v->k()=="string"){for(size_t i=0;i<v->s().size();){size_t j=i+1;while(j<v->s().size()&&((unsigned char)v->s()[j]&0xc0)==0x80)j++;a.push_back(text(v->s().substr(i,j-i)));i=j;}return a;}throw Error("not iterable");}
 // Ordered vectors remain the canonical collection representation. Only stable
 // scalar keys are indexed; mutable/composite keys retain the legacy scan.
 // The old SDK exposes mutable references (including to scalar payloads).
@@ -224,7 +260,7 @@ void dictput(V v,V k,V x){
     auto& entries=clvs_dict_entries(v);auto pos=clvs_dict_find(v,k);
     if(pos!=clvs_missing){entries[pos].second=x;return;}
     auto p=dynamic_cast<LVSIndexedDict*>(v.get());pos=entries.size();
-    entries.push_back({k,x});clvs_append_index(p?&p->index:nullptr,pos,k);
+    k=snapshot_dict_key(k);entries.push_back({k,x});clvs_append_index(p?&p->index:nullptr,pos,k);
 }
 inline void clvs_dict_put_small(const V& v,int64_t key,V x){if(x->type_id==LVSId::SmallInt)if(auto p=clvs_packed_dict(v)){p->put(key,x->small_value());return;}auto pos=clvs_dict_find_small(v,key);auto& entries=clvs_dict_entries(v);if(pos!=clvs_missing){entries[pos].second=std::move(x);return;}auto k=integer_small(key);auto p=dynamic_cast<LVSIndexedDict*>(v.get());pos=entries.size();entries.push_back({k,std::move(x)});clvs_append_index(p?&p->index:nullptr,pos,k);}
 inline void clvs_dict_put_string(const V& v,const string& key,V x){auto pos=clvs_dict_find_string(v,key);auto& entries=clvs_dict_entries(v);if(pos!=clvs_missing){entries[pos].second=std::move(x);return;}auto k=text(key);auto p=dynamic_cast<LVSIndexedDict*>(v.get());pos=entries.size();entries.push_back({k,std::move(x)});clvs_append_index(p?&p->index:nullptr,pos,k);}

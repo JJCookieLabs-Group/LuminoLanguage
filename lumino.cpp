@@ -120,7 +120,21 @@ if(q=="try"){take();auto n=node("try","",{block()});while(accept("except")){need
 if(q=="switch"){take();need("(");auto n=node("switch","",{expr()});need(")");need(":");need("{");while(accept("case")){need("(");auto c=expr();need(")");n->a().push_back(node("case","",{c,block()}));}if(accept("default"))n->a().push_back(node("default","",{block()}));need("}");return n;}
 if(q=="enum"){take();auto n=node("enum",id());need(":");need("{");n->names.push_back(id());while(accept(","))n->names.push_back(id());need("}");return n;}
 if(p(1)=="."&&(p(2)=="defin"||p(2)=="class"||p(2)=="defclass")){string m=id();need(".");string k=id();need("(");bool sh=p()!="name";if(!sh){need("name");need(":");need("(");id();need(")");accept("=");}auto n=node(k=="defin"?"def":"class",quoted(take()));n->u=m;
-if(k=="defin"){need(",");need("(");auto params=node("params");if(p()!=")")while(true){bool d=accept("default");if(d)need("(");auto a=node("param",id());a->names=p()==":"?types():vector<string>{"any"};if(d){need("=");a->a().push_back(expr());need(")");}else if(accept(".")){need("default");need("(");a->a().push_back(expr());need(")");}params->a().push_back(a);if(!accept(",")||p()==")")break;}need(")");need(",");string ret;if(accept("return"))ret=p()==":"?types().at(0):"VOID";else if(sh)ret=id();else err("expected return");if(ret=="void"||ret=="list"||ret=="long")err("invalid return type");n->names={ret};n->a().push_back(params);}
+if(k=="defin"){need(",");need("(");auto params=node("params");if(p()!=")")while(true){bool d=accept("default");if(d)need("(");string collection;
+if(has({"list","dict","tuple","set"},p())&&ts[min(i+1,ts.size()-1)].k=="id")collection=take().s;
+auto a=node("param",id());
+if(collection.empty())a->names=p()==":"?types():vector<string>{"any"};
+else{
+    string kind=collection=="list"?"lst":collection=="dict"?"dct":collection;
+    if(p()==":"||p()=="("){
+        auto element=types();
+        if(element.size()!=1||has({"const","tmp","global","infer"},element[0]))err("collection parameter expects one element type");
+        if(kind=="dct"){
+            if(element[0]!="dct"&&element[0]!="any")err("dictionary parameter type must be dct or any");
+            a->names={"dct"};
+        }else a->names={element[0]=="any"?kind:kind+":"+element[0]};
+    }else a->names={kind};
+}if(d){need("=");a->a().push_back(expr());need(")");}else if(accept(".")){need("default");need("(");a->a().push_back(expr());need(")");}params->a().push_back(a);if(!accept(",")||p()==")")break;}need(")");need(",");string ret;if(accept("return"))ret=p()==":"?types().at(0):"VOID";else if(sh)ret=id();else err("expected return");if(ret=="void"||ret=="list"||ret=="long")err("invalid return type");n->names={ret};n->a().push_back(params);}
 else{N parent;if(accept(",")){need("extends");need("=");parent=expr();}n->a().push_back(parent);}need(")");auto saved_function=current_function;bool saved_inside=inside_function;inside_function=(k=="defin");current_function=inside_function?n->t:string();auto saved_loops=std::move(loop_targets);loop_targets.clear();n->a().push_back(block());loop_targets=std::move(saved_loops);inside_function=saved_inside;current_function=saved_function;return n;}
 return assignment(true);}
 N assignment(bool multi){auto a=expr();string q=p();if(q=="++"||q=="--"){take();return node("assign",q=="++"?"+=":"-=",{a,node("num","1")});}if(q=="="||q=="+="||q=="-="||q=="*="||q=="/="||q=="%="){take();return node("assign",q,{a,expr()});}if(multi&&q==","){auto lhs=node("targets","",{a});while(accept(","))lhs->a().push_back(expr());need("=");auto rhs=node("values","",{expr()});while(accept(","))rhs->a().push_back(expr());return node("multi","",{lhs,rhs});}if(multi&&q==":"&&a->k()=="call")return node("webblock","",{a,block()});return node("expr","",{a});}
@@ -161,6 +175,14 @@ struct Runtime{rescon_impl::Controller resources;bool vm_enabled=lumino_vm::enab
 V functionv(const shared_ptr<lvm::Function>& f,S s){
     auto v=val(f->cls?"class":"function");v->s()=f->name;v->bytecode()=f;v->scope()=s;return v;
 }
+S virtual_scope(V f,const A& args){
+    auto def=f->bytecode();auto s=scope(f->scope());
+    if(args.size()>def->params.size())throw Error("too many arguments");
+    for(size_t j=0;j<def->params.size();++j){
+        auto& param=def->params[j];if(j>=args.size())throw Error("missing argument "+param.name);
+        declare(s,param.name,dtype(param.types),args[j],has(param.types,"const"),has(param.types,"tmp"));
+    }return s;
+}
 V call(V f,A a){
     DepthGuard guard(call_depth,512,"Recursion limit exceeded");
     if(f->k()=="native")return f->fn()(std::move(a));
@@ -178,6 +200,7 @@ V call(V f,A a){
             auto it=p->data.find(def->name);if(it!=p->data.end()){guarded=it->second.v==f;break;}if(p->resolver)break;}}
         int64_t result;if(guarded&&lce::execute(*def->compact_call,a,result)){++lvm_fast_calls;return integer_small(result);}
     }
+    if(def->virtual_body)return execute(def->virtual_body,virtual_scope(f,a),{},false,nullptr,def);
     if(def->fast_body&&a.size()==def->params.size()){
         for(size_t j=0;j<a.size();j++)a[j]=check(a[j],def->fast_types[j]);
         ++lvm_fast_calls;return check(execute(def->fast_body,nullptr,{},false,&a),def->ret);
@@ -194,7 +217,7 @@ V call(V f,A a){
 V member(V v,string n){if(v->k()=="smanip_view")return smanip_impl::bind(v->parent(),n);if(v->k()=="string"&&n=="smanip"){auto it=modules.find("smanip");if(it==modules.end()||!it->second->ready())throw Error("smanip: use addm //smanip// and smanip.init() first");auto view=val("smanip_view");view->parent()=v;return view;}if(v->k()=="string"&&smanip_impl::legacy(n))return smanip_impl::bind(v,n);if(v->k()=="web_element"){if(n=="children")return arr(v->a());return v->scope()->get(n);}if(v->k()=="module"){if(n=="init")return native([this,v](A a){if(!a.empty())throw Error("init takes no arguments");initialize(v);return val();});if(!v->ready())throw Error("module "+v->s()+" not initialized");if(v->s()=="OS"&&n=="environ")return v->scope()->get("getenviron")->fn()({});if(n.empty()||n[0]=='_'||!v->scope()->data.count(n))throw Error("unknown module member "+n);return v->scope()->get(n);}if(v->k()=="instance"||v->k()=="enum"){if(v->scope()->data.count(n))return v->scope()->get(n);if(n!="type")throw Error("unknown attribute "+n);}if(v->k()=="enumval"&&n=="index")return integer(v->i());if(n=="int"){if(v->k()=="int")return v;if(v->k()=="float"&&isfinite(v->d()))return integer(cpp_int(v->d()));if(v->k()=="bool")return integer(v->b());return integer(parseint(stringval(v)));}if(n=="float")return num(v->k()=="string"?stod(v->s()):real(v));if(n=="str"||n=="string")return text(show(v));if(n=="bool")return make_lumino_bool(truth(v));if(n=="type")return native([v](A){return text(typenamev(v));});if(n=="len")return native([v](A){if(v->type_id==LVSId::Tuple||v->type_id==LVSId::List||v->type_id==LVSId::Bytes||v->type_id==LVSId::Set||v->type_id==LVSId::Dict)return integer(clvs_collection_size(v));return integer(iterable(v).size());});if(n=="contains")return native([v](A a){return make_lumino_bool(contains(v,a.at(0)));});if(n=="copy"||n=="deepCopy")return native([v,n](A){function<V(V,int)> cp=[&](V x,int d){if(d>80)throw Error("copy nesting too deep");if(n=="deepCopy"&&x->type_id==LVSId::Tuple){A items;auto view=clvs_sequence(x);items.reserve(view.size());for(const auto& item:view)items.push_back(cp(item,d+1));if(auto t=dynamic_cast<const LVSTypedTuple*>(x.get()))return static_pointer_cast<Value>(make_shared<LVSFixedTypedTuple>(t->element_type,std::move(items)));return arr(std::move(items),"tuple");}auto r=x->clone();if(n=="deepCopy"){if(r->has_sequence())for(auto&y:r->a())y=cp(y,d+1);if(r->type_id==LVSId::Dict)for(auto&p:r->dict()){p.first=cp(p.first,d+1);p.second=cp(p.second,d+1);}}return r;};return cp(v,0);});
 if(n=="find"||n=="count")return native([v,n](A a){auto x=a.at(0);if(v->type_id==LVSId::Set&&n=="find"){auto pos=clvs_set_find(v,x);return pos==clvs_missing?integer(-1):integer(pos);}if(v->type_id==LVSId::Dict&&n=="find"){auto pos=clvs_dict_find(v,x);return pos==clvs_missing?integer(-1):integer(pos);}A owned;CLVSSequenceView items;if(v->type_id==LVSId::List||v->type_id==LVSId::Tuple||v->type_id==LVSId::Bytes)items=clvs_sequence(v);else if(v->type_id==LVSId::Set){auto& a=clvs_set_entries(v);items={a.data(),a.size()};}else{owned=iterable(v);items={owned.data(),owned.size()};}long long c=0;for(size_t j=0;j<items.size();j++)if(equal(items[j],x)){if(n=="find")return integer(j);c++;}return integer(n=="find"?-1:c);});
 if(v->k()=="lst"||v->k()=="set"){if(n=="append"||n=="insert"||n=="add")return native([v,n](A a){if(n=="insert"&&a.size()==2){auto i=small(a[0]);if(i<0)i+=v->a().size();i=max(0LL,min(i,(long long)v->a().size()));auto item=list_element(v,a[1]);if(v->k()!="set"||!contains(v,item))v->a().insert(v->a().begin()+i,item);}else{if(a.size()!=1)throw Error("expected one argument");auto item=list_element(v,a[0]);if(v->type_id==LVSId::Set)clvs_set_add(v,item);else v->a().push_back(item);}return val();});if(n=="del"||n=="pop")return native([v](A a){auto i=idx(a.empty()?integer(-1):a.at(0),v->a().size());auto x=v->a()[i];v->a().erase(v->a().begin()+i);return x;});if(n=="sort")return native([v](A){if(clvs_hash_enabled()&&v->type_id==LVSId::List)if(auto p=clvs_native_list(v)){std::sort(p->native_values.begin(),p->native_values.end());return val();}auto& a=v->a();stable_sort(a.begin(),a.end(),lessv);return val();});if(n=="reverse")return native([v](A){reverse(v->a().begin(),v->a().end());return val();});if(n=="clear")return native([v](A){v->a().clear();return val();});if(n=="discard")return native([v](A a){v->a().erase(remove_if(v->a().begin(),v->a().end(),[&](V x){return equal(x,a.at(0));}),v->a().end());return val();});if(n=="union"||n=="intersection"||n=="difference")return native([v,n](A a){auto b=a.at(0);auto r=val("set");for(auto&x:v->a())if(n=="union"||(contains(b,x)==(n=="intersection")))clvs_set_add(r,x);if(n=="union")for(auto&x:iterable(b))clvs_set_add(r,x);return r;});}
-if(v->k()=="dct"){if(n=="add")return native([v](A a){dictput(v,a.at(0),a.at(1));return val();});if(n=="del")return native([v](A a){for(auto it=v->dict().begin();it!=v->dict().end();++it)if(equal(it->first,a.at(0))){auto x=it->second;v->dict().erase(it);return x;}throw Error("KeyError");});if(n=="clear")return native([v](A){v->dict().clear();return val();});if(n=="keys"||n=="values"||n=="items")return native([v,n](A){A r;for(auto&p:v->dict())r.push_back(n=="keys"?p.first:n=="values"?p.second:arr({p.first,p.second},"tuple"));return arr(r);});}
+if(v->k()=="dct"){if(n=="add")return native([v](A a){dictput(v,a.at(0),a.at(1));return val();});if(n=="del")return native([v](A a){for(auto it=v->dict().begin();it!=v->dict().end();++it)if(equal(it->first,a.at(0))){auto x=it->second;v->dict().erase(it);return x;}throw Error("KeyError");});if(n=="clear")return native([v](A){v->dict().clear();return val();});if(n=="keys"||n=="values"||n=="items")return native([v,n](A){A r;for(auto&p:v->dict())r.push_back(n=="keys"?snapshot_dict_key(p.first):n=="values"?p.second:arr({snapshot_dict_key(p.first),p.second},"tuple"));return arr(r);});}
 
 throw Error("unknown member "+n);}
 V nativeModule(string n){auto v=val("module");v->s()=n;v->scope()=scope();auto add=[&](string k,V f){declare(v->scope(),k,"any",f);};if(n=="lumlan"){add("cprint",native([](A a){for(auto&x:a)cout<<show(x);cout.flush();return val();}));add("function",native([this](A a){return call(root->get(stringval(a.at(0))),tupleargs(a.at(1)));}));}
@@ -349,17 +372,44 @@ void blockrun(const lvm::P& p,S parent){auto s=scope(parent);try{execute(p,s);}c
 string loop(const lvm::P& p,S s,const string& k,bool reuse=false){
     try{execute(p,s);}catch(Jump& j){if(!reuse)s->cleanup();if((j.target.empty()||j.target==k)&&(j.k=="break"||j.k=="continue"))return j.k;throw;}catch(...){if(!reuse)s->cleanup();throw;}if(!reuse)s->cleanup();return "";
 }
-V execute(const lvm::P& p,S s,A stack={},bool class_body=false,const A* locals=nullptr){
+V execute(lvm::P p,S s,A stack={},bool class_body=false,const A* locals=nullptr,shared_ptr<lvm::Function> active_fn=nullptr){
     using O=lvm::Op;
     if(!p)throw Error("missing LVM program");
-    if(stack.empty()&&p->ins.size()==1){
+    if(!active_fn&&stack.empty()&&p->ins.size()==1){
         const auto& i=p->ins[0];if(i.op==O::Const||i.op==O::Load||i.op==O::LoadLocal){++lvm_instructions;if(i.line)line=i.line;
             if(i.op==O::Const)return i.constant;if(i.op==O::LoadLocal){if(!locals)throw Error("missing local frame");return locals->at(i.count);}return s->get(i.t);}
     }
     auto pop=[&](){if(stack.empty())throw Error("LVM stack underflow");V v=std::move(stack.back());stack.pop_back();return v;};
     auto take=[&](size_t n){if(n>stack.size())throw Error("LVM stack underflow");A r(stack.end()-n,stack.end());stack.resize(stack.size()-n);return r;};
     size_t pc=0;
-    while(pc<p->ins.size()){
+    struct VirtualFrame{lvm::P program;S scope;A stack;size_t pc;shared_ptr<lvm::Function> fn;};
+    vector<VirtualFrame> frames;
+    auto complete=[&](V result)->bool{
+        result=check(result,active_fn->ret);s->cleanup();
+        if(frames.empty()){stack.clear();stack.push_back(std::move(result));return false;}
+        auto parent=std::move(frames.back());frames.pop_back();
+        p=std::move(parent.program);s=std::move(parent.scope);stack=std::move(parent.stack);pc=parent.pc;active_fn=std::move(parent.fn);
+        stack.push_back(std::move(result));return true;
+    };
+    auto named_call=[&](V f,A args){
+        if(active_fn&&f->type_id==LVSId::Function&&f->bytecode()->virtual_body){
+            auto def=f->bytecode();
+            // The caller has no remaining work other than returning this
+            // result; equal scalar return contracts need no extra frame.
+            bool tail=stack.empty()&&pc<p->ins.size()&&p->ins[pc].op==O::Signal&&
+                p->ins[pc].t=="return"&&p->ins[pc].count==1&&active_fn->ret==def->ret&&
+                has({"any","int","float","bool","string","str","VOID","void"},def->ret);
+            if(!tail&&frames.size()>=65535)throw Error("LVCS frame limit exceeded");
+            auto child=virtual_scope(f,args);
+            if(tail)s->cleanup();else frames.push_back({p,s,std::move(stack),pc,active_fn});
+            p=def->virtual_body;s=std::move(child);stack.clear();pc=0;active_fn=std::move(def);
+        }else stack.push_back(call(f,std::move(args)));
+    };
+    for(;;){
+        if(pc>=p->ins.size()){
+            if(active_fn){if(complete(val()))continue;return stack.back();}
+            break;
+        }
         const auto& i=p->ins[pc++];++lvm_instructions;if(i.line)line=i.line;
         switch(i.op){
         case O::Const:stack.push_back(i.constant);break;
@@ -401,8 +451,8 @@ V execute(const lvm::P& p,S s,A stack={},bool class_body=false,const A* locals=n
             if(v->k()=="string"){string r;for(auto& x:out)r+=x->s();stack.push_back(text(r));}else stack.push_back(arr(std::move(out),v->k()));break;
         }
         case O::Call:case O::Select:stack.push_back(invoke_site(*i.site,s));break;
-        case O::CallNamed:{auto args=pop(),name=pop();stack.push_back(call(s->get(stringval(name)),tupleargs(args)));break;}
-        case O::CallNamedDirect:{auto args=take(i.count);stack.push_back(call(s->get(i.t),std::move(args)));break;}
+        case O::CallNamed:{auto args=pop(),name=pop();named_call(s->get(stringval(name)),tupleargs(args));break;}
+        case O::CallNamedDirect:{auto args=take(i.count);named_call(s->get(i.t),std::move(args));break;}
         case O::Closure:stack.push_back(functionv(i.fn,s));break;
         case O::Store:put(s,i.t,pop());break;
         case O::CompoundName:{auto rhs=pop();auto& b=s->binding(i.t);if(b.v->type_id==LVSId::Unset)throw Error("uninitialized variable "+i.t);auto result=op(i.u,b.v,rhs);if(b.constant)throw Error("Cannot modify constant "+i.t);b.v=check(result,b.type);break;}
@@ -448,7 +498,7 @@ V execute(const lvm::P& p,S s,A stack={},bool class_body=false,const A* locals=n
             if(i.t=="raise"){if(a.size()!=1)throw Error("raise takes one argument");throw Error(show(a[0]));}
             if(a.empty()||a.size()>2)throw Error("assert takes condition and optional message");if(!truth(a[0]))throw Error(a.size()>1?show(a[1]):"assertion failed");break;
         }
-        case O::Signal:throw Jump{i.t,i.u,i.count?pop():val()};
+        case O::Signal:if(active_fn&&i.t=="return"){auto result=i.count?pop():val();if(!complete(std::move(result)))return stack.back();break;}throw Jump{i.t,i.u,i.count?pop():val()};
         case O::Switch:{auto v=pop();for(size_t j=0;j<i.blocks.size();j+=2)if(!i.blocks[j]||equal(v,execute(i.blocks[j],s))){blockrun(i.blocks[j+1],s);break;}break;}
         case O::Try:{
             auto final=i.count?i.blocks.back():nullptr;
@@ -477,7 +527,7 @@ int main(int argc,char**argv){
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8); SetConsoleCP(CP_UTF8);
 #endif
-    fs::path base=executable_dir(argv[0]);lpm_paths::installation_root()=base;try{vector<string>a(argv+1,argv+argc);if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.5.0 — full LVM console\nCopyright (c) 2026 JJCookieLabs\nLicensed under the Apache License, Version 2.0 (Apache-2.0)\nhttps://www.apache.org/licenses/LICENSE-2.0\n\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a()){if(st->k()=="expr"){auto v=r.execute(lvm::Compiler().expression(st->a()[0]),r.root);if(v->k()!="void")cout<<show(v)<<'\n';}else r.execute(lvm::Compiler().statement(st),r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<e.what()<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
+    fs::path base=executable_dir(argv[0]);lpm_paths::installation_root()=base;try{vector<string>a(argv+1,argv+argc);if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.5.4 — full LVM console\nCopyright (c) 2026 JJCookieLabs\nLicensed under the Apache License, Version 2.0 (Apache-2.0)\nhttps://www.apache.org/licenses/LICENSE-2.0\n\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a()){if(st->k()=="expr"){auto v=r.execute(lvm::Compiler().expression(st->a()[0]),r.root);if(v->k()!="void")cout<<show(v)<<'\n';}else r.execute(lvm::Compiler().statement(st),r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<e.what()<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
     if(a.size()!=1)throw Error("--benchmark takes no arguments");
     Runtime r(fs::current_path(),base);
     auto ready=chrono::steady_clock::now();
@@ -517,7 +567,7 @@ lumlan.cprint("CPU time (s): ",rescon.cpu_time(),"\n")
     cout<<"Engine initialization since main (ms): "<<chrono::duration<double,milli>(ready-main_start).count()<<"\n";
     cout<<"Benchmark lex + parse (ms): "<<chrono::duration<double,milli>(parsed-ready).count()<<"\n";
     r.run(code,r.root);cout<<"VM loops executed: "<<r.vm_loops<<"\nGeneric LVM loops: "<<r.lvm_generic_loops<<"\nGeneric LVM instructions: "<<r.lvm_instructions<<"\n";return 0;
-}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.5.0 (optimized LVM + CLVS ADT + QMA, native C++23)\n";return 0;}if(a[0]=="--lvm-opcodes"){cout<<"Generic LVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::Set);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTyped LVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt MathUnary\n";return 0;}if(a[0]=="--lvm-disassemble"){
+}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.5.4 (LVM + CLVS + LAVS + LVCS, native C++23)\n";return 0;}if(a[0]=="--lvm-opcodes"){cout<<"Generic LVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::Set);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTyped LVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt MathUnary\n";return 0;}if(a[0]=="--lvm-disassemble"){
     if(a.size()!=2)throw Error("--lvm-disassemble requires FILE.lmno");
     auto p=lvm::Compiler().block(Parser(readfile(lpm_paths::from_utf8(a[1]))).seq());
     lvm::disassemble(p,cout);return 0;
