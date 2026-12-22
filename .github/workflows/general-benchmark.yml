@@ -1,0 +1,32 @@
+name: General benchmark — 32 languages
+on:
+  push:
+    branches: [benchmark-general-2.5.6-32]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install runtime dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libboost-dev libcurl4-openssl-dev libssl-dev ninja-build
+          sudo apt-get install -y --no-install-recommends lua5.4 tcl gawk r-base-core guile-3.0 racket erlang-base erlang-dev elixir gfortran gnat fp-compiler nim ocaml ghc gdc
+      - name: Build Lumino
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build build --target lumino --parallel 1
+          ./build/lumino --version
+      - name: General benchmark
+        run: |
+          lscpu | head -25
+          python3 general-benchmark/compare_general.py build/lumino | tee general-results.txt
+          cat general-results.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: general-results
+          path: general-results.txt
