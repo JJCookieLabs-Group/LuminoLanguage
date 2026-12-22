@@ -1,0 +1,34 @@
+name: Lumino edge case audit
+on:
+  push:
+    branches:
+      - edge-audit-2.5.2
+    paths:
+      - 'tests/audit/**'
+      - '.github/workflows/edge-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumino-2.5.0-Optimized-LVM-windows-x64
+          path: runtime
+          run-id: 50919440438
+          github-token: ${{ github.token }}
+      - name: Run isolated differential audit
+        shell: pwsh
+        run: |
+          python tests/audit/edge_audit.py runtime/lumino.exe | Tee-Object -FilePath edge-results.jsonl
+          if ($LASTEXITCODE -ne 0) { throw 'Audit harness failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumino-2.5.2-edge-audit-results
+          path: edge-results.jsonl
