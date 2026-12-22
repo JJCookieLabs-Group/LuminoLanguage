@@ -255,3 +255,13 @@ lumlan.cprint(m.sqrt(81), "\n")
 ~~~
 
 Both forms expand to the ordinary statements in left-to-right order, in the same scope. Aliases are optional; unlisted modules keep their original names. The group initializer uses the **bound names**, including aliases, and takes no arguments. Repeated initialization remains idempotent. Imports, initialization and failures retain the normal sequential behavior (no rollback). Empty lists, duplicates, unknown alias sources and conflicting bindings inside a list are rejected. The older `addm //math// as //m//` syntax remains supported. `#[...]#.init()` is a statement, not an expression.
+
+## Lumino 2.5.6 — numeric correctness and cycle collection
+
+- Integer division rounds the exact wide-integer ratio to binary64, instead of independently converting huge operands to infinity.
+- Subnormal float literals are accepted; float text is shortest round-trip binary64, preserving the decimal marker for whole floats.
+- NCV comparison also rejects non-finite complex components; traversed values inside collections are checked even when comparing a collection to itself.
+- Structural equality uses a work list and remembered pairs, so equal cyclic lists and dictionaries compare equal; unordered structural-key matching has a controlled nesting limit.
+- Slice bounds clamp before narrowing to int64. Repeating an empty string or list does not loop.
+- The conservative cycle collector supplements shared ownership, preserving reachable closures, class instances and containers. Opaque native captures are considered roots, and third-party native extensions disable automatic and explicit collection for safety.
+- `rescon.gc_collect()` returns the number of tracked graph nodes collected (values and scopes), `rescon.gc_enabled()` reports availability. These are not OS memory limits; allocator working sets need not immediately shrink.

@@ -83,6 +83,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Multi-module syntax tests failed' }
           python tests/test_from_load.py dist/lumino.exe
           if ($LASTEXITCODE -ne 0) { throw 'from-load tests failed' }
+          python tests/audit/extreme_v256.py dist/lumino.exe
+          if ($LASTEXITCODE -ne 0) { throw '2.5.6 extreme audit failed' }
           python tests/test_rc4_oracle.py dist/lumino.exe
           if ($LASTEXITCODE -ne 0) { throw 'RC4 oracle failed' }
           python tests/test_website_native.py dist/lumino.exe dist/lpm.exe dist/native-build/lumWebsite.dll
@@ -100,15 +102,15 @@ jobs:
       - name: Package tested VS Code extension
         shell: pwsh
         run: |
-          python scripts/package_vsix.py dist lumino-syntax-2.5.5.vsix
+          python scripts/package_vsix.py dist lumino-syntax-2.5.6.vsix
           if ($LASTEXITCODE -ne 0) { throw 'VSIX packaging failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-VSIX-2.5.5-windows-x64
-          path: lumino-syntax-2.5.5.vsix
+          name: Lumino-VSIX-2.5.6-windows-x64
+          path: lumino-syntax-2.5.6.vsix
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-2.5.5-Optimized-LVM-windows-x64
+          name: Lumino-2.5.6-Optimized-LVM-windows-x64
           path: dist/
 

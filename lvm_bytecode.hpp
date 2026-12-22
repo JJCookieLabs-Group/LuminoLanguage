@@ -193,7 +193,7 @@ struct Compiler {
     void expr(N n,P p){
         if(!n){emit(p,Op::Const).constant=val();return;}
         const auto& k=n->k();const auto& t=n->t;const auto& a=n->a();
-        if(k=="num"){emit(p,Op::Const).constant=t.find_first_of(".eE")==string::npos?integer(parseint(t)):num(stod(t));return;}
+        if(k=="num"){emit(p,Op::Const).constant=t.find_first_of(".eE")==string::npos?integer(parseint(t)):num(parse_float(t));return;}
         if(k=="str"){emit(p,Op::Const).constant=text(t);return;}
         if(k=="literal"){emit(p,Op::Const).constant=t=="TRUE"?make_lumino_bool(true):t=="FALSE"?make_lumino_bool(false):val();return;}
         if(k=="name"){emit(p,Op::Load,t);return;}

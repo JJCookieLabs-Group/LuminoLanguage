@@ -33,9 +33,26 @@ struct Value {
     virtual complex<double>& z(){throw Error("invalid LVS field: z for "+k());}
     virtual bool& ready(){throw Error("invalid LVS field: ready for "+k());}
 };
+// Weak registry, no extra strong references and no changes to the LVS ABI.
+inline thread_local vector<weak_ptr<Value>> lvs_gc_values;
+inline thread_local bool lvs_gc_enabled=true;
+inline thread_local size_t lvs_gc_debt=0;
+inline thread_local size_t lvs_gc_threshold=2048;
+template<class T> shared_ptr<T> gc_track_value(shared_ptr<T> v){
+    if(lvs_gc_enabled){switch(v->type_id){
+    case LVSId::List:case LVSId::Tuple:case LVSId::Dict:case LVSId::Set:
+    case LVSId::Function:case LVSId::Class:case LVSId::Instance:case LVSId::Module:case LVSId::Enum:
+    case LVSId::Named:case LVSId::StringView:case LVSId::WebCallback:case LVSId::WebElement:
+        lvs_gc_values.emplace_back(v);++lvs_gc_debt;break;
+    default:break;
+    }}return v;
+}
+template<class T,class... Args> shared_ptr<T> gc_make(Args&&... args){
+    return gc_track_value(make_shared<T>(std::forward<Args>(args)...));
+}
 template<class T,LVSId ID> struct LVSObject:Value {
     LVSObject():Value(ID){}
-    V clone() const override {return make_shared<T>(static_cast<const T&>(*this));}
+    V clone() const override {return gc_make<T>(static_cast<const T&>(*this));}
 };
 struct LVSVoid:LVSObject<LVSVoid,LVSId::Void> {
 
@@ -73,7 +90,7 @@ struct LVSList:LVSObject<LVSList,LVSId::List> {
 struct LVSTypedList:LVSList {
     const string element_type;
     explicit LVSTypedList(string t):element_type(std::move(t)){}
-    V clone() const override {return make_shared<LVSTypedList>(*this);}
+    V clone() const override {return gc_make<LVSTypedList>(*this);}
 };
 inline V integer_small(int64_t i);
 struct CLVSNativeIntListStorage {
@@ -85,12 +102,12 @@ struct CLVSNativeIntListStorage {
 struct LVSCompactIntList:LVSList,CLVSNativeIntListStorage {
     explicit LVSCompactIntList(vector<int64_t> items={}):CLVSNativeIntListStorage(std::move(items)){}
     A& a() override{return materialize(a_);}
-    V clone() const override{return make_shared<LVSCompactIntList>(*this);}
+    V clone() const override{return gc_make<LVSCompactIntList>(*this);}
 };
 struct LVSCompactTypedIntList:LVSTypedList,CLVSNativeIntListStorage {
     explicit LVSCompactTypedIntList(vector<int64_t> items={}):LVSTypedList("int"),CLVSNativeIntListStorage(std::move(items)){}
     A& a() override{return materialize(a_);}
-    V clone() const override{return make_shared<LVSCompactTypedIntList>(*this);}
+    V clone() const override{return gc_make<LVSCompactTypedIntList>(*this);}
 };
 struct LVSTuple:LVSObject<LVSTuple,LVSId::Tuple> {
     A a_={};
@@ -124,17 +141,17 @@ struct LVSSet:LVSObject<LVSSet,LVSId::Set> {
 struct LVSIndexedSet:LVSSet {
     CLVSHashIndex index;
     A& a() override {index.invalidate();return a_;}
-    V clone() const override {auto r=make_shared<LVSIndexedSet>();r->a_=a_;return r;}
+    V clone() const override {auto r=gc_make<LVSIndexedSet>();r->a_=a_;return r;}
 };
 struct LVSTypedSet:LVSIndexedSet {
     const string element_type;
     explicit LVSTypedSet(string t):element_type(std::move(t)){}
-    V clone() const override {auto r=make_shared<LVSTypedSet>(element_type);r->a_=a_;return r;}
+    V clone() const override {auto r=gc_make<LVSTypedSet>(element_type);r->a_=a_;return r;}
 };
 struct LVSTypedTuple:LVSTuple {
     const string element_type;
     explicit LVSTypedTuple(string t):element_type(std::move(t)){}
-    V clone() const override {return make_shared<LVSTypedTuple>(*this);}
+    V clone() const override {return gc_make<LVSTypedTuple>(*this);}
 };
 // A tuple has a fixed-sized C++ array. Preserve the existing SDK base
 // classes and their virtual a() interface; only a caller explicitly asking
@@ -173,12 +190,12 @@ struct CLVSFixedTupleStorage {
 struct LVSFixedTuple:LVSTuple,CLVSFixedTupleStorage {
     explicit LVSFixedTuple(A items={}):CLVSFixedTupleStorage(std::move(items)){}
     A& a() override{return materialize(a_);}
-    V clone() const override{return make_shared<LVSFixedTuple>(view(a_).copy());}
+    V clone() const override{return gc_make<LVSFixedTuple>(view(a_).copy());}
 };
 struct LVSFixedTypedTuple:LVSTypedTuple,CLVSFixedTupleStorage {
     LVSFixedTypedTuple(string element,A items={}):LVSTypedTuple(std::move(element)),CLVSFixedTupleStorage(std::move(items)){}
     A& a() override{return materialize(a_);}
-    V clone() const override{return make_shared<LVSFixedTypedTuple>(element_type,view(a_).copy());}
+    V clone() const override{return gc_make<LVSFixedTypedTuple>(element_type,view(a_).copy());}
 };
 struct CLVSNativeIntTupleStorage {
     size_t native_length=0;
@@ -191,12 +208,12 @@ struct CLVSNativeIntTupleStorage {
 struct LVSCompactIntTuple:LVSFixedTuple,CLVSNativeIntTupleStorage {
     explicit LVSCompactIntTuple(const vector<int64_t>& items):LVSFixedTuple(),CLVSNativeIntTupleStorage(items){}
     A& a() override{materialize_fixed(*this);return LVSFixedTuple::a();}
-    V clone() const override{if(packed)return make_shared<LVSCompactIntTuple>(copy_ints());return LVSFixedTuple::clone();}
+    V clone() const override{if(packed)return gc_make<LVSCompactIntTuple>(copy_ints());return LVSFixedTuple::clone();}
 };
 struct LVSCompactTypedIntTuple:LVSFixedTypedTuple,CLVSNativeIntTupleStorage {
     explicit LVSCompactTypedIntTuple(const vector<int64_t>& items):LVSFixedTypedTuple("int"),CLVSNativeIntTupleStorage(items){}
     A& a() override{materialize_fixed(*this);return LVSFixedTypedTuple::a();}
-    V clone() const override{if(packed)return make_shared<LVSCompactTypedIntTuple>(copy_ints());return LVSFixedTypedTuple::clone();}
+    V clone() const override{if(packed)return gc_make<LVSCompactTypedIntTuple>(copy_ints());return LVSFixedTypedTuple::clone();}
 };
 inline CLVSNativeIntListStorage* clvs_native_list(const V& v){if(auto p=dynamic_cast<LVSCompactIntList*>(v.get());p&&p->packed)return p;if(auto p=dynamic_cast<LVSCompactTypedIntList*>(v.get());p&&p->packed)return p;return nullptr;}
 inline CLVSNativeIntTupleStorage* clvs_native_tuple(const V& v){if(auto p=dynamic_cast<LVSCompactIntTuple*>(v.get());p&&p->packed)return p;if(auto p=dynamic_cast<LVSCompactTypedIntTuple*>(v.get());p&&p->packed)return p;return nullptr;}
@@ -220,7 +237,7 @@ struct LVSDict:LVSObject<LVSDict,LVSId::Dict> {
 struct LVSIndexedDict:LVSDict {
     CLVSHashIndex index;
     LVSDictEntries& dict() override {index.invalidate();return dict_;}
-    V clone() const override {auto r=make_shared<LVSIndexedDict>();r->dict_=dict_;return r;}
+    V clone() const override {auto r=gc_make<LVSIndexedDict>();r->dict_=dict_;return r;}
 };
 // Small-integer dictionary/set payloads remain unboxed until a generic
 // operation needs the legacy vector. The old SDK virtual interface survives.
@@ -309,18 +326,18 @@ struct CLVSPackedIntTable {
 struct LVSCompactIntDict:LVSIndexedDict,CLVSPackedIntTable {
     LVSDictEntries& legacy_entries(){if(packed){to_dict(dict_);index.invalidate();}return dict_;}
     LVSDictEntries& dict() override{index.invalidate();return legacy_entries();}
-    V clone() const override{return make_shared<LVSCompactIntDict>(*this);}
+    V clone() const override{return gc_make<LVSCompactIntDict>(*this);}
 };
 struct LVSCompactIntSet:LVSIndexedSet,CLVSPackedIntTable {
     A& legacy_entries(){if(packed){to_set(a_);index.invalidate();}return a_;}
     A& a() override{index.invalidate();return legacy_entries();}
-    V clone() const override{return make_shared<LVSCompactIntSet>(*this);}
+    V clone() const override{return gc_make<LVSCompactIntSet>(*this);}
 };
 struct LVSCompactTypedIntSet:LVSTypedSet,CLVSPackedIntTable {
     LVSCompactTypedIntSet():LVSTypedSet("int"){}
     A& legacy_entries(){if(packed){to_set(a_);index.invalidate();}return a_;}
     A& a() override{index.invalidate();return legacy_entries();}
-    V clone() const override{return make_shared<LVSCompactTypedIntSet>(*this);}
+    V clone() const override{return gc_make<LVSCompactTypedIntSet>(*this);}
 };
 inline size_t clvs_collection_size(const V& v){
     if(v->type_id==LVSId::List)if(auto p=clvs_native_list(v))return p->native_values.size();
@@ -430,24 +447,24 @@ inline V val(string k="void"){
     if(k=="float")return make_shared<LVSFloat>();
     if(k=="string")return make_shared<LVSString>();
     if(k=="bool")return make_shared<LVSBool>();
-    if(k=="lst")return make_shared<LVSList>();
-    if(k=="tuple")return make_shared<LVSFixedTuple>();
-    if(k=="set")return make_shared<LVSCompactIntSet>();
+    if(k=="lst")return gc_make<LVSList>();
+    if(k=="tuple")return gc_make<LVSFixedTuple>();
+    if(k=="set")return gc_make<LVSCompactIntSet>();
     if(k=="bytes")return make_shared<LVSBytes>();
-    if(k=="dct")return make_shared<LVSCompactIntDict>();
+    if(k=="dct")return gc_make<LVSCompactIntDict>();
     if(k=="complex")return make_shared<LVSComplex>();
     if(k=="native")return make_shared<LVSNative>();
-    if(k=="function")return make_shared<LVSFunction>();
-    if(k=="class")return make_shared<LVSClass>();
-    if(k=="instance")return make_shared<LVSInstance>();
-    if(k=="module")return make_shared<LVSModule>();
-    if(k=="enum")return make_shared<LVSEnum>();
+    if(k=="function")return gc_make<LVSFunction>();
+    if(k=="class")return gc_make<LVSClass>();
+    if(k=="instance")return gc_make<LVSInstance>();
+    if(k=="module")return gc_make<LVSModule>();
+    if(k=="enum")return gc_make<LVSEnum>();
     if(k=="enumval")return make_shared<LVSEnumValue>();
     if(k=="unset")return make_shared<LVSUnset>();
-    if(k=="named")return make_shared<LVSNamed>();
-    if(k=="smanip_view")return make_shared<LVSStringView>();
-    if(k=="web_callback")return make_shared<LVSWebCallback>();
-    if(k=="web_element")return make_shared<LVSWebElement>();
+    if(k=="named")return gc_make<LVSNamed>();
+    if(k=="smanip_view")return gc_make<LVSStringView>();
+    if(k=="web_callback")return gc_make<LVSWebCallback>();
+    if(k=="web_element")return gc_make<LVSWebElement>();
     throw Error("unknown LVS type "+k);
 }
 inline V integer_small(int64_t i){auto v=make_shared<LVSSmallInt>();v->value_=i;return v;}
@@ -458,6 +475,7 @@ inline V integer(cpp_int i){
 inline V num(double d){auto v=make_shared<LVSFloat>();v->d_=d;return v;}
 inline V make_lumino_bool(bool b){auto v=make_shared<LVSBool>();v->b_=b;return v;}
 inline V text(string s){auto v=make_shared<LVSString>();v->s_=std::move(s);return v;}
-inline V arr(A a={},string k="lst"){if(k=="tuple")return make_shared<LVSFixedTuple>(std::move(a));auto v=val(k);v->a()=std::move(a);return v;}
+inline V arr(A a={},string k="lst"){if(k=="tuple")return gc_make<LVSFixedTuple>(std::move(a));auto v=val(k);v->a()=std::move(a);return v;}
 inline V native(LVSNativeFn f){auto v=make_shared<LVSNative>();v->fn_=std::move(f);return v;}
 inline V enum_value(string s,uint64_t i){auto v=make_shared<LVSEnumValue>();v->s_=std::move(s);v->value_=i;return v;}
+

@@ -183,7 +183,7 @@ struct Plan {
             id=freg();size_t k=math_functions.size();math_functions.push_back(fn);code.push_back({Op::MathUnary,id,x,0,k});return true;
         }
         if(n->k()=="name")return resolve_float(n->t,id);
-        if(n->k()=="num"){try{id=freg(stod(n->t));return true;}catch(...){return false;}}
+        if(n->k()=="num"){try{id=freg(parse_float(n->t));return true;}catch(...){return false;}}
         if(n->k()=="un"&&n->a().size()==1&&(n->t=="+"||n->t=="-")){
             size_t x;if(!float_expression(n->a()[0],x))return false;if(n->t=="+"){id=x;return true;}
             id=freg();code.push_back({Op::FloatNeg,id,x});return true;
