@@ -35,7 +35,7 @@ struct Value {
 };
 // Weak registry, no extra strong references and no changes to the LVS ABI.
 inline thread_local vector<weak_ptr<Value>> lvs_gc_values;
-inline thread_local bool lvs_gc_enabled=true;
+inline thread_local bool lvs_gc_enabled=false;
 inline thread_local size_t lvs_gc_debt=0;
 inline thread_local size_t lvs_gc_threshold=2048;
 template<class T> shared_ptr<T> gc_track_value(shared_ptr<T> v){
