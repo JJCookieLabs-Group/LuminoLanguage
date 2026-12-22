@@ -1,0 +1,34 @@
+name: RAM comparison — 31 languages
+on:
+  push:
+    branches: [benchmark-ram-2.5.6-31]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install runtime dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libboost-dev libcurl4-openssl-dev libssl-dev ninja-build
+          for pkg in lua5.4 tcl gawk r-base-core guile-3.0 racket erlang-base erlang-dev elixir gfortran gnat fp-compiler nim ocaml ghc gdc; do
+            sudo apt-get install -y --no-install-recommends "$pkg" || echo "Installation failed: $pkg"
+          done
+      - name: Build Lumino
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build build --target lumino --parallel 1
+          ./build/lumino --version
+      - name: Compare RAM
+        run: |
+          lscpu | head -25
+          python3 ram-benchmark/compare_ram.py build/lumino | tee ram-results.txt
+          cat ram-results.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ram-results
+          path: ram-results.txt
