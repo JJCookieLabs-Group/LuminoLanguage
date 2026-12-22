@@ -6,7 +6,7 @@ enum class Op : uint8_t {
     Const,Load,Unary,Binary,Truth,Jump,JumpFalse,JumpTrue,Pop,
     Format,List,Tuple,Dict,GetAttr,GetIndex,Slice,Call,Select,Closure,
     Store,SetIndex,SetAttr,Multi,Declare,Import,Define,Enum,
-    IfBlock,While,For,Each,Special,Signal,Switch,Try,WebBlock,CallNamed,CompoundName,CallNamedDirect,LoadLocal,CompoundAttrName,Nop,ArgPack,Set
+    IfBlock,While,For,Each,Special,Signal,Switch,Try,WebBlock,CallNamed,CompoundName,CallNamedDirect,LoadLocal,CompoundAttrName,Nop,ArgPack,Set,LoadMembers
 };
 struct Code; using P=shared_ptr<Code>;
 struct Function;
@@ -34,7 +34,7 @@ struct Function {string name,module,ret="any";bool cls=false;vector<Param> param
 inline P program(){return make_shared<Code>();}
 inline Instruction& emit(P p,Op op,string t=""){p->ins.emplace_back(op,std::move(t));return p->ins.back();}
 inline const char* opname(Op x){
-    static const char* names[]={"CONST","LOAD","UNARY","BINARY","TRUTH","JUMP","JUMP_FALSE","JUMP_TRUE","POP","FORMAT","LIST","TUPLE","DICT","GET_ATTR","GET_INDEX","SLICE","CALL","SELECT","CLOSURE","STORE","SET_INDEX","SET_ATTR","MULTI","DECLARE","IMPORT","DEFINE","ENUM","IF_BLOCK","WHILE","FOR","EACH","SPECIAL","SIGNAL","SWITCH","TRY","WEB_BLOCK","CALL_NAMED","COMPOUND_NAME","CALL_NAMED_DIRECT","LOAD_LOCAL","COMPOUND_ATTR_NAME","NOP","ARG_PACK","SET"};
+    static const char* names[]={"CONST","LOAD","UNARY","BINARY","TRUTH","JUMP","JUMP_FALSE","JUMP_TRUE","POP","FORMAT","LIST","TUPLE","DICT","GET_ATTR","GET_INDEX","SLICE","CALL","SELECT","CLOSURE","STORE","SET_INDEX","SET_ATTR","MULTI","DECLARE","IMPORT","DEFINE","ENUM","IF_BLOCK","WHILE","FOR","EACH","SPECIAL","SIGNAL","SWITCH","TRY","WEB_BLOCK","CALL_NAMED","COMPOUND_NAME","CALL_NAMED_DIRECT","LOAD_LOCAL","COMPOUND_ATTR_NAME","NOP","ARG_PACK","SET","LOAD_MEMBERS"};
     return names[static_cast<unsigned>(x)];
 }
 struct Compiler {
@@ -237,6 +237,7 @@ struct Compiler {
     void stmt(N n,P p){
         auto k=n->k(),t=n->t;auto& a=n->a();size_t first=p->ins.size();
         if(k=="import"){emit(p,Op::Import,t).u=n->u;}
+        else if(k=="load_members"){emit(p,Op::LoadMembers,t).names=n->names;}
         else if(k=="decl"){if(a.empty())emit(p,Op::Const).constant=val("unset");else expr(a[0],p);auto& i=emit(p,Op::Declare,t);i.names=n->names;i.count=!a.empty();}
         else if(k=="assign"){
             expr(a[1],p);
@@ -274,7 +275,7 @@ inline bool scope_free(const P& p){
     if(!p)return true;
     for(auto& i:p->ins){
         switch(i.op){
-        case Op::Declare:case Op::Import:case Op::Define:case Op::Enum:case Op::Closure:
+        case Op::Declare:case Op::Import:case Op::LoadMembers:case Op::Define:case Op::Enum:case Op::Closure:
         case Op::For:case Op::While:case Op::Each:case Op::Try:case Op::WebBlock:return false;
         default:break;
         }

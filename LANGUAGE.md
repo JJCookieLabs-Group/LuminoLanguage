@@ -92,6 +92,19 @@ var pi:(float)=m.pi
 
 **Built-in modules in this branch:** `lumlan`, `math`, `random`, `time`, `filemgr`, `OS` (auto-initialized), `smanip` and `rescon`. `lumWebsite` is a **separately installed native package**, not a built-in module.
 
+### Selective eager imports: from-load (2.5.5)
+
+~~~lmno
+from //math// load {sqrt, sin, pi}
+from //lumlan// load {cprint}
+cprint(sqrt(81), "\n")
+cprint(pi, "\n")
+~~~
+
+`from //module// load {name1, name2, ...}` loads and initializes one module (once per runtime), then binds only the requested public members in the current lexical scope. There is no implicit module alias. Values and collections retain normal Lumino reference semantics; imported named functions are callable directly or through `function("name", (arguments,))`. The direct-call adapter is a native callable, not a new Lumino function declaration. A trailing comma is allowed. Empty lists, duplicate names, private names, unknown exports and conflicting local declarations are rejected. All member lookups succeed before any requested name is bound; module initialization may have side effects even if a member is missing. Import aliases and wildcards are not supported.
+
+This is eager rather than lazy: `from #module# use {...}` remains the lazy single-expression mechanism, and `addm` still binds the module itself. Syntax-specific module operations (such as `lumlan.defin`, `lumlan.cscan`, and string methods on `smanip`) continue to use their existing syntax.
+
 ### File and OS examples
 
 ~~~lmno

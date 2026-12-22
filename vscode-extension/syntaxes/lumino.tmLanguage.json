@@ -1,5 +1,5 @@
 {
-  "name": "Lumino 2.5.0",
+  "name": "Lumino 2.5.5",
   "scopeName": "source.lumino",
   "patterns": [
     {
@@ -83,7 +83,7 @@
     },
     {
       "name": "keyword.control.lum",
-      "match": "\\b(addm|as|from|use|var|if|else|while|for|in|break|continue|pass|return|try|except|finally|default|switch|case|raise|assert|exit|enum|lambda|extends|class|self)\\b"
+      "match": "\\b(addm|as|from|use|load|var|if|else|while|for|in|break|continue|pass|return|try|except|finally|default|switch|case|raise|assert|exit|enum|lambda|extends|class|self)\\b"
     },
     {
       "name": "keyword.operator.logical.lum",

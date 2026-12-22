@@ -70,6 +70,19 @@ N shortcut_decl(){
     return n;
 }
 N stmt(){string q=p();
+if(q=="from"&&ts[min(i+1,ts.size()-1)].k=="mod"){
+    take();auto t=take();Parser module(t.s.substr(2,t.s.size()-4));auto m=module.id();
+    if(module.p()!="<EOF>")err("from-load expects exactly one module");
+    need("load");need("{");auto n=node("load_members",m);set<string> seen;
+    do{
+        auto name=id();
+        if(name[0]=='_')err("private module member "+name);
+        if(!seen.insert(name).second)err("duplicate loaded member "+name);
+        n->names.push_back(name);
+        if(!accept(",")||p()=="}")break;
+    }while(true);
+    need("}");return n;
+}
 if(has({"const","tmp","global","list","dict","tuple","set"},q)&&ts[min(i+1,ts.size()-1)].k=="id")return shortcut_decl();if(q=="addm"){
     take();auto t=take();if(t.k!="mod")err("expected //module//");
     Parser names(t.s.substr(2,t.s.size()-4));vector<string> mods;set<string> seen;
@@ -273,6 +286,19 @@ void initialize(V v){
     }catch(...){loading.erase(n);throw;}
     loading.erase(n);
 }
+void load_members(const string& module,const vector<string>& names,S s){
+    for(const auto& name:names)if(s->data.count(name))throw Error("already declared: "+name);
+    auto m=load(module);initialize(m);
+    A values;values.reserve(names.size());
+    for(const auto& name:names){
+        if(name.empty()||name[0]=='_'||!m->scope()->data.count(name))throw Error("unknown module member "+name);
+        auto v=m->scope()->get(name);
+        // Keep ordinary named-function calling rules outside the selected import.
+        if(v->k()=="function")v=native([this,v](A args){return call(v,std::move(args));});
+        values.push_back(v);
+    }
+    for(size_t j=0;j<names.size();++j)declare(s,names[j],"any",values[j]);
+}
 V select(V v,string n,const A* args=nullptr){
     if(n.empty()||n[0]=='_')throw Error("private module member");
     if(v->ready()){auto f=member(v,n);return args?call(f,*args):f;}
@@ -290,6 +316,13 @@ V select(V v,string n,const A* args=nullptr){
                 string name;
                 if(st->k()=="decl"||st->k()=="def"||st->k()=="class"||st->k()=="enum")name=st->t;
                 else if(st->k()=="import")name=st->u;
+                else if(st->k()=="load_members"){
+                    auto code=lvm::Compiler().statement(st);
+                    for(auto& name:st->names){
+                        if(!pending->emplace(name,code).second)throw Error("duplicate module member "+name);
+                    }
+                    continue;
+                }
                 else if(st->k()=="pass")continue;
                 else if(st->k()=="expr"&&st->a()[0]->k()=="call"&&st->a()[0]->a().size()==1&&st->a()[0]->a()[0]->k()=="attr"&&st->a()[0]->a()[0]->t=="init"&&st->a()[0]->a()[0]->a()[0]->k()=="name"){init->insert(st->a()[0]->a()[0]->a()[0]->t);continue;}
                 else throw Error("top-level executable code requires .init()");
@@ -299,9 +332,15 @@ V select(V v,string n,const A* args=nullptr){
             weak_ptr<Scope> weak=s;
             s->resolver=[this,weak,pending,init,active](string name){
                 auto s=weak.lock();if(!s||!pending->count(name))return;
-                if(!active->insert(name).second)throw Error("circular dependency: "+name);
-                try{execute(pending->at(name),s);if(init->count(name))initialize(s->get(name));pending->erase(name);}
-                catch(...){active->erase(name);throw;}active->erase(name);
+                auto code=pending->at(name);
+                auto& instruction=code->ins.front();
+                auto names=instruction.op==lvm::Op::LoadMembers?instruction.names:vector<string>{name};
+                auto key=names.front();
+                if(!active->insert(key).second)throw Error("circular dependency: "+name);
+                try{
+                    execute(code,s);
+                    for(auto& item:names){if(init->count(item))initialize(s->get(item));pending->erase(item);}
+                }catch(...){active->erase(key);throw;}active->erase(key);
             };
             if(!pending->count(n))throw Error("unknown module member "+n);
             value=s->get(n);
@@ -474,6 +513,7 @@ V execute(lvm::P p,S s,A stack={},bool class_body=false,const A* locals=nullptr,
             declare(dst,i.t,t,v,c,tmp);break;
         }
         case O::Import:{auto m=load(i.t);if(i.t=="OS")initialize(m);if(!s->data.count(i.u)||s->data[i.u].v!=m)declare(s,i.u,"any",m);break;}
+        case O::LoadMembers:load_members(i.t,i.names,s);break;
         case O::Define:{
             auto m=s->get(i.fn->module);if(m->k()!="module"||m->s()!="lumlan"||!m->ready())throw Error("lumlan not initialized");
             auto f=functionv(i.fn,s);if(i.fn->cls&&!i.blocks.empty()){f->parent()=execute(i.blocks[0],s);if(f->parent()->k()!="class")throw Error("extends requires class");}
@@ -527,7 +567,7 @@ int main(int argc,char**argv){
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8); SetConsoleCP(CP_UTF8);
 #endif
-    fs::path base=executable_dir(argv[0]);lpm_paths::installation_root()=base;try{vector<string>a(argv+1,argv+argc);if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.5.4 — full LVM console\nCopyright (c) 2026 JJCookieLabs\nLicensed under the Apache License, Version 2.0 (Apache-2.0)\nhttps://www.apache.org/licenses/LICENSE-2.0\n\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a()){if(st->k()=="expr"){auto v=r.execute(lvm::Compiler().expression(st->a()[0]),r.root);if(v->k()!="void")cout<<show(v)<<'\n';}else r.execute(lvm::Compiler().statement(st),r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<e.what()<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
+    fs::path base=executable_dir(argv[0]);lpm_paths::installation_root()=base;try{vector<string>a(argv+1,argv+argc);if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.5.5 — full LVM console\nCopyright (c) 2026 JJCookieLabs\nLicensed under the Apache License, Version 2.0 (Apache-2.0)\nhttps://www.apache.org/licenses/LICENSE-2.0\n\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a()){if(st->k()=="expr"){auto v=r.execute(lvm::Compiler().expression(st->a()[0]),r.root);if(v->k()!="void")cout<<show(v)<<'\n';}else r.execute(lvm::Compiler().statement(st),r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<e.what()<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
     if(a.size()!=1)throw Error("--benchmark takes no arguments");
     Runtime r(fs::current_path(),base);
     auto ready=chrono::steady_clock::now();
@@ -567,7 +607,7 @@ lumlan.cprint("CPU time (s): ",rescon.cpu_time(),"\n")
     cout<<"Engine initialization since main (ms): "<<chrono::duration<double,milli>(ready-main_start).count()<<"\n";
     cout<<"Benchmark lex + parse (ms): "<<chrono::duration<double,milli>(parsed-ready).count()<<"\n";
     r.run(code,r.root);cout<<"VM loops executed: "<<r.vm_loops<<"\nGeneric LVM loops: "<<r.lvm_generic_loops<<"\nGeneric LVM instructions: "<<r.lvm_instructions<<"\n";return 0;
-}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.5.4 (LVM + CLVS + LAVS + LVCS, native C++23)\n";return 0;}if(a[0]=="--lvm-opcodes"){cout<<"Generic LVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::Set);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTyped LVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt MathUnary\n";return 0;}if(a[0]=="--lvm-disassemble"){
+}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.5.5 (LVM + CLVS + LAVS + LVCS, native C++23)\n";return 0;}if(a[0]=="--lvm-opcodes"){cout<<"Generic LVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::LoadMembers);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTyped LVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt MathUnary\n";return 0;}if(a[0]=="--lvm-disassemble"){
     if(a.size()!=2)throw Error("--lvm-disassemble requires FILE.lmno");
     auto p=lvm::Compiler().block(Parser(readfile(lpm_paths::from_utf8(a[1]))).seq());
     lvm::disassemble(p,cout);return 0;
