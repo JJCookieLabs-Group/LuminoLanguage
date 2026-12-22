@@ -27,8 +27,15 @@ jobs:
         run: |
           python tests/audit/edge_audit.py runtime/lumino.exe | Tee-Object -FilePath edge-results.jsonl
           if ($LASTEXITCODE -ne 0) { throw 'Audit harness failed' }
+      - name: Stress unusual patterns and recursion
+        shell: pwsh
+        run: |
+          python tests/audit/stress_edge.py runtime/lumino.exe | Tee-Object -FilePath stress-results.jsonl
+          if ($LASTEXITCODE -ne 0) { throw 'Stress harness failed' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: Lumino-2.5.2-edge-audit-results
-          path: edge-results.jsonl
+          path: |
+            edge-results.jsonl
+            stress-results.jsonl
