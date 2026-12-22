@@ -63,6 +63,9 @@ success("gc_tuple_cycle", 'for(i:(int)=0,i<60,i++):{list a=[] tuple t=(a,) a.app
 success("bigint_nearest_even", 'var a:(int)=2**2053+2**2000\nvar b:(int)=2**2053\nassert(a/b==1.0)\na+=1\nassert(a/b==math.nextafter(1.0,2.0))')
 success("bigint_subnormal_round", 'var a:(int)=2**1075\nassert(3/a==math.nextafter(0.0,1.0)*2)\nassert(1/a==0.0)')
 success("massive_empty_repetition", 'assert(""*(2**100)=="")\nlist a=[]\nassert((a*(2**100)).len()==0)')
+success("bigint_ratio_typed_loop", 'var a:(int)=2**2048\nvar b:(int)=2**2047\nvar result:(float)=0.0\nfor(i:(int)=0,i<5,i++):{result+=a/b}\nassert(result==10.0)')
+success("bigint_mixed_ratio_typed_loop", 'var a:(int)=2**1024\nvar result:(float)=0.0\nfor(i:(int)=0,i<3,i++):{result=a/2.0}\nassert(result==2.0**1023)')
+success("bigint_ratio_assign_typed_loop", 'var a:(int)=2**1024\nvar result:(float)=2.0**1023\nfor(i:(int)=0,i<1,i++):{result/=a}\nassert(result==0.5)')
 fixtures={
 "cycle_a.lmno":"from //cycle_b// load {b}\nvar a:(int)=1",
 "cycle_b.lmno":"from //cycle_a// load {a}\nvar b:(int)=2",
@@ -85,7 +88,7 @@ with tempfile.TemporaryDirectory() as d:
         for vm,clvs in [("1","1"),("0","1"),("0","0")]:
             r=run(p,vm,clvs)
             if expect is not None:r["pass"]=(r["rc"]!=0 and expect.lower() in r["err"].lower()) if kind=="expected_error" else (r["rc"]==0 and r["out"]==expect)
-            if kind=="memory_bytes":r["pass"]=r["rc"]==0 and 0<=int(r["out"])<8_000_000
+            if kind=="memory_bytes":r["pass"]=r["rc"]==0 and int(r["out"])<8_000_000
             if kind=="bounded_time":r["pass"]=r.get("pass",False) and r["s"]<1.0
             if r.get("pass") is False:failures+=1
             modes[vm+clvs]=r

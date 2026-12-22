@@ -19,7 +19,7 @@ inline MathUnary math_unary(const string& name){
 }
 using Reg=lumino_lvs::IntRegister;
 using StringReg=lumino_lvs::StringValue;
-enum class Op:unsigned char {Move,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,Eq,Ne,Jump,Halt,StrMove,StrConcat,StrTrim,StrLTrim,StrRTrim,StrUpper,StrLower,StrCapitalize,StrSwapcase,StrReplace,StrFind,StrRFind,FloatMove,FloatAdd,FloatSub,FloatMul,FloatDiv,IntToFloat,FloatLess,FloatLessEq,FloatGreater,FloatGreaterEq,FloatEq,FloatNe,BoolMove,BoolNot,BoolFalseJump,BoolTrueJump,Mod,FloorDiv,BitAnd,BitOr,BitXor,AddJump,ListGetInt,ListAppendInt,ListSetInt,DictGetInt,DictSetInt,MathUnary,StrEq,StrNe,DictGetNumeric,DictSetNumeric,SetAddInt,SetContainsInt,SetNotContainsInt,StrLen,StrGetChar,ListGetString,ListAppendString,ListSetString,DictGetAddHint,DictGetAddStringHint,StrEncode64,StrEncode64Url,StrEncodeHex,ListGetAddHint,AddLoopLess,Nop,DictContainsInt,DictNotContainsInt,DictContainsString,DictNotContainsString,ListContainsInt,ListNotContainsInt,FloatNeg,MixedCompare};
+enum class Op:unsigned char {Move,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,Eq,Ne,Jump,Halt,StrMove,StrConcat,StrTrim,StrLTrim,StrRTrim,StrUpper,StrLower,StrCapitalize,StrSwapcase,StrReplace,StrFind,StrRFind,FloatMove,FloatAdd,FloatSub,FloatMul,FloatDiv,IntToFloat,FloatLess,FloatLessEq,FloatGreater,FloatGreaterEq,FloatEq,FloatNe,BoolMove,BoolNot,BoolFalseJump,BoolTrueJump,Mod,FloorDiv,BitAnd,BitOr,BitXor,AddJump,ListGetInt,ListAppendInt,ListSetInt,DictGetInt,DictSetInt,MathUnary,StrEq,StrNe,DictGetNumeric,DictSetNumeric,SetAddInt,SetContainsInt,SetNotContainsInt,StrLen,StrGetChar,ListGetString,ListAppendString,ListSetString,DictGetAddHint,DictGetAddStringHint,StrEncode64,StrEncode64Url,StrEncodeHex,ListGetAddHint,AddLoopLess,Nop,DictContainsInt,DictNotContainsInt,DictContainsString,DictNotContainsString,ListContainsInt,ListNotContainsInt,FloatNeg,MixedCompare,RatioII,RatioIF,RatioFI};
 struct Instruction {
     Op op;uint32_t d,a,b,c;
     Instruction(Op op_,size_t d_=0,size_t a_=0,size_t b_=0,size_t c_=0):op(op_),d(static_cast<uint32_t>(d_)),a(static_cast<uint32_t>(a_)),b(static_cast<uint32_t>(b_)),c(static_cast<uint32_t>(c_)){
@@ -190,7 +190,16 @@ struct Plan {
         }
         if(n->k()!="bin"||n->a().size()!=2)return false;
         Op op;if(n->t=="+")op=Op::FloatAdd;else if(n->t=="-")op=Op::FloatSub;else if(n->t=="*")op=Op::FloatMul;else if(n->t=="/")op=Op::FloatDiv;else return false;
-        size_t x,y;if(!float_expression(n->a()[0],x)||!float_expression(n->a()[1],y))return false;
+        size_t x,y;
+        if(op==Op::FloatDiv){
+            bool xi=expr_type(n->a()[0])=="int",yi=expr_type(n->a()[1])=="int";
+            if(xi||yi){
+                if(!(xi?expression(n->a()[0],x):float_expression(n->a()[0],x))||
+                   !(yi?expression(n->a()[1],y):float_expression(n->a()[1],y)))return false;
+                id=freg();code.push_back({xi?(yi?Op::RatioII:Op::RatioIF):Op::RatioFI,id,x,y});return true;
+            }
+        }
+        if(!float_expression(n->a()[0],x)||!float_expression(n->a()[1],y))return false;
         id=freg();code.push_back({op,id,x,y});return true;
     }
     bool bool_expression(R n,size_t& id){
@@ -214,7 +223,11 @@ struct Plan {
         if(float_bindings[dst]->constant)return false;
         if(float_bindings[dst]->type=="any"&&n->t=="="&&expr_type(n->a()[1])!="float")return false;Op op;
         if(n->t=="=")op=Op::FloatMove;else if(n->t=="+=")op=Op::FloatAdd;else if(n->t=="-=")op=Op::FloatSub;else if(n->t=="*=")op=Op::FloatMul;else if(n->t=="/=")op=Op::FloatDiv;else return false;
-        size_t src;if(!float_expression(n->a()[1],src))return false;
+        size_t src;
+        if(op==Op::FloatDiv&&expr_type(n->a()[1])=="int"){
+            if(!expression(n->a()[1],src))return false;code.push_back({Op::RatioFI,dst,dst,src});return true;
+        }
+        if(!float_expression(n->a()[1],src))return false;
         code.push_back({op,dst,op==Op::FloatMove?src:dst,src});return true;
     }
     bool bool_statement(R n,size_t dst){
@@ -961,6 +974,16 @@ struct Plan {
             case Op::FloatNeg:floats[ins.d].value=-floats[ins.a].value;float_dirty[ins.d]=1;break;
             case Op::FloatSub:floats[ins.d].value=floats[ins.a].value-floats[ins.b].value;float_dirty[ins.d]=1;break;
             case Op::FloatMul:floats[ins.d].value=floats[ins.a].value*floats[ins.b].value;float_dirty[ins.d]=1;break;
+            case Op::RatioII:case Op::RatioIF:case Op::RatioFI:{
+                bool xi=ins.op!=Op::RatioFI,yi=ins.op!=Op::RatioIF;
+                auto small_exact=[](const Reg& r){return !r.wide()&&r.small.value>=-9007199254740992LL&&r.small.value<=9007199254740992LL;};
+                if((!xi||small_exact(regs[ins.a]))&&(!yi||small_exact(regs[ins.b]))){
+                    double x=xi?static_cast<double>(regs[ins.a].small.value):floats[ins.a].value;
+                    double y=yi?static_cast<double>(regs[ins.b].small.value):floats[ins.b].value;
+                    if(y==0.0)throw Error("ZeroDivisionError: division by zero");floats[ins.d].value=x/y;
+                }else{auto x=xi?box_int(regs[ins.a]):num(floats[ins.a].value);auto y=yi?box_int(regs[ins.b]):num(floats[ins.b].value);floats[ins.d].value=exact_division(x,y);}
+                float_dirty[ins.d]=1;break;
+            }
             case Op::FloatMove:case Op::FloatDiv:{
                 double x=floats[ins.a].value,y=floats[ins.b].value;
                 if(ins.op==Op::FloatDiv&&y==0.0)throw Error("ZeroDivisionError: division by zero");
