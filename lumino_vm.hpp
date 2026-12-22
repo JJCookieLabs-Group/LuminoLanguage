@@ -19,7 +19,7 @@ inline MathUnary math_unary(const string& name){
 }
 using Reg=lumino_lvs::IntRegister;
 using StringReg=lumino_lvs::StringValue;
-enum class Op:unsigned char {Move,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,Eq,Ne,Jump,Halt,StrMove,StrConcat,StrTrim,StrLTrim,StrRTrim,StrUpper,StrLower,StrCapitalize,StrSwapcase,StrReplace,StrFind,StrRFind,FloatMove,FloatAdd,FloatSub,FloatMul,FloatDiv,IntToFloat,FloatLess,FloatLessEq,FloatGreater,FloatGreaterEq,FloatEq,FloatNe,BoolMove,BoolNot,BoolFalseJump,BoolTrueJump,Mod,FloorDiv,BitAnd,BitOr,BitXor,AddJump,ListGetInt,ListAppendInt,ListSetInt,DictGetInt,DictSetInt,MathUnary,StrEq,StrNe,DictGetNumeric,DictSetNumeric,SetAddInt,SetContainsInt,SetNotContainsInt,StrLen,StrGetChar,ListGetString,ListAppendString,ListSetString,DictGetAddHint,DictGetAddStringHint,StrEncode64,StrEncode64Url,StrEncodeHex,ListGetAddHint,AddLoopLess,Nop,DictContainsInt,DictNotContainsInt,DictContainsString,DictNotContainsString,ListContainsInt,ListNotContainsInt};
+enum class Op:unsigned char {Move,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,Eq,Ne,Jump,Halt,StrMove,StrConcat,StrTrim,StrLTrim,StrRTrim,StrUpper,StrLower,StrCapitalize,StrSwapcase,StrReplace,StrFind,StrRFind,FloatMove,FloatAdd,FloatSub,FloatMul,FloatDiv,IntToFloat,FloatLess,FloatLessEq,FloatGreater,FloatGreaterEq,FloatEq,FloatNe,BoolMove,BoolNot,BoolFalseJump,BoolTrueJump,Mod,FloorDiv,BitAnd,BitOr,BitXor,AddJump,ListGetInt,ListAppendInt,ListSetInt,DictGetInt,DictSetInt,MathUnary,StrEq,StrNe,DictGetNumeric,DictSetNumeric,SetAddInt,SetContainsInt,SetNotContainsInt,StrLen,StrGetChar,ListGetString,ListAppendString,ListSetString,DictGetAddHint,DictGetAddStringHint,StrEncode64,StrEncode64Url,StrEncodeHex,ListGetAddHint,AddLoopLess,Nop,DictContainsInt,DictNotContainsInt,DictContainsString,DictNotContainsString,ListContainsInt,ListNotContainsInt,FloatNeg,MixedCompare};
 struct Instruction {
     Op op;uint32_t d,a,b,c;
     Instruction(Op op_,size_t d_=0,size_t a_=0,size_t b_=0,size_t c_=0):op(op_),d(static_cast<uint32_t>(d_)),a(static_cast<uint32_t>(a_)),b(static_cast<uint32_t>(b_)),c(static_cast<uint32_t>(c_)){
@@ -185,7 +185,7 @@ struct Plan {
         if(n->k()=="num"){try{id=freg(stod(n->t));return true;}catch(...){return false;}}
         if(n->k()=="un"&&n->a().size()==1&&(n->t=="+"||n->t=="-")){
             size_t x;if(!float_expression(n->a()[0],x))return false;if(n->t=="+"){id=x;return true;}
-            id=freg();auto zero=freg(0.0);code.push_back({Op::FloatSub,id,zero,x});return true;
+            id=freg();code.push_back({Op::FloatNeg,id,x});return true;
         }
         if(n->k()!="bin"||n->a().size()!=2)return false;
         Op op;if(n->t=="+")op=Op::FloatAdd;else if(n->t=="-")op=Op::FloatSub;else if(n->t=="*")op=Op::FloatMul;else if(n->t=="/")op=Op::FloatDiv;else return false;
@@ -409,6 +409,12 @@ struct Plan {
             auto l=expr_type(n->a()[0]),r=expr_type(n->a()[1]);bool fp=l=="float"||r=="float";
             if(l=="string"&&r=="string"&&(n->t=="=="||n->t=="!=")){size_t x,y;if(!string_expression(n->a()[0],x)||!string_expression(n->a()[1],y))return false;branch=code.size();code.push_back({n->t=="=="?Op::StrEq:Op::StrNe,0,x,y});return true;}
             if((l!="int"&&l!="float")||(r!="int"&&r!="float"))return false;
+            if(l!=r){
+                size_t x,y;bool reversed=l=="float";
+                if(!expression(n->a()[reversed?1:0],x)||!float_expression(n->a()[reversed?0:1],y))return false;
+                unsigned cmp=n->t=="<"?0:n->t=="<="?1:n->t==">"?2:n->t==">="?3:n->t=="=="?4:5;
+                branch=code.size();code.push_back({Op::MixedCompare,0,x,y,cmp+(reversed?8:0)});return true;
+            }
             Op op;if(n->t=="<")op=fp?Op::FloatLess:Op::Less;else if(n->t=="<=")op=fp?Op::FloatLessEq:Op::LessEq;else if(n->t==">")op=fp?Op::FloatGreater:Op::Greater;else if(n->t==">=")op=fp?Op::FloatGreaterEq:Op::GreaterEq;else if(n->t=="==")op=fp?Op::FloatEq:Op::Eq;else op=fp?Op::FloatNe:Op::Ne;
             size_t x,y;if(fp){if(!float_expression(n->a()[0],x)||!float_expression(n->a()[1],y))return false;}else if(!expression(n->a()[0],x)||!expression(n->a()[1],y))return false;
             branch=code.size();code.push_back({op,0,x,y});return true;
@@ -662,7 +668,7 @@ struct Plan {
         auto& dst=strings[ins.d].value;
         const auto& src=strings[ins.a].value;
         switch(ins.op){
-        case Op::StrMove:if(ins.d!=ins.a)dst=src;break;
+        case Op::StrMove:if(ins.d==ins.a||dst==src)return;dst=src;break;
         case Op::StrEncode64:case Op::StrEncode64Url:
             smanip_impl::encode_base64_text(src,dst,ins.op==Op::StrEncode64Url);break;
         case Op::StrEncodeHex:smanip_impl::encode_hex_text(src,dst);break;
@@ -943,6 +949,7 @@ struct Plan {
             case Op::IntToFloat:{auto& r=regs[ins.a];floats[ins.d].value=r.wide()?r.value().convert_to<double>():static_cast<double>(r.small.value);float_dirty[ins.d]=1;break;}
             case Op::MathUnary:floats[ins.d].value=math_functions[ins.c](floats[ins.a].value);float_dirty[ins.d]=1;break;
             case Op::FloatAdd:floats[ins.d].value=floats[ins.a].value+floats[ins.b].value;float_dirty[ins.d]=1;break;
+            case Op::FloatNeg:floats[ins.d].value=-floats[ins.a].value;float_dirty[ins.d]=1;break;
             case Op::FloatSub:floats[ins.d].value=floats[ins.a].value-floats[ins.b].value;float_dirty[ins.d]=1;break;
             case Op::FloatMul:floats[ins.d].value=floats[ins.a].value*floats[ins.b].value;float_dirty[ins.d]=1;break;
             case Op::FloatMove:case Op::FloatDiv:{
@@ -953,7 +960,15 @@ struct Plan {
             }
             case Op::FloatLess:case Op::FloatLessEq:case Op::FloatGreater:case Op::FloatGreaterEq:case Op::FloatEq:case Op::FloatNe:{
                 double x=floats[ins.a].value,y=floats[ins.b].value;
+                if(!std::isfinite(x)||!std::isfinite(y))throw Error("NCV comparing");
                 bool yes=ins.op==Op::FloatLess?x<y:ins.op==Op::FloatLessEq?!(y<x):ins.op==Op::FloatGreater?y<x:ins.op==Op::FloatGreaterEq?!(x<y):ins.op==Op::FloatEq?x==y:x!=y;
+                if(!yes)pc=ins.d;break;
+            }
+            case Op::MixedCompare:{
+                auto& r=regs[ins.a];double f=floats[ins.b].value;
+                int c=r.wide()?compare_int_float(r.value(),f):compare_int_float(r.small.value,f);
+                if(ins.c&8)c=-c;
+                unsigned k=ins.c&7;bool yes=k==0?c<0:k==1?c<=0:k==2?c>0:k==3?c>=0:k==4?c==0:c!=0;
                 if(!yes)pc=ins.d;break;
             }
             case Op::BoolMove:case Op::BoolNot:bools[ins.d].value=ins.op==Op::BoolMove?bools[ins.a].value:!bools[ins.a].value;bool_dirty[ins.d]=1;break;

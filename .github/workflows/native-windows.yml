@@ -34,6 +34,7 @@ on:
       - 'CMakeLists.txt'
       - 'tests/native/**'
       - 'tests/benchmarks/**'
+      - 'tests/audit/**'
       - '.github/workflows/native-windows.yml'
 permissions:
   contents: read
@@ -73,6 +74,10 @@ jobs:
         run: |
           python tests/benchmarks/audit_lvm.py dist/lumino.exe --require-optimized
           if ($LASTEXITCODE -ne 0) { throw 'LVM performance audit failed' }
+          python tests/audit/edge_audit.py dist/lumino.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Edge audit failed' }
+          python tests/audit/stress_edge.py dist/lumino.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Stress audit failed' }
           python tests/test_multi_modules.py dist/lumino.exe
           if ($LASTEXITCODE -ne 0) { throw 'Multi-module syntax tests failed' }
           python tests/test_rc4_oracle.py dist/lumino.exe
