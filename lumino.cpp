@@ -6,6 +6,10 @@
 #include "lce.hpp"
 #include "lvm_compact.hpp"
 #include "lvm_bytecode.hpp"
+#if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize ("Os")
+#endif
 struct Tok{string s,k;int line;};
 bool ident0(char c){return isalpha((unsigned char)c)||c=='_';} bool identc(char c){return ident0(c)||isdigit((unsigned char)c);}
 vector<Tok> lex(const string&s){vector<Tok> a;size_t i=0;int l=1;while(i<s.size()){char c=s[i];if(isspace((unsigned char)c)){if(c=='\n')l++;i++;continue;}size_t j=i;int start=l;string k;
@@ -181,9 +185,20 @@ if(accept(")"))a=node("tuple");else{a=expr();if(accept(",")){auto v=node("tuple"
 }else if(q=="from"){auto r=take();if(r.k!="ref")err("expected #module#");need("use");need("{");a=node("module",r.s.substr(1,r.s.size()-2),{expr()});need("}");}else if(t.k=="str")a=str(t);else if(t.k=="num")a=node("num",q);else if(q=="TRUE"||q=="FALSE"||q=="VOID"||q=="NULL")a=node("literal",q);else if(t.k=="id")a=node("name",q);else err("invalid expression "+q);
 size_t chain=0;while(true){if(++chain>512)err("Expression chain limit exceeded");q=p();if(q=="."){take();if(ts[i].k=="qmember"){auto t=take();auto name=unescape(t.s.substr(2,t.s.size()-4));if(name.empty())err("empty quoted member name");a=node("qattr",name,{a});}else a=node("attr",id(),{a});continue;}if(q=="("){if(a->k()=="name"&&a->t=="range")err("range() removed");take();bool function_args=(a->k()=="name"||a->k()=="attr")&&a->t=="function";auto v=args(")",function_args);if(function_args&&v.size()==2&&v[1]->k()=="lst")err("function arguments must be a tuple");v.insert(v.begin(),a);a=node("call","",move(v));continue;}if(q=="["){take();N b,c;if(p()!=":")b=expr();if(accept(":")){if(p()!="]")c=expr();a=node("slice","",{a,b,c});}else a=node("index","",{a,b});need("]");continue;}if(q=="NOT"&&p(1)=="in")q="NOT in";auto f=prec.find(q);if(f==prec.end()||f->second<minp)break;take();if(q=="NOT in")take();a=node("bin",q,{a,expr(f->second+(q=="**"?0:1))});}return a;}
 };
+#if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif
+#if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize ("Os")
+#endif
 #include "filemgr.hpp"
 #include "os_module.hpp"
 #include "native_loader.hpp"
+#if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif
+
 // Only used in a scope-stable bytecode region. No Scope or Binding ABI
 // change: native extensions, lazy resolvers and dynamic scopes fall back.
 struct SlotCache {
@@ -256,6 +271,10 @@ if(v->k()=="lst"||v->k()=="set"){if(n=="append"||n=="insert"||n=="add")return na
 if(v->k()=="dct"){if(n=="add")return native([v](A a){dictput(v,a.at(0),a.at(1));return val();});if(n=="del")return native([v](A a){for(auto it=v->dict().begin();it!=v->dict().end();++it)if(equal(it->first,a.at(0))){auto x=it->second;v->dict().erase(it);return x;}throw Error("KeyError");});if(n=="clear")return native([v](A){v->dict().clear();return val();});if(n=="keys"||n=="values"||n=="items")return native([v,n](A){A r;for(auto&p:v->dict())r.push_back(n=="keys"?snapshot_dict_key(p.first):n=="values"?p.second:arr({snapshot_dict_key(p.first),p.second},"tuple"));return arr(r);});}
 
 throw Error("unknown member "+n);}
+#if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize ("Os")
+#endif
 V nativeModule(string n){auto v=val("module");v->s()=n;v->scope()=scope();auto add=[&](string k,V f){declare(v->scope(),k,"any",f);};if(n=="lumlan"){add("cprint",native([](A a){for(auto&x:a)cout<<show(x);cout.flush();return val();}));add("function",native([this](A a){return call(root->get(stringval(a.at(0))),tupleargs(a.at(1)));}));}
 else if(n=="random"){add("random",native([this](A){return num(generate_canonical<double,53>(rng));}));add("randint",native([this](A a){auto x=asint(a.at(0)),y=asint(a.at(1));if(y<x)throw Error("empty random interval");cpp_int r=y-x;if(r==0)return integer(x);unsigned bits=boost::multiprecision::msb(r)+1;cpp_int z;do{z=0;for(unsigned i=0;i<bits;i+=64)z|=cpp_int(rng())<<i;z&=(cpp_int(1)<<bits)-1;}while(z>r);return integer(x+z);}));add("uniform",native([this](A a){double x=real(a.at(0)),y=real(a.at(1));return num(x+(y-x)*generate_canonical<double,53>(rng));}));add("seed",native([this](A a){rng.seed(static_cast<uint64_t>(small(a.at(0))));return val();}));add("choice",native([this](A a){auto r=iterable(a.at(0));if(r.empty())throw Error("empty choice");return r[uniform_int_distribution<size_t>(0,r.size()-1)(rng)];}));add("shuffle",native([this](A a){auto r=a.at(0);if(r->k()!="lst")throw Error("expected lst");shuffle(r->a().begin(),r->a().end(),rng);return val();}));for(string k:{"choices","sample"})add(k,native([this,k](A a){auto r=iterable(a.at(0));auto count=a.size()>1?small(a[1]):1;if(count<0||(k=="sample"&&size_t(count)>r.size())||(count&&r.empty()))throw Error("invalid sample size");A b;if(k=="sample"){shuffle(r.begin(),r.end(),rng);b.assign(r.begin(),r.begin()+count);}else for(long long j=0;j<count;j++)b.push_back(r[uniform_int_distribution<size_t>(0,r.size()-1)(rng)]);return arr(b);}));}
 else if(n=="time"){auto steady=[](){return chrono::duration<double>(chrono::steady_clock::now().time_since_epoch()).count();};add("time",native([](A){return num(chrono::duration<double>(chrono::system_clock::now().time_since_epoch()).count());}));add("start",native([steady](A){return num(steady());}));add("end",native([steady](A a){return num(steady()-real(a.at(0)));}));for(string k:{"wait","sleep"})add(k,native([](A a){double x=real(a.at(0));if(x<0||!isfinite(x))throw Error("invalid duration");this_thread::sleep_for(chrono::duration<double>(x));return val();}));for(string k:{"date","datetime"})add(k,native([k](A){auto t=chrono::system_clock::to_time_t(chrono::system_clock::now());ostringstream s;s<<put_time(localtime(&t),k=="date"?"%Y-%m-%d":"%Y-%m-%dT%H:%M:%S");return text(s.str());}));}
@@ -285,6 +304,9 @@ else if(n=="rescon"){
 }
 else {throw Error("unknown native module "+n);}
 return v;}
+#if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif
 bool standard(const string& n){return n=="lumlan"||n=="math"||n=="random"||n=="time"||n=="filemgr"||n=="OS"||n=="smanip"||n=="rescon";}
 V load(string n){
     if(modules.count(n))return modules[n];

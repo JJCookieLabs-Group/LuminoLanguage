@@ -65,6 +65,10 @@ inline const char* opname(Op x){
     static const char* names[]={"CONST","LOAD","UNARY","BINARY","TRUTH","JUMP","JUMP_FALSE","JUMP_TRUE","POP","FORMAT","LIST","TUPLE","DICT","GET_ATTR","GET_INDEX","SLICE","CALL","SELECT","CLOSURE","STORE","SET_INDEX","SET_ATTR","MULTI","DECLARE","IMPORT","DEFINE","ENUM","IF_BLOCK","WHILE","FOR","EACH","SPECIAL","SIGNAL","SWITCH","TRY","WEB_BLOCK","CALL_NAMED","COMPOUND_NAME","CALL_NAMED_DIRECT","LOAD_LOCAL","COMPOUND_ATTR_NAME","NOP","ARG_PACK","SET","LOAD_MEMBERS"};
     return names[static_cast<unsigned>(x)];
 }
+#if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize ("Os")
+#endif
 struct Compiler {
     shared_ptr<NameTable> symbols=make_shared<NameTable>();
     P program(){auto p=lvm::program();p->symbols=symbols;return p;}
@@ -310,6 +314,9 @@ struct Compiler {
         if(first<p->ins.size())p->ins[first].line=n->line;
     }
 };
+#if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif
 // Empty per-iteration lexical scopes can be omitted only when there are
 // no declarations, closures or nested structured operations capturing them.
 inline bool scope_free(const P& p){
@@ -388,4 +395,5 @@ inline void disassemble(const P& p,ostream& out,int depth=0){
     }
 }
 }
+
 
