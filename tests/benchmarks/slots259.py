@@ -52,9 +52,9 @@ lumlan.defin("increment",(x:(int)),return:(int)):{
     while(n<5):{x++ n++}
     return x
 }
-assert(increment(1)==6)
-assert(increment(100)==105)
-assert(increment(-4)==1)
+assert(function("increment",(1,))==6)
+assert(function("increment",(100,))==105)
+assert(function("increment",(-4,))==1)
 ''',
     "dynamic_deletion_and_redeclare": '''
 var x:(int)=7
@@ -110,7 +110,7 @@ lumlan.defin("first",(x:(int)),return:(int)):{
     while(x<100):{x++ if(x%3==0):{return x}}
     return x
 }
-assert(first(1)==3 AND first(7)==9)
+assert(function("first",(1,))==3 AND function("first",(7,))==9)
 var x:(int)=0
 while(x<4):{x++}
 assert(x==4)
