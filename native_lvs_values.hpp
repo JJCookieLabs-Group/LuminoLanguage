@@ -98,44 +98,92 @@ inline V integer_small(int64_t i);
 // their LVS list object and see the same mutations.
 struct CLVSIntBuffer {
     using Narrow=vector<int32_t>;using Wide=vector<int64_t>;
-    using Data=std::variant<Narrow,Wide>;
-    shared_ptr<Data> data=make_shared<Data>(Narrow{});
+    // Arithmetic runs (including repeats) are exact; mutation that breaks the
+    // pattern falls back to the same packed vectors, never silently truncates.
+    struct Run {int64_t first=0,step=0;size_t length=0;};
+    using Calc=__int128_t;
+    using Data=std::variant<Run,Narrow,Wide>;
+    shared_ptr<Data> data=make_shared<Data>(Run{});
     static bool fits(int64_t v){return v>=INT32_MIN&&v<=INT32_MAX;}
+    static bool fits64(Calc v){return v>=INT64_MIN&&v<=INT64_MAX;}
+    static Calc at(const Run& r,size_t i){return Calc(r.first)+Calc(r.step)*Calc(i);}
     CLVSIntBuffer()=default;
     explicit CLVSIntBuffer(Wide items){
-        if(all_of(items.begin(),items.end(),fits)){
+        Run r{};
+        if(!items.empty()){r.first=items[0];r.length=items.size();}
+        Calc step=items.size()>1?Calc(items[1])-items[0]:0;
+        bool arithmetic=fits64(step);
+        if(arithmetic){
+            r.step=static_cast<int64_t>(step);
+            for(size_t i=2;i<items.size();++i)if(at(r,i)!=items[i]){arithmetic=false;break;}
+        }
+        if(arithmetic){data=make_shared<Data>(r);}
+        else if(all_of(items.begin(),items.end(),fits)){
             Narrow a;a.reserve(items.size());for(auto x:items)a.push_back(static_cast<int32_t>(x));
             data=make_shared<Data>(std::move(a));
         }else data=make_shared<Data>(std::move(items));
     }
     void detach(){if(!data.unique())data=make_shared<Data>(*data);}
-    size_t size()const{if(auto a=std::get_if<Narrow>(data.get()))return a->size();return std::get<Wide>(*data).size();}
+    size_t size()const{if(auto r=std::get_if<Run>(data.get()))return r->length;if(auto a=std::get_if<Narrow>(data.get()))return a->size();return std::get<Wide>(*data).size();}
     bool empty()const{return size()==0;}
-    int64_t get(size_t i)const{if(auto a=std::get_if<Narrow>(data.get()))return (*a)[i];return std::get<Wide>(*data)[i];}
+    int64_t get(size_t i)const{if(auto r=std::get_if<Run>(data.get()))return static_cast<int64_t>(at(*r,i));if(auto a=std::get_if<Narrow>(data.get()))return (*a)[i];return std::get<Wide>(*data)[i];}
+    void expand(int64_t v,bool additional){
+        const auto r=std::get<Run>(*data);const auto n=r.length;
+        const size_t reserve=n+static_cast<size_t>(additional);
+        if(!n||(fits(r.first)&&fits(static_cast<int64_t>(at(r,n-1)))&&fits(v))){
+            Narrow next;next.reserve(reserve);for(size_t i=0;i<n;++i)next.push_back(static_cast<int32_t>(at(r,i)));*data=std::move(next);
+        }else{
+            Wide next;next.reserve(reserve);for(size_t i=0;i<n;++i)next.push_back(static_cast<int64_t>(at(r,i)));*data=std::move(next);
+        }
+    }
     void promote(){
         auto& old=std::get<Narrow>(*data);Wide next;next.reserve(old.size()+1);
         next.insert(next.end(),old.begin(),old.end());*data=std::move(next);
     }
     void push_back(int64_t v){
         detach();
+        if(auto r=std::get_if<Run>(data.get())){
+            if(r->length==0){r->first=v;r->length=1;return;}
+            if(r->length==1){Calc step=Calc(v)-r->first;if(fits64(step)){r->step=static_cast<int64_t>(step);r->length=2;return;}}
+            else if(at(*r,r->length)==v){if(r->length==numeric_limits<size_t>::max())throw Error("list too large");++r->length;return;}
+            expand(v,true);
+        }
         if(auto a=std::get_if<Narrow>(data.get())){
             if(fits(v)){a->push_back(static_cast<int32_t>(v));return;}promote();
         }
         std::get<Wide>(*data).push_back(v);
     }
     void set(size_t i,int64_t v){
+        if(get(i)==v)return;
         detach();
+        if(std::holds_alternative<Run>(*data))expand(v,false);
         if(auto a=std::get_if<Narrow>(data.get())){
             if(fits(v)){(*a)[i]=static_cast<int32_t>(v);return;}promote();
         }
         std::get<Wide>(*data)[i]=v;
     }
     bool contains(int64_t v)const{
+        if(auto r=std::get_if<Run>(data.get())){
+            if(r->length==0)return false;if(r->step==0)return r->first==v;
+            Calc diff=Calc(v)-r->first,step=r->step;
+            if(diff%step)return false;Calc i=diff/step;return i>=0&&i<Calc(r->length);
+        }
         if(auto a=std::get_if<Narrow>(data.get()))return fits(v)&&find(a->begin(),a->end(),static_cast<int32_t>(v))!=a->end();
         const auto& a=std::get<Wide>(*data);return find(a.begin(),a.end(),v)!=a.end();
     }
-    void sort(){detach();if(auto a=std::get_if<Narrow>(data.get()))std::sort(a->begin(),a->end());else{auto& w=std::get<Wide>(*data);std::sort(w.begin(),w.end());}}
-    Wide copy_ints()const{if(auto a=std::get_if<Narrow>(data.get()))return Wide(a->begin(),a->end());return std::get<Wide>(*data);}
+    void sort(){
+        detach();
+        if(auto r=std::get_if<Run>(data.get())){
+            if(r->length<2||r->step>=0)return;
+            if(r->step!=INT64_MIN){r->first=static_cast<int64_t>(at(*r,r->length-1));r->step=-r->step;return;}
+            expand(r->first,false);
+        }
+        if(auto a=std::get_if<Narrow>(data.get()))std::sort(a->begin(),a->end());else{auto& w=std::get<Wide>(*data);std::sort(w.begin(),w.end());}
+    }
+    Wide copy_ints()const{
+        if(auto r=std::get_if<Run>(data.get())){Wide a;a.reserve(r->length);for(size_t i=0;i<r->length;++i)a.push_back(static_cast<int64_t>(at(*r,i)));return a;}
+        if(auto a=std::get_if<Narrow>(data.get()))return Wide(a->begin(),a->end());return std::get<Wide>(*data);
+    }
     void release(){data.reset();}
 };
 struct CLVSNativeIntListStorage {

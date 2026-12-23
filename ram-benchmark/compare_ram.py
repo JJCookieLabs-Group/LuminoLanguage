@@ -331,10 +331,11 @@ def wait_ready(cmd,d,extra_env):
     except BaseException:
         if p.poll() is None:p.kill();p.wait()
         raise
-def finish(p):
+def finish(p,last=None):
+    if last is None:last=N-1
     p.stdin.write("1\n");p.stdin.flush()
     out,err=p.communicate(timeout=10)
-    if p.returncode!=0 or str(N-1) not in out.split():
+    if p.returncode!=0 or str(last) not in out.split():
         raise RuntimeError(f"post-check: {p.returncode} {out} {err[:500]}")
 def measure(cmd,d,extra_env):
     p,startup=wait_ready(cmd,d,extra_env)
@@ -373,7 +374,8 @@ def resident_map(pid):
                 totals[name]=totals.get(name,0)+int(line.split()[1])*1024
     return dict(sorted(totals.items(),key=lambda x:-x[1]))
 
-def isolated_collection(cmd,d,extra_env):
+def isolated_collection(cmd,d,extra_env,expected=None,last=None):
+    if expected is None:expected=EXPECTED["collection"]
     p,startup=wait_ready(cmd,d,extra_env)
     try:
         base=sample_memory(p)
@@ -382,10 +384,10 @@ def isolated_collection(cmd,d,extra_env):
             assert not any("libcrypto.so" in k for k in base_map),base_map
         p.stdin.write(str(N)+"\n");p.stdin.flush()
         result=read_line(p)
-        if result!="RESULT "+str(EXPECTED["collection"]):raise RuntimeError("wrong isolated collection result: "+result)
+        if result!="RESULT "+str(expected):raise RuntimeError("wrong isolated collection result: "+result)
         loaded=sample_memory(p)
         loaded_map=resident_map(p.pid)
-        finish(p)
+        finish(p,last)
         return dict(base=base,loaded=loaded,base_map=base_map,loaded_map=loaded_map)
     finally:
         if p.poll() is None:p.kill();p.wait()
@@ -446,6 +448,12 @@ for name,kind,d,src,run,env,points in prepared:
         base=med(samples,"base");loaded=med(samples,"loaded")
         print("RAM_MAP "+json.dumps(dict(name=name,base=samples[0]["base_map"],loaded=samples[0]["loaded_map"])),flush=True)
         print("RAM_ISOLATED "+json.dumps(dict(name=name,count=N,base=base,loaded=loaded,delta=round(statistics.median(p["loaded"]["rss"]-p["base"]["rss"] for p in samples)),peak=med(samples,"loaded","peak"),base_pss=med(samples,"base","pss"),loaded_pss=med(samples,"loaded","pss"))),flush=True)
+        # A non-arithmetic sequence must use actual vector storage.
+        irregular=d/"collection_irregular.lmno"
+        irregular.write_text(src.replace("a.append(i)","a.append((i*17)%1000003)"),encoding="utf-8")
+        expected=sum((i*17)%1000003 for i in range(N));last=((N-1)*17)%1000003
+        points=[isolated_collection([run[0],irregular.name],d,env,expected,last) for _ in range(args.samples)]
+        print("RAM_IRREGULAR "+json.dumps(dict(name=name,count=N,base=med(points,"base"),loaded=med(points,"loaded"),delta=round(statistics.median(p["loaded"]["rss"]-p["base"]["rss"] for p in points)),peak=med(points,"loaded","peak"))),flush=True)
     except Exception as e:
         failed.add(name)
         print("RAM_ERROR "+json.dumps(dict(name=name,error=str(e))),flush=True)

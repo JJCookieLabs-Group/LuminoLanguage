@@ -23,12 +23,24 @@ int main(){
     auto view=clvs_sequence(t);require(!pt->packed&&view.size()==2&&view[0]->i()==4);require(check(t,"tuple:int")==t);
     // Narrow storage, promotion and COW must preserve exact integer semantics.
     CLVSIntBuffer b;
-    for(int64_t i=0;i<200000;++i)b.push_back(i);
+    for(int64_t i=0;i<200000;++i)b.push_back(i^1);
     require(std::holds_alternative<CLVSIntBuffer::Narrow>(*b.data)&&b.size()==200000);
     auto snapshot=b;require(snapshot.data==b.data);
     b.set(0,INT64_MIN);require(b.data!=snapshot.data&&std::holds_alternative<CLVSIntBuffer::Wide>(*b.data));
-    require(b.get(0)==INT64_MIN&&snapshot.get(0)==0&&snapshot.get(199999)==199999);
+    require(b.get(0)==INT64_MIN&&snapshot.get(0)==1&&snapshot.get(199999)==199998);
     b.push_back(INT64_MAX);require(b.contains(INT64_MAX)&&!snapshot.contains(INT64_MAX));
+    CLVSIntBuffer run;
+    for(int64_t i=0;i<200000;++i)run.push_back(10-i*3);
+    require(std::holds_alternative<CLVSIntBuffer::Run>(*run.data)&&run.size()==200000);
+    auto run_snapshot=run;require(run.contains(10)&&run.contains(7)&&!run.contains(8));
+    run.sort();require(run.get(0)==10-199999*3&&run.get(199999)==10&&run_snapshot.get(0)==10);
+    run.set(1,123);require(std::holds_alternative<CLVSIntBuffer::Narrow>(*run.data)&&run.get(1)==123&&run_snapshot.get(1)==7);
+    CLVSIntBuffer extreme;extreme.push_back(0);extreme.push_back(INT64_MIN);
+    require(extreme.contains(INT64_MIN)&&!extreme.contains(INT64_MAX));
+    extreme.sort();require(extreme.get(0)==INT64_MIN&&extreme.get(1)==0);
+    extreme.push_back(INT64_MAX);require(extreme.get(2)==INT64_MAX);
+    CLVSIntBuffer repeat;for(int i=0;i<1000;++i)repeat.push_back(42);
+    require(repeat.contains(42)&&!repeat.contains(41)&&repeat.size()==1000);
     auto narrow=clvs_runtime_sequence({integer(-5),integer(7)},"lst");
     auto np=clvs_native_list(narrow);auto copied=narrow->clone();auto cp2=clvs_native_list(copied);
     require(np&&cp2&&np->native_values.data==cp2->native_values.data);

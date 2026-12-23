@@ -37,4 +37,4 @@ Direct dense int64 values, occupancy bitmap and insertion order, with adaptive s
 
 ## 2.5.12 compact integer buffers
 
-Packed lists and tuples use signed 32-bit elements when representable, promote to signed 64-bit elements as needed, and retain arbitrary-precision fallback. Shallow copies and iteration snapshots share buffers until mutation; ordinary aliases still refer to the same collection object. The private native C++ ABI is revised: rebuild native modules against the matching SDK.
+Packed lists and tuples encode exact arithmetic runs (and repeated values) as start, step and length. Irregular values use signed 32-bit elements when representable, promote to signed 64-bit elements as needed, and retain arbitrary-precision fallback. Shallow copies and iteration snapshots share buffers until mutation; ordinary aliases still refer to the same collection object. The private native C++ ABI is revised: rebuild native modules against the matching SDK.
