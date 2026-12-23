@@ -52,9 +52,9 @@ struct Instruction {
     lumino_vm::R typed_recipe; // Detached compiler input, never executed.
     explicit Instruction(Op o,string t_=""):op(o),scalar(o==Op::Binary?scalar_op(t_):ScalarOp::Other),t(std::move(t_)){}
 };
-struct Code {vector<Instruction> ins;shared_ptr<NameTable> symbols;mutable int8_t reusable=-1;};
+struct Code {vector<Instruction> ins;shared_ptr<NameTable> symbols;mutable int8_t reusable=-1,linear=-1;};
 struct Param {string name;vector<string> types;P fallback;};
-struct Function {string name,module,ret="any";bool cls=false;vector<Param> params;P body,fast_body,virtual_body;vector<string> fast_types;shared_ptr<lumino_vm::InlineFunction> inline_int;shared_ptr<const lce::Code> compact_call;};
+struct Function {string name,module,ret="any";bool cls=false,fast_captures=false;vector<Param> params;P body,fast_body,virtual_body;vector<string> fast_types;shared_ptr<lumino_vm::InlineFunction> inline_int;shared_ptr<const lce::Code> compact_call;};
 inline P program(){return make_shared<Code>();}
 inline Instruction& emit(P p,Op op,string t=""){
     p->ins.emplace_back(op,std::move(t));auto& i=p->ins.back();
@@ -145,19 +145,30 @@ struct Compiler {
     }
     void fast_function(const shared_ptr<Function>& f){
         if(f->cls||f->params.size()>16||!f->body||f->body->ins.empty()||f->body->ins.size()>64)return;
-        const auto& last=f->body->ins.back();if(last.op!=Op::Signal||last.t!="return"||last.count!=1)return;
         vector<string> names,types;for(auto& x:f->params){
             if(x.types.size()!=1||has({"const","tmp","global"},x.types[0])||has(names,x.name))return;
             names.push_back(x.name);types.push_back(x.types[0]);
         }
-        auto p=program();
-        for(size_t j=0;j+1<f->body->ins.size();j++){
-            auto i=f->body->ins[j];
-            if(i.op==Op::Load){auto it=find(names.begin(),names.end(),i.t);if(it==names.end())return;i.op=Op::LoadLocal;i.count=static_cast<size_t>(it-names.begin());}
-            else if(i.op!=Op::Const&&i.op!=Op::Unary&&i.op!=Op::Binary&&i.op!=Op::Truth&&i.op!=Op::Jump&&i.op!=Op::JumpFalse&&i.op!=Op::JumpTrue&&i.op!=Op::Pop)return;
+        // Scope-free conditionals can execute in the same compact local frame.
+        // Keep explicit return instructions in a flattened conditional.
+        bool conditional=false;
+        for(const auto& i:f->body->ins)if(i.op==Op::IfBlock){conditional=true;break;}
+        auto source=f->body;
+        if(conditional){bool calls=false;source=virtual_flatten(source,calls);if(!source||calls||source->ins.size()>128)return;}
+        else{const auto& last=source->ins.back();if(last.op!=Op::Signal||last.t!="return"||last.count!=1)return;}
+        auto p=program();bool captures=false;
+        size_t end=source->ins.size()-(conditional?0:1);
+        for(size_t j=0;j<end;j++){
+            auto i=source->ins[j];
+            if(i.op==Op::Load){
+                auto it=find(names.begin(),names.end(),i.t);
+                if(it==names.end())captures=true;
+                else{i.op=Op::LoadLocal;i.count=static_cast<size_t>(it-names.begin());}
+            }else if(i.op==Op::Signal){if(!conditional||i.t!="return"||i.count>1)return;}
+            else if(i.op!=Op::Const&&i.op!=Op::Unary&&i.op!=Op::Binary&&i.op!=Op::Truth&&i.op!=Op::Jump&&i.op!=Op::JumpFalse&&i.op!=Op::JumpTrue&&i.op!=Op::Pop&&i.op!=Op::Nop)return;
             p->ins.push_back(std::move(i));
         }
-        f->fast_body=p;f->fast_types=std::move(types);
+        f->fast_body=p;f->fast_types=std::move(types);f->fast_captures=captures;
     }
     bool pure_int(const N& n,const vector<string>& names){
         if(!n)return false;
@@ -336,6 +347,29 @@ inline bool foreach_scope_reusable(const P& p){
         for(const auto& b:i.blocks)if(!foreach_scope_reusable(b))return false;
     }
     p->reusable=1;return true;
+}
+// Cache only a validated straight-line expression, optionally ending in
+// one assignment. No AST matching, speculative execution or reordering.
+inline bool linear_scalar(const P& p){
+    if(p->linear>=0)return p->linear!=0;
+    p->linear=0;
+    if(p->ins.size()<5||p->ins.size()>128)return false;
+    size_t depth=0,binaries=0;
+    for(size_t j=0;j<p->ins.size();++j){
+        const auto& i=p->ins[j];
+        switch(i.op){
+        case Op::Load:case Op::Const:case Op::LoadLocal:++depth;break;
+        case Op::Binary:
+            if(depth<2||i.scalar==ScalarOp::Other)return false;
+            --depth;++binaries;break;
+        case Op::Store:case Op::CompoundName:
+            if(j+1!=p->ins.size()||depth!=1)return false;
+            --depth;break;
+        default:return false;
+        }
+    }
+    if(binaries<2||depth>1)return false;
+    p->linear=1;return true;
 }
 inline void disassemble(const P& p,ostream& out,int depth=0){
     if(!p)return;string pad(depth*2,' ');

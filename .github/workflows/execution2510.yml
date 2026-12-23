@@ -1,0 +1,50 @@
+name: LVM 2.5.10 generic register execution
+on:
+  push:
+    branches: [native-2.5.10]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: a93dcae8f00b7be9cb6df8f6584bb51fac8150b0
+          path: baseline
+      - name: Dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libboost-dev libcurl4-openssl-dev libssl-dev ninja-build
+      - name: Build candidate and baseline
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build --target lumino --parallel 1
+          ./build/lumino --version
+          cmake -S baseline -B baseline/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build baseline/build --target lumino --parallel 1
+          ./baseline/build/lumino --version
+      - name: Generic correctness and benchmarks
+        run: |
+          set -o pipefail
+          python3 tests/benchmarks/execution2510.py build/lumino --baseline baseline/build/lumino | tee execution2510-results.txt
+          cat execution2510-results.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Existing regression suite
+        if: always()
+        run: |
+          ctest --test-dir build --output-on-failure -R '^(core|tuples|clvs_collections|lvs|vm|lvm|full_lvm|rc4_optimizations|version|explicit_control_defaults|collection_shortcuts|multi_modules|relaxed_function_args)'
+      - name: Previous parity and edge tests
+        if: always()
+        run: |
+          python3 tests/benchmarks/slots259.py build/lumino --samples 3
+          python3 tests/benchmarks/perf257.py build/lumino
+          python3 tests/audit/edge_audit.py build/lumino
+          python3 tests/audit/extreme_v256.py build/lumino
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: execution2510-results
+          path: execution2510-results.txt
