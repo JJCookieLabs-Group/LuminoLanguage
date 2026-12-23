@@ -37,23 +37,37 @@ struct CallSite {
     vector<Argument> args;
     bool direct_attr=false; // exact quoted member lookup
 };
+// Shared by all nested programs produced by one compiler. A slot identifies
+// a spelling, not a particular lexical binding. The executor resolves it
+// lazily against the current scope.
+inline constexpr size_t no_slot=static_cast<size_t>(-1);
+struct NameTable {
+    map<string,size_t> ids;
+    size_t intern(const string& name){return ids.emplace(name,ids.size()).first->second;}
+};
 struct Instruction {
-    Op op;ScalarOp scalar=ScalarOp::Other;string t,u;size_t count=0,target=0;int line=0;
+    Op op;ScalarOp scalar=ScalarOp::Other;string t,u;size_t count=0,target=0,slot=no_slot;int line=0;
     V constant;vector<string> names;vector<P> blocks;
     shared_ptr<Function> fn;shared_ptr<CallSite> site;
     lumino_vm::R typed_recipe; // Detached compiler input, never executed.
     explicit Instruction(Op o,string t_=""):op(o),scalar(o==Op::Binary?scalar_op(t_):ScalarOp::Other),t(std::move(t_)){}
 };
-struct Code {vector<Instruction> ins;mutable int8_t reusable=-1;};
+struct Code {vector<Instruction> ins;shared_ptr<NameTable> symbols;mutable int8_t reusable=-1;};
 struct Param {string name;vector<string> types;P fallback;};
 struct Function {string name,module,ret="any";bool cls=false;vector<Param> params;P body,fast_body,virtual_body;vector<string> fast_types;shared_ptr<lumino_vm::InlineFunction> inline_int;shared_ptr<const lce::Code> compact_call;};
 inline P program(){return make_shared<Code>();}
-inline Instruction& emit(P p,Op op,string t=""){p->ins.emplace_back(op,std::move(t));return p->ins.back();}
+inline Instruction& emit(P p,Op op,string t=""){
+    p->ins.emplace_back(op,std::move(t));auto& i=p->ins.back();
+    if(p->symbols&&(op==Op::Load||op==Op::Store||op==Op::CompoundName))i.slot=p->symbols->intern(i.t);
+    return i;
+}
 inline const char* opname(Op x){
     static const char* names[]={"CONST","LOAD","UNARY","BINARY","TRUTH","JUMP","JUMP_FALSE","JUMP_TRUE","POP","FORMAT","LIST","TUPLE","DICT","GET_ATTR","GET_INDEX","SLICE","CALL","SELECT","CLOSURE","STORE","SET_INDEX","SET_ATTR","MULTI","DECLARE","IMPORT","DEFINE","ENUM","IF_BLOCK","WHILE","FOR","EACH","SPECIAL","SIGNAL","SWITCH","TRY","WEB_BLOCK","CALL_NAMED","COMPOUND_NAME","CALL_NAMED_DIRECT","LOAD_LOCAL","COMPOUND_ATTR_NAME","NOP","ARG_PACK","SET","LOAD_MEMBERS"};
     return names[static_cast<unsigned>(x)];
 }
 struct Compiler {
+    shared_ptr<NameTable> symbols=make_shared<NameTable>();
+    P program(){auto p=lvm::program();p->symbols=symbols;return p;}
     P expression(N n){auto p=program();expr(n,p);return p;}
     P statement(N n){auto p=program();stmt(n,p);return p;}
     P block(N n){auto p=program();for(auto& x:n->a())stmt(x,p);return p;}

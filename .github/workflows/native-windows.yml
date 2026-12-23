@@ -73,6 +73,8 @@ jobs:
       - name: RC4 oracle and native website integration tests
         shell: pwsh
         run: |
+          python tests/benchmarks/slots259.py dist/lumino.exe --samples 3
+          if ($LASTEXITCODE -ne 0) { throw 'LVM 2.5.9 name slots tests failed' }
           python tests/benchmarks/generic258.py dist/lumino.exe --samples 3
           if ($LASTEXITCODE -ne 0) { throw 'LVM 2.5.8 generic tests failed' }
           python tests/benchmarks/perf257.py dist/lumino.exe
@@ -106,15 +108,15 @@ jobs:
       - name: Package tested VS Code extension
         shell: pwsh
         run: |
-          python scripts/package_vsix.py dist lumino-syntax-2.5.8.vsix
+          python scripts/package_vsix.py dist lumino-syntax-2.5.9.vsix
           if ($LASTEXITCODE -ne 0) { throw 'VSIX packaging failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-VSIX-2.5.8-windows-x64
-          path: lumino-syntax-2.5.8.vsix
+          name: Lumino-VSIX-2.5.9-windows-x64
+          path: lumino-syntax-2.5.9.vsix
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-2.5.8-Optimized-LVM-windows-x64
+          name: Lumino-2.5.9-Optimized-LVM-windows-x64
           path: dist/
 

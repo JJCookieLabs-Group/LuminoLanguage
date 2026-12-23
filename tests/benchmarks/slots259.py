@@ -1,0 +1,195 @@
+"""Scope-safe generic name-slot regressions and A/B timings (LUMINO_VM=0)."""
+import argparse
+import json
+import re
+import statistics
+import tempfile
+from pathlib import Path
+from generic258 import CASES, BENCH, HEAD, run
+
+SLOTS = {
+    "hit_and_miss_counts": '''
+var x:(int)=0
+var hits:(int)=rescon.lvm_slot_hits()
+var misses:(int)=rescon.lvm_slot_misses()
+while(x<50):{x++}
+assert(x==50)
+assert(rescon.lvm_slot_hits()-hits==100)
+assert(rescon.lvm_slot_misses()-misses==1)
+''',
+    "short_circuit_missing_names": '''
+var x:(int)=0
+while(x<8):{
+    if(FALSE AND unknown_name):{raise("unreachable")}
+    if(TRUE OR unknown_name):{x++}
+}
+assert(x==8)
+''',
+    "untaken_missing_branch": '''
+var x:(int)=0
+while(x<3):{
+    if(x>9):{missing++}
+    x++
+}
+assert(x==3)
+''',
+    "nested_shadowing": '''
+var i:(int)=90
+var n:(int)=100
+var total:(int)=0
+list items:(int)=[1,2,3]
+for(i:(int)=0,i<4,i++):{
+    total+=i
+    for(i:(int)=0,i<3,i++):{total+=i}
+    for(n:(int) in items):{total+=n}
+    total+=i
+}
+assert(total==48 AND i==90 AND n==100)
+''',
+    "scope_reuse_across_function_calls": '''
+lumlan.defin("increment",(x:(int)),return:(int)):{
+    var n:(int)=0
+    while(n<5):{x++ n++}
+    return x
+}
+assert(increment(1)==6)
+assert(increment(100)==105)
+assert(increment(-4)==1)
+''',
+    "dynamic_deletion_and_redeclare": '''
+var x:(int)=7
+var i:(int)=0
+var hits:(int)=rescon.lvm_slot_hits()
+while(i<3):{
+    i++
+    x.del()
+    var x:(global,int)=i
+}
+assert(x==3)
+assert(rescon.lvm_slot_hits()==hits)
+''',
+    "caught_missing_name": '''
+var x:(int)=0
+var caught:(bool)=FALSE
+try:{
+    while(x<5):{
+        x++
+        if(x==3):{missing++}
+    }
+}except():{caught=TRUE}
+assert(caught AND x==3)
+while(x<9):{x++}
+assert(x==9)
+''',
+    "caught_constant": '''
+var c:(const,int)=3
+var x:(int)=0
+var caught:(bool)=FALSE
+try:{
+    while(x<5):{
+        x++
+        if(x==2):{c=9}
+    }
+}except():{caught=TRUE}
+assert(caught AND c==3 AND x==2)
+''',
+    "uninitialized_read": '''
+var x:(int)
+var i:(int)=0
+var caught:(bool)=FALSE
+try:{
+    while(i<2):{
+        i++
+        if(i==2):{i+=x}
+    }
+}except():{caught=TRUE}
+assert(caught AND i==2)
+''',
+    "return_unwind": '''
+lumlan.defin("first",(x:(int)),return:(int)):{
+    while(x<100):{x++ if(x%3==0):{return x}}
+    return x
+}
+assert(first(1)==3 AND first(7)==9)
+var x:(int)=0
+while(x<4):{x++}
+assert(x==4)
+''',
+    "call_in_loop_fallback": '''
+var x:(int)=0
+lumlan.defin("step",(),return:(VOID)):{x++}
+var hits:(int)=rescon.lvm_slot_hits()
+while(x<5):{function("step",())}
+assert(x==5 AND rescon.lvm_slot_hits()==hits)
+''',
+    "lazy_resolver_fallback": '''
+from //slot_fixture// load {run_fixture}
+assert(run_fixture()==10)
+assert(run_fixture()==10)
+''',
+}
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("candidate",type=Path)
+    parser.add_argument("--baseline",type=Path)
+    parser.add_argument("--samples",type=int,default=5)
+    args=parser.parse_args()
+    candidate=args.candidate.resolve()
+    with tempfile.TemporaryDirectory() as tmp:
+        root=Path(tmp)
+        (root/"slot_fixture.lmno").write_text('''addm //lumlan//
+addm //rescon//
+lumlan.init()
+rescon.init()
+var late:(int)=2
+lumlan.defin("run_fixture",(),return:(int)):{
+    var x:(int)=0
+    var i:(int)=0
+    var before:(int)=rescon.lvm_slot_hits()
+    while(i<5):{x+=late i++}
+    assert(rescon.lvm_slot_hits()==before)
+    return x
+}
+''',encoding="utf-8")
+        for name,src in SLOTS.items():
+            for clvs in ("1","0"):
+                run(candidate,name,src,root,clvs,"0")
+            print("SLOTS_PASS",name,flush=True)
+        for name,src in CASES.items():
+            run(candidate,name,src,root,"1","0")
+        for name,(setup,body,verify) in BENCH.items():
+            start=setup+'''
+var b_opt:(int)=rescon.vm_loops()
+var b_gen:(int)=rescon.lvm_generic_loops()
+'''
+            timed='''
+var start:(float)=time.start()
+'''+body+'''
+var elapsed:(float)=time.end(start)
+'''+verify+'''
+lumlan.cprint("BENCH ",elapsed," ",rescon.vm_loops()-b_opt," ",rescon.lvm_generic_loops()-b_gen,"\\n")
+'''
+            versions=[("2.5.8",args.baseline),("2.5.9",candidate)]
+            versions=[(label,exe.resolve()) for label,exe in versions if exe is not None]
+            samples={label:[] for label,_ in versions}
+            results={}
+            for repeat in range(args.samples):
+                for label,exe in (versions if repeat%2==0 else list(reversed(versions))):
+                    extra='var before:(int)=rescon.lvm_slot_hits()\n' if label=="2.5.9" else ""
+                    report='lumlan.cprint("SLOTS ",rescon.lvm_slot_hits()-before,"\\n")\n' if label=="2.5.9" else ""
+                    out=run(exe,name,start+extra+timed+report,root)
+                    m=re.search(r"BENCH ([\d.eE+-]+) (\d+) (\d+)",out)
+                    assert m and int(m[2])==0 and int(m[3])>=1,(name,out)
+                    samples[label].append(float(m[1]))
+                    data={"median_s":statistics.median(samples[label]),"optimized":int(m[2]),"generic":int(m[3])}
+                    if label=="2.5.9":
+                        hit=re.search(r"SLOTS (\d+)",out)
+                        assert hit,(name,out)
+                        data["slot_hits"]=int(hit[1])
+                        should_hit=name not in ("function","string_format")
+                        assert (data["slot_hits"]>0)==should_hit,(name,out)
+                    results[label]=data
+            print("SLOTS_RESULT",json.dumps({"name":name,**results}),flush=True)
+        print("SLOTS_COMPLETE",flush=True)
+if __name__=="__main__":
+    main()
