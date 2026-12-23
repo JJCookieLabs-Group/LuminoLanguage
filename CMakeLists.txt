@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(LuminoNative VERSION 2.5.10 LANGUAGES CXX)
+project(LuminoNative VERSION 2.5.11 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -203,3 +203,4 @@ if(BUILD_TESTING)
   add_test(NAME rc4_optimizations_linear COMMAND lumino "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/rc4_optimizations.lmno")
   set_tests_properties(rc4_optimizations_linear PROPERTIES ENVIRONMENT "LUMINO_VM=0;LUMINO_CLVS=0" TIMEOUT 30)
 endif()
+

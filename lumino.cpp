@@ -525,6 +525,15 @@ void generic_compound(const lvm::Instruction& i,Binding& dst,const V& rhs){
         else dst.v=num(f);
         return;
     }
+    // Strings have value semantics. Reuse an unaliased buffer only if
+    // neither native extensions nor another owner can observe the mutation.
+    if(i.scalar==lvm::ScalarOp::Add&&(dst.type=="string"||dst.type=="str"||dst.type=="any")&&
+        dst.v->type_id==LVSId::String&&rhs->type_id==LVSId::String){
+        if(dst.constant)throw Error("Cannot modify constant "+i.t);
+        if(!clvs_external_native&&dst.v.use_count()==1)dst.v->s().append(rhs->s());
+        else {string result=dst.v->s();result.append(rhs->s());dst.v=text(std::move(result));}
+        return;
+    }
     auto result=op(i.u,dst.v,rhs);
     if(dst.constant)throw Error("Cannot modify constant "+i.t);
     dst.v=check(result,dst.type);
@@ -607,6 +616,16 @@ struct RegisterValue {
         if(tag==LVSId::Bool)return b;
         return false;
     }
+    void append_text(string& out)const{
+        if(boxed){
+            if(tag==LVSId::String)out+=boxed->s();
+            else if(tag==LVSId::SmallInt)append_small_int(out,boxed->small_value());
+            else out+=show(boxed);
+        }else if(tag==LVSId::SmallInt)append_small_int(out,n);
+        else if(tag==LVSId::Float)out+=float_text(d);
+        else if(tag==LVSId::Bool)out+=b?"TRUE":"FALSE";
+        else out+="VOID";
+    }
     V value() &&{
         if(boxed)return std::move(boxed);
         if(tag==LVSId::SmallInt)return integer_small(n);
@@ -669,6 +688,12 @@ V register_execute(const lvm::P& p,const S& s,const V* locals,size_t count,bool 
         case O::JumpFalse:if(!stack.back().test())pc=i.target;break;
         case O::JumpTrue:if(stack.back().test())pc=i.target;break;
         case O::Pop:pop();break;
+        case O::Format:{
+            if(i.count>stack.size())throw Error("LVM register stack underflow");
+            auto base=stack.size()-i.count;string out;
+            for(size_t j=base;j<stack.size();++j)stack[j].append_text(out);
+            stack.resize(base);stack.emplace_back(text(std::move(out)));break;
+        }
         case O::Store:{auto rhs=pop();auto v=std::move(rhs).value();auto& b=resolve_binding(p,i,s);if(b.constant)throw Error("Cannot modify constant "+i.t);b.v=check(std::move(v),b.type);break;}
         case O::CompoundName:{auto rhs=pop();auto v=std::move(rhs).value();generic_compound(i,resolve_binding(p,i,s),v);break;}
         case O::Signal:return i.count?std::move(pop()).value():val();
@@ -793,9 +818,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
                 const auto& x=stack[j];
                 if(x->type_id==LVSId::String)r+=x->s();
                 else if(x->type_id==LVSId::SmallInt){
-                    char buffer[32];auto end=std::to_chars(buffer,buffer+sizeof(buffer),x->small_value());
-                    if(end.ec==std::errc{})r.append(buffer,end.ptr);
-                    else r+=show(x);
+                    append_small_int(r,x->small_value());
                 }else r+=show(x);
             }
             stack.resize(base);stack.push_back(text(std::move(r)));break;
@@ -1002,8 +1025,9 @@ lumlan.cprint("CPU time (s): ",rescon.cpu_time(),"\n")
     cout<<"Engine initialization since main (ms): "<<chrono::duration<double,milli>(ready-main_start).count()<<"\n";
     cout<<"Benchmark lex + parse (ms): "<<chrono::duration<double,milli>(parsed-ready).count()<<"\n";
     r.run(code,r.root);cout<<"VM loops executed: "<<r.vm_loops<<"\nGeneric LVM loops: "<<r.lvm_generic_loops<<"\nGeneric LVM instructions: "<<r.lvm_instructions<<"\n";return 0;
-}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.5.10 (LVM + CLVS + LAVS + LVCS, native C++23)\n";return 0;}if(a[0]=="--lvm-opcodes"){cout<<"Generic LVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::LoadMembers);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTyped LVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt MathUnary\n";return 0;}if(a[0]=="--lvm-disassemble"){
+}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.5.11 (LVM + CLVS + LAVS + LVCS, native C++23)\n";return 0;}if(a[0]=="--lvm-opcodes"){cout<<"Generic LVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::LoadMembers);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTyped LVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrClear StrAppendInt StrAppendFloat StrAppendBool StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt MathUnary\n";return 0;}if(a[0]=="--lvm-disassemble"){
     if(a.size()!=2)throw Error("--lvm-disassemble requires FILE.lmno");
     auto p=lvm::Compiler().block(Parser(readfile(lpm_paths::from_utf8(a[1]))).seq());
     lvm::disassemble(p,cout);return 0;
 }if(a[0]=="--help"||a[0]=="-h"){cout<<"lumino [run|check] FILE.lmno [--check]\nlumino new PROJECT | docs | --version | --benchmark | --lvm-opcodes | --lvm-disassemble FILE.lmno\nNo arguments: interactive console.\n";return 0;}if(a[0]=="docs"){auto p=base/"LANGUAGE.md";if(!fs::exists(p))p=base.parent_path()/"LANGUAGE.md";cout<<readfile(p);return 0;}if(a[0]=="new"){if(a.size()!=2||fs::exists(a[1]))throw Error("new requires a nonexistent directory");fs::create_directories(a[1]);ofstream f(fs::path(a[1])/"main.lmno");f<<"addm //lumlan//\nlumlan.init()\nlumlan.cprint(\"Hello World!\\n\")\n";return 0;}bool checkonly=a[0]=="check"||find(a.begin(),a.end(),"--check")!=a.end();if(a[0]=="run"||a[0]=="check")a.erase(a.begin());if(a.empty())throw Error("expected source file");fs::path path=fs::absolute(lpm_paths::from_utf8(a[0]));if(path.extension()!=".lmno")throw Error("expected .lmno file");auto tree=Parser(readfile(path)).seq();if(checkonly){lvm::Compiler().block(tree);cout<<"Syntax OK\n";return 0;}Runtime r(path.parent_path(),base);r.run(tree,r.root);return 0;}catch(Exit&e){return e.code;}catch(Jump&j){cerr<<"LuminoError: invalid "<<j.k<<" target "<<j.target<<'\n';}catch(exception&e){cerr<<"LuminoError: "<<e.what()<<'\n';}return 1;}
+

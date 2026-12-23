@@ -1,3 +1,11 @@
+## 2.5.11 — String execution
+
+- Typed LVM now formats integer, floating-point, boolean and string interpolations in reusable registers, while preserving generic fallback for unsupported expressions.
+- Format integers with `to_chars` and keep arbitrary-precision integer formatting unchanged.
+- Generic register formatting and unaliased string compound append avoid unnecessary allocations; shared values and native plugin behavior are preserved.
+- Cache UTF-8 character counts separately from index positions; len() does not allocate an index table.
+- Add same-machine 2.5.10 baseline comparisons and UTF-8, alias, overflow and side-effect tests.
+
 ## 2.5.0 — Stable (2026-12-15)
 
 - Promote RC5 HPE without changing its execution algorithms: RC3 typed VM, RC4 dense integer dictionaries, compact call kernels, ALF, QMA, grouped module imports and initialization.

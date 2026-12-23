@@ -19,7 +19,7 @@ inline MathUnary math_unary(const string& name){
 }
 using Reg=lumino_lvs::IntRegister;
 using StringReg=lumino_lvs::StringValue;
-enum class Op:unsigned char {Move,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,Eq,Ne,Jump,Halt,StrMove,StrConcat,StrTrim,StrLTrim,StrRTrim,StrUpper,StrLower,StrCapitalize,StrSwapcase,StrReplace,StrFind,StrRFind,FloatMove,FloatAdd,FloatSub,FloatMul,FloatDiv,IntToFloat,FloatLess,FloatLessEq,FloatGreater,FloatGreaterEq,FloatEq,FloatNe,BoolMove,BoolNot,BoolFalseJump,BoolTrueJump,Mod,FloorDiv,BitAnd,BitOr,BitXor,AddJump,ListGetInt,ListAppendInt,ListSetInt,DictGetInt,DictSetInt,MathUnary,StrEq,StrNe,DictGetNumeric,DictSetNumeric,SetAddInt,SetContainsInt,SetNotContainsInt,StrLen,StrGetChar,ListGetString,ListAppendString,ListSetString,DictGetAddHint,DictGetAddStringHint,StrEncode64,StrEncode64Url,StrEncodeHex,ListGetAddHint,AddLoopLess,Nop,DictContainsInt,DictNotContainsInt,DictContainsString,DictNotContainsString,ListContainsInt,ListNotContainsInt,FloatNeg,MixedCompare,RatioII,RatioIF,RatioFI};
+enum class Op:unsigned char {Move,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,Eq,Ne,Jump,Halt,StrMove,StrConcat,StrTrim,StrLTrim,StrRTrim,StrUpper,StrLower,StrCapitalize,StrSwapcase,StrReplace,StrFind,StrRFind,FloatMove,FloatAdd,FloatSub,FloatMul,FloatDiv,IntToFloat,FloatLess,FloatLessEq,FloatGreater,FloatGreaterEq,FloatEq,FloatNe,BoolMove,BoolNot,BoolFalseJump,BoolTrueJump,Mod,FloorDiv,BitAnd,BitOr,BitXor,AddJump,ListGetInt,ListAppendInt,ListSetInt,DictGetInt,DictSetInt,MathUnary,StrEq,StrNe,DictGetNumeric,DictSetNumeric,SetAddInt,SetContainsInt,SetNotContainsInt,StrLen,StrGetChar,ListGetString,ListAppendString,ListSetString,DictGetAddHint,DictGetAddStringHint,StrEncode64,StrEncode64Url,StrEncodeHex,ListGetAddHint,AddLoopLess,Nop,DictContainsInt,DictNotContainsInt,DictContainsString,DictNotContainsString,ListContainsInt,ListNotContainsInt,FloatNeg,MixedCompare,RatioII,RatioIF,RatioFI,StrClear,StrAppendInt,StrAppendFloat,StrAppendBool};
 struct Instruction {
     Op op;uint32_t d,a,b,c;
     Instruction(Op op_,size_t d_=0,size_t a_=0,size_t b_=0,size_t c_=0):op(op_),d(static_cast<uint32_t>(d_)),a(static_cast<uint32_t>(a_)),b(static_cast<uint32_t>(b_)),c(static_cast<uint32_t>(c_)){
@@ -40,17 +40,22 @@ struct Plan {
     vector<StringReg> strings;
     vector<Binding*> string_bindings;
     vector<unsigned char> string_dirty;
-    struct StringIndex {unsigned char kind=0;vector<size_t> positions;};
+    struct StringIndex {unsigned char kind=0;size_t length=string::npos;vector<size_t> positions;};
     vector<StringIndex> string_indexes;
     const StringIndex& string_index(size_t id){
         auto& index=string_indexes[id];if(index.kind)return index;
         const auto& value=strings[id].value;
-        if(all_of(value.begin(),value.end(),[](unsigned char ch){return ch<0x80;})){index.kind=1;return index;}
+        if(all_of(value.begin(),value.end(),[](unsigned char ch){return ch<0x80;})){index.kind=1;index.length=value.size();return index;}
         index.positions.clear();
         for(size_t j=0;j<value.size();){index.positions.push_back(j);++j;while(j<value.size()&&(static_cast<unsigned char>(value[j])&0xc0)==0x80)++j;}
-        index.kind=2;return index;
+        index.kind=2;index.length=index.positions.size();return index;
     }
-    void string_written(size_t id){string_dirty[id]=1;string_indexes[id].kind=0;}
+    size_t string_length(size_t id){
+        auto& index=string_indexes[id];
+        if(index.length==string::npos)index.length=string_group_count(strings[id].value);
+        return index.length;
+    }
+    void string_written(size_t id){string_dirty[id]=1;string_indexes[id].kind=0;string_indexes[id].length=string::npos;}
     map<string,size_t> string_slots;
     vector<lumino_lvs::Float> floats;
     vector<Binding*> float_bindings;
@@ -302,6 +307,29 @@ struct Plan {
         if(!n)return false;
         if(n->k()=="name")return resolve_string(n->t,id);
         string literal;if(string_literal(n,literal)){id=strreg(std::move(literal));return true;}
+        if(n->k()=="format"){
+            // Build the real interpolated string in a reusable register. Each
+            // supported expression is evaluated once, in source order. No
+            // speculative execution or length-only shortcut.
+            id=strreg();code.push_back({Op::StrClear,id});
+            for(const auto& part:n->a()){
+                const auto type=expr_type(part);size_t value;
+                if(type=="int"){
+                    if(!expression(part,value))return false;
+                    code.push_back({Op::StrAppendInt,id,value});
+                }else if(type=="float"){
+                    if(!float_expression(part,value))return false;
+                    code.push_back({Op::StrAppendFloat,id,value});
+                }else if(type=="bool"){
+                    if(!bool_expression(part,value))return false;
+                    code.push_back({Op::StrAppendBool,id,value});
+                }else if(type=="string"){
+                    if(!string_expression(part,value))return false;
+                    code.push_back({Op::StrConcat,id,id,value});
+                }else return false; // arbitrary values retain generic formatting
+            }
+            return true;
+        }
         if(n->k()=="index"&&n->a().size()==2){size_t c,key,src;
             if(n->a()[0]->k()=="name"&&resolve_collection(n->a()[0]->t,c)){
                 auto type=collections[c]->type_id;if((type!=LVSId::List&&type!=LVSId::Tuple)||!require_sequence_kind(c,2)||!expression(n->a()[1],key))return false;
@@ -615,8 +643,18 @@ struct Plan {
                     else {auto dst=reg();slots.emplace(st->t,dst);code.push_back({Op::Move,dst,src});}
                 }
                 else if(st->names==vector<string>{"string"}||st->names==vector<string>{"str"}){
+                    const auto first_reg=strings.size(),first=code.size();
                     if(!string_expression(st->a()[0],src))return false;
-                    hide_local(st->t,locals);auto dst=strreg();string_slots.emplace(st->t,dst);code.push_back({Op::StrMove,dst,src});
+                    hide_local(st->t,locals);
+                    // A fresh string computation already has a private slot.
+                    // A literal or existing binding must still be copied.
+                    if(src>=first_reg&&code.size()>first&&code.back().d==src&&!string_bindings[src]){
+                        const auto op=code.back().op;
+                        if(op==Op::StrConcat||op==Op::StrClear||op==Op::StrAppendInt||op==Op::StrAppendFloat||op==Op::StrAppendBool){
+                            string_slots.emplace(st->t,src);continue;
+                        }
+                    }
+                    auto dst=strreg();string_slots.emplace(st->t,dst);code.push_back({Op::StrMove,dst,src});
                 }else if(st->names==vector<string>{"float"}){
                     if(!float_expression(st->a()[0],src))return false;
                     hide_local(st->t,locals);auto dst=freg();float_slots.emplace(st->t,dst);code.push_back({Op::FloatMove,dst,src,src});
@@ -689,7 +727,7 @@ struct Plan {
             for(const auto& i:code)switch(i.op){
                 case Op::StrMove:case Op::StrConcat:case Op::StrTrim:case Op::StrLTrim:case Op::StrRTrim:
                 case Op::StrUpper:case Op::StrLower:case Op::StrCapitalize:case Op::StrSwapcase:case Op::StrReplace:
-                case Op::StrEncode64:case Op::StrEncode64Url:case Op::StrEncodeHex:case Op::ListGetString:case Op::StrGetChar:written[i.d]=1;break;
+                case Op::StrEncode64:case Op::StrEncode64Url:case Op::StrEncodeHex:case Op::ListGetString:case Op::StrGetChar:case Op::StrClear:case Op::StrAppendInt:case Op::StrAppendFloat:case Op::StrAppendBool:written[i.d]=1;break;
                 default:break;
             }
             for(auto& i:code)if((i.op==Op::StrEq||i.op==Op::StrNe)&&!written[i.a]&&!written[i.b]){
@@ -875,6 +913,8 @@ struct Plan {
         case Op::FloatMove:case Op::FloatAdd:case Op::FloatSub:case Op::FloatMul:case Op::FloatDiv:case Op::FloatNeg:
         case Op::FloatLess:case Op::FloatLessEq:case Op::FloatGreater:case Op::FloatGreaterEq:case Op::FloatEq:case Op::FloatNe:
         case Op::MixedCompare:case Op::RatioII:case Op::RatioIF:case Op::RatioFI:break;
+        case Op::StrMove:case Op::StrConcat:case Op::StrClear:case Op::StrAppendInt:
+        case Op::StrAppendFloat:case Op::StrAppendBool:case Op::StrLen:case Op::StrEq:case Op::StrNe:break;
         case Op::ListGetAddHint:case Op::ListGetInt:if(!(packed_lists[i.a]&&packed_lists[i.a]->packed)&&!(packed_tuples[i.a]&&packed_tuples[i.a]->packed))return false;break;
         case Op::ListSetInt:case Op::ListAppendInt:if(!packed_lists[i.d]||!packed_lists[i.d]->packed)return false;break;
         case Op::DictGetAddHint:case Op::DictGetNumeric:case Op::DictContainsInt:case Op::DictNotContainsInt:case Op::SetContainsInt:case Op::SetNotContainsInt:if(!packed_tables[i.a]||!packed_tables[i.a]->packed)return false;break;
@@ -953,6 +993,14 @@ struct Plan {
             }
             case Op::BoolMove:case Op::BoolNot:bools[i.d].value=i.op==Op::BoolMove?bools[i.a].value:!bools[i.a].value;bool_dirty[i.d]=1;break;
             case Op::BoolFalseJump:if(!bools[i.a].value)pc=i.d;break;case Op::BoolTrueJump:if(bools[i.a].value)pc=i.d;break;
+            case Op::StrMove:case Op::StrConcat:execute_string(i);break;
+            case Op::StrClear:strings[i.d].value.clear();string_written(i.d);break;
+            case Op::StrAppendInt:append_small_int(strings[i.d].value,values[i.a]);string_written(i.d);break;
+            case Op::StrAppendFloat:strings[i.d].value+=float_text(floats[i.a].value);string_written(i.d);break;
+            case Op::StrAppendBool:strings[i.d].value+=bools[i.a].value?"TRUE":"FALSE";string_written(i.d);break;
+            case Op::StrLen:write(i.d,static_cast<int64_t>(string_length(i.a)));break;
+            case Op::StrEq:if(strings[i.a].value!=strings[i.b].value)pc=i.d;break;
+            case Op::StrNe:if(strings[i.a].value==strings[i.b].value)pc=i.d;break;
             case Op::ListGetAddHint:{auto l=packed_lists[i.a];if(!l||!index(values[i.b],l->native_values.size(),pos)){sync();pc=cur;return false;}
                 auto old=l->native_values[pos];const auto& add=code[pc];auto rhs=add.b==i.d?old:values[add.b];
                 if(__builtin_add_overflow(old,rhs,&r)){sync();pc=cur;return false;}
@@ -1048,7 +1096,16 @@ struct Plan {
                 if(index.kind==1){auto j=list_index(regs[ins.b],value.size());char ch=value[j];dst.assign(1,ch);}
                 else {auto j=list_index(regs[ins.b],index.positions.size());auto start=index.positions[j],end=j+1<index.positions.size()?index.positions[j+1]:value.size();dst.assign(value,start,end-start);}
                 string_written(ins.d);break;}
-            case Op::StrLen:{const auto& index=string_index(ins.a);size_t count=index.kind==1?strings[ins.a].value.size():index.positions.size();regs[ins.d].set(static_cast<int64_t>(count));dirty[ins.d]=1;break;}
+            case Op::StrClear:strings[ins.d].value.clear();string_written(ins.d);break;
+            case Op::StrAppendInt:{
+                auto& dest=strings[ins.d].value;const auto& value=regs[ins.a];
+                if(value.wide())dest+=value.value().str();
+                else append_small_int(dest,value.small.value);
+                string_written(ins.d);break;
+            }
+            case Op::StrAppendFloat:strings[ins.d].value+=float_text(floats[ins.a].value);string_written(ins.d);break;
+            case Op::StrAppendBool:strings[ins.d].value+=bools[ins.a].value?"TRUE":"FALSE";string_written(ins.d);break;
+            case Op::StrLen:{regs[ins.d].set(static_cast<int64_t>(string_length(ins.a)));dirty[ins.d]=1;break;}
             case Op::StrFind:case Op::StrRFind:{
                 const auto& s=strings[ins.a].value;const auto& p=strings[ins.b].value;
                 auto found=ins.op==Op::StrFind?s.find(p):s.rfind(p);
@@ -1119,3 +1176,4 @@ inline bool try_loop(R n,S s,bool smanip_ready,InlineLookup inliner={},uint64_t*
     p.flush();if(tight_count&&p.tight_executed)++*tight_count;return true;
 }
 }
+

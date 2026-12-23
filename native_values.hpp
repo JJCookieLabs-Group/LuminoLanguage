@@ -59,6 +59,11 @@ inline double parse_float(const string& s){
     if(errno==ERANGE&&std::isinf(d))throw Error("float out of range");
     return d;
 }
+inline void append_small_int(string& out,int64_t value){
+    char buffer[32];auto r=std::to_chars(buffer,buffer+sizeof(buffer),value);
+    if(r.ec!=std::errc{})throw Error("integer formatting failed");
+    out.append(buffer,r.ptr);
+}
 inline string float_text(double d){
     char buffer[128];auto r=std::to_chars(buffer,buffer+sizeof(buffer),d,std::chars_format::general);
     if(r.ec!=std::errc{})throw Error("float formatting failed");
@@ -114,7 +119,7 @@ inline long long slice_bound(const V& v,long long len){
     if(v->type_id==LVSId::SmallInt){auto i=v->small_value();if(i<0){if(i< -len)return 0;i+=len;}return max(0LL,min(static_cast<long long>(i),len));}
     auto i=asint(v);if(i<0)i+=len;if(i<=0)return 0;if(i>=len)return len;return i.convert_to<long long>();
 }
-string show(V v,int depth=0){if(depth>12)return "...";if(v->k()=="int")return v->i().str();if(v->k()=="float"){return float_text(v->d());}if(v->k()=="bool")return v->b()?"TRUE":"FALSE";if(v->k()=="void")return "VOID";if(v->k()=="string"||v->k()=="enumval")return v->s();if(v->k()=="complex"){ostringstream s;s<<v->z();return s.str();}if(v->k()=="lst"||v->k()=="set"||v->k()=="tuple"||v->k()=="bytes"||v->k()=="dct"){string r=v->k()=="dct"||v->k()=="set"?"{":v->k()=="tuple"?"(":"[";if(v->k()=="dct"){for(auto&x:v->dict()){if(r.size()>1)r+=", ";r+=show(x.first,depth+1)+": "+show(x.second,depth+1);}}else for(const auto&x:clvs_sequence(v)){if(r.size()>1)r+=", ";r+=show(x,depth+1);}return r+(v->k()=="dct"||v->k()=="set"?"}":v->k()=="tuple"?")":"]");}return "<"+v->k()+" "+v->label()+">";}
+string show(V v,int depth=0){if(depth>12)return "...";if(v->type_id==LVSId::SmallInt){string r;append_small_int(r,v->small_value());return r;}if(v->k()=="int")return v->i().str();if(v->k()=="float"){return float_text(v->d());}if(v->k()=="bool")return v->b()?"TRUE":"FALSE";if(v->k()=="void")return "VOID";if(v->k()=="string"||v->k()=="enumval")return v->s();if(v->k()=="complex"){ostringstream s;s<<v->z();return s.str();}if(v->k()=="lst"||v->k()=="set"||v->k()=="tuple"||v->k()=="bytes"||v->k()=="dct"){string r=v->k()=="dct"||v->k()=="set"?"{":v->k()=="tuple"?"(":"[";if(v->k()=="dct"){for(auto&x:v->dict()){if(r.size()>1)r+=", ";r+=show(x.first,depth+1)+": "+show(x.second,depth+1);}}else for(const auto&x:clvs_sequence(v)){if(r.size()>1)r+=", ";r+=show(x,depth+1);}return r+(v->k()=="dct"||v->k()=="set"?"}":v->k()=="tuple"?")":"]");}return "<"+v->k()+" "+v->label()+">";}
 // NCV is a semantic tag, derived from the float payload (no SDK ABI change).
 inline bool is_ncv(const V& v){return (v->type_id==LVSId::Float&&!std::isfinite(v->d()))||(v->type_id==LVSId::Complex&&(!std::isfinite(v->z().real())||!std::isfinite(v->z().imag())));}
 inline void require_comparable(const V& v){if(is_ncv(v))throw Error("NCV comparing");}
@@ -514,3 +519,4 @@ inline V list_element(V list,V value){
 }
 void declare(S s,string n,string t,V v,bool constant=false,bool tmp=false){if(s->data.count(n))throw Error("already declared: "+n);s->data[n]={check(v,t),t,constant,tmp};}void put(S s,const string& n,V v){auto&b=s->binding(n);if(b.constant)throw Error("Cannot modify constant "+n);b.v=check(v,b.type);}struct Jump{string k,target;V v;};struct Exit{int code;};
 string readfile(fs::path p){ifstream f(p,ios::binary);if(!f)throw Error("cannot open "+p.string());string r((istreambuf_iterator<char>(f)),{});if(r.compare(0,3,"\xef\xbb\xbf")==0)r.erase(0,3);return r;}
+

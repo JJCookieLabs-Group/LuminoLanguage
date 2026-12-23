@@ -165,7 +165,7 @@ struct Compiler {
                 if(it==names.end())captures=true;
                 else{i.op=Op::LoadLocal;i.count=static_cast<size_t>(it-names.begin());}
             }else if(i.op==Op::Signal){if(!conditional||i.t!="return"||i.count>1)return;}
-            else if(i.op!=Op::Const&&i.op!=Op::Unary&&i.op!=Op::Binary&&i.op!=Op::Truth&&i.op!=Op::Jump&&i.op!=Op::JumpFalse&&i.op!=Op::JumpTrue&&i.op!=Op::Pop&&i.op!=Op::Nop)return;
+            else if(i.op!=Op::Const&&i.op!=Op::Unary&&i.op!=Op::Binary&&i.op!=Op::Truth&&i.op!=Op::Jump&&i.op!=Op::JumpFalse&&i.op!=Op::JumpTrue&&i.op!=Op::Pop&&i.op!=Op::Nop&&i.op!=Op::Format)return;
             p->ins.push_back(std::move(i));
         }
         f->fast_body=p;f->fast_types=std::move(types);f->fast_captures=captures;
@@ -354,7 +354,7 @@ inline bool linear_scalar(const P& p){
     if(p->linear>=0)return p->linear!=0;
     p->linear=0;
     if(p->ins.size()<5||p->ins.size()>128)return false;
-    size_t depth=0,binaries=0;
+    size_t depth=0,binaries=0,formats=0;
     for(size_t j=0;j<p->ins.size();++j){
         const auto& i=p->ins[j];
         switch(i.op){
@@ -362,13 +362,16 @@ inline bool linear_scalar(const P& p){
         case Op::Binary:
             if(depth<2||i.scalar==ScalarOp::Other)return false;
             --depth;++binaries;break;
+        case Op::Format:
+            if(i.count>depth)return false;
+            depth=depth-i.count+1;++formats;break;
         case Op::Store:case Op::CompoundName:
             if(j+1!=p->ins.size()||depth!=1)return false;
             --depth;break;
         default:return false;
         }
     }
-    if(binaries<2||depth>1)return false;
+    if((binaries<2&&!formats)||depth>1)return false;
     p->linear=1;return true;
 }
 inline void disassemble(const P& p,ostream& out,int depth=0){
@@ -385,3 +388,4 @@ inline void disassemble(const P& p,ostream& out,int depth=0){
     }
 }
 }
+
