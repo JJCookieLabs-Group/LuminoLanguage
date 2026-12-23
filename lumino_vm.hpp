@@ -66,6 +66,30 @@ struct Plan {
     vector<CLVSNativeIntTupleStorage*> packed_tuples;
     vector<unsigned char> sequence_kinds; // 0 empty/unconstrained, 1 integer, 2 string
     map<string,size_t> collection_slots;
+    // A lexical declaration hides every specialization of the outer name.
+    // The hidden registers remain alive for captured bindings and for use
+    // after the nested block. Only the name-to-register mapping changes.
+    set<string> lexical_locals;
+    struct LocalSlot {
+        string name;
+        bool was_local;
+        vector<pair<map<string,size_t>*,size_t>> saved;
+    };
+    void hide_local(const string& name,vector<LocalSlot>& scope){
+        LocalSlot local{name,lexical_locals.count(name)!=0,{}};
+        for(auto* table:{&slots,&string_slots,&float_slots,&bool_slots,&collection_slots}){
+            auto it=table->find(name);
+            if(it!=table->end()){local.saved.emplace_back(table,it->second);table->erase(it);}
+        }
+        lexical_locals.insert(name);scope.push_back(std::move(local));
+    }
+    void restore_locals(vector<LocalSlot>& scope){
+        for(auto it=scope.rbegin();it!=scope.rend();++it){
+            for(auto* table:{&slots,&string_slots,&float_slots,&bool_slots,&collection_slots})table->erase(it->name);
+            for(auto& saved:it->saved)saved.first->emplace(it->name,saved.second);
+            if(!it->was_local)lexical_locals.erase(it->name);
+        }
+    }
     InlineLookup inline_lookup;
     const map<string,size_t>* inline_slots=nullptr;
     S inline_scope;
@@ -143,6 +167,7 @@ struct Plan {
     size_t freg(double v=0,Binding* b=nullptr){size_t id=floats.size();floats.push_back({v});float_bindings.push_back(b);float_dirty.push_back(0);return id;}
     size_t breg(bool v=false,Binding* b=nullptr){size_t id=bools.size();bools.push_back({v});bool_bindings.push_back(b);bool_dirty.push_back(0);return id;}
     Binding* lookup(const string& name){
+        if(lexical_locals.count(name))return nullptr;
         for(auto s=context;s;s=s->parent()){auto i=s->data.find(name);if(i!=s->data.end())return &i->second;if(s->resolver)return nullptr;}return nullptr;
     }
     bool resolve_float(const string& name,size_t& id){
@@ -160,7 +185,7 @@ struct Plan {
     string expr_type(R n){
         if(!n)return "";
         auto k=n->k();
-        if(k=="name"){if(inline_slots){size_t id;if(inline_slots->count(n->t)||resolve_capture(n->t,id))return "int";return "";}if(slots.count(n->t))return "int";if(string_slots.count(n->t))return "string";auto b=lookup(n->t);if(!b)return "";auto t=b->type;if(t=="any"&&b->v&&(b->v->is_integer()||b->v->type_id==LVSId::Float||b->v->type_id==LVSId::Bool||b->v->type_id==LVSId::String))return b->v->k();return t=="str"?"string":t;}
+        if(k=="name"){if(inline_slots){size_t id;if(inline_slots->count(n->t)||resolve_capture(n->t,id))return "int";return "";}if(slots.count(n->t))return "int";if(string_slots.count(n->t))return "string";if(float_slots.count(n->t))return "float";if(bool_slots.count(n->t))return "bool";auto b=lookup(n->t);if(!b)return "";auto t=b->type;if(t=="any"&&b->v&&(b->v->is_integer()||b->v->type_id==LVSId::Float||b->v->type_id==LVSId::Bool||b->v->type_id==LVSId::String))return b->v->k();return t=="str"?"string":t;}
         if(k=="num")return n->t.find_first_of(".eE")==string::npos?"int":"float";
         if(k=="str"||k=="format")return "string";
         if(k=="literal")return n->t=="TRUE"||n->t=="FALSE"?"bool":"";
@@ -220,18 +245,30 @@ struct Plan {
         return false;
     }
     bool float_statement(R n,size_t dst){
-        if(float_bindings[dst]->constant)return false;
-        if(float_bindings[dst]->type=="any"&&n->t=="="&&expr_type(n->a()[1])!="float")return false;Op op;
+        if(float_bindings[dst]&&float_bindings[dst]->constant)return false;
+        if(float_bindings[dst]&&float_bindings[dst]->type=="any"&&n->t=="="&&expr_type(n->a()[1])!="float")return false;Op op;
         if(n->t=="=")op=Op::FloatMove;else if(n->t=="+=")op=Op::FloatAdd;else if(n->t=="-=")op=Op::FloatSub;else if(n->t=="*=")op=Op::FloatMul;else if(n->t=="/=")op=Op::FloatDiv;else return false;
         size_t src;
         if(op==Op::FloatDiv&&expr_type(n->a()[1])=="int"){
             if(!expression(n->a()[1],src))return false;code.push_back({Op::RatioFI,dst,dst,src});return true;
         }
+        size_t first=code.size(),first_reg=floats.size();
         if(!float_expression(n->a()[1],src))return false;
+        // Write the final arithmetic result directly to the destination.
+        // Earlier operations still execute in their original order.
+        if(op==Op::FloatMove&&src>=first_reg&&code.size()>first&&code.back().d==src&&!float_bindings[src]){
+            auto& last=code.back();switch(last.op){
+                case Op::FloatAdd:case Op::FloatSub:case Op::FloatMul:case Op::FloatDiv:
+                case Op::FloatNeg:case Op::IntToFloat:case Op::MathUnary:
+                case Op::RatioII:case Op::RatioIF:case Op::RatioFI:
+                    last.d=static_cast<uint32_t>(dst);return true;
+                default:break;
+            }
+        }
         code.push_back({op,dst,op==Op::FloatMove?src:dst,src});return true;
     }
     bool bool_statement(R n,size_t dst){
-        if(bool_bindings[dst]->constant||n->t!="=")return false;size_t src;if(!bool_expression(n->a()[1],src))return false;
+        if((bool_bindings[dst]&&bool_bindings[dst]->constant)||n->t!="=")return false;size_t src;if(!bool_expression(n->a()[1],src))return false;
         code.push_back({Op::BoolMove,dst,src});return true;
     }
     explicit Plan(S s,bool ready,InlineLookup inliner={}):context(std::move(s)),inline_lookup(std::move(inliner)),smanip_ready(ready){}
@@ -242,6 +279,7 @@ struct Plan {
         // A loop counter shadows any external binding of the same name.
         if(slots.count(name))return false;
         auto it=string_slots.find(name);if(it!=string_slots.end()){id=it->second;return true;}
+        if(lexical_locals.count(name))return false;
         for(auto s=context;s;s=s->parent()){
             auto i=s->data.find(name);
             if(i!=s->data.end()){
@@ -337,6 +375,7 @@ struct Plan {
     }
     bool resolve(const string& name,size_t& id){
         auto it=slots.find(name);if(it!=slots.end()){id=it->second;return true;}
+        if(lexical_locals.count(name))return false;
         for(auto s=context;s;s=s->parent()){
             auto i=s->data.find(name);
             if(i!=s->data.end()){
@@ -551,33 +590,44 @@ struct Plan {
     bool compile_loop(R n,bool outer){
         bool isfor=n->k()=="for";
         if(!isfor&&n->k()!="while")return false;
+        vector<LocalSlot> counter_scope;
         if(isfor){
             auto d=n->a()[0];cpp_int start;
             if(d->names!=vector<string>{"int"}||d->a().size()!=1||!literal(d->a()[0],start))return false;
-            if(!outer&&(slots.count(d->t)||string_slots.count(d->t)||lookup(d->t)))return false;
+            hide_local(d->t,counter_scope);
             if(outer)slots.emplace(d->t,reg(std::move(start)));
             else {auto src=reg(std::move(start)),dst=reg();slots.emplace(d->t,dst);code.push_back({Op::Move,dst,src});}
         }
         size_t top=code.size();vector<size_t> branches;
         if(!false_branches(n->a()[isfor?1:0],branches))return false;
         loop_controls.push_back({isfor?"for":"while",{},{}});
-        vector<string> locals;
+        set<string> declared;
+        vector<LocalSlot> locals;
         for(auto& st:n->a()[isfor?3:1]->a()){
             if(st->k()=="decl"){
-                if(st->a().size()!=1||slots.count(st->t)||string_slots.count(st->t)||lookup(st->t)||has(locals,st->t))return false;
+                if(st->a().size()!=1||!declared.insert(st->t).second)return false;
                 size_t src;
                 if(st->names==vector<string>{"int"}){
                     size_t first_reg=regs.size(),first=code.size();
                     if(!expression(st->a()[0],src))return false;
+                    hide_local(st->t,locals);
                     if(src>=first_reg&&code.size()>first&&code.back().d==src&&!bindings[src])slots.emplace(st->t,src);
                     else {auto dst=reg();slots.emplace(st->t,dst);code.push_back({Op::Move,dst,src});}
                 }
-                else if(st->names==vector<string>{"string"}||st->names==vector<string>{"str"}){if(!string_expression(st->a()[0],src))return false;auto dst=strreg();string_slots.emplace(st->t,dst);code.push_back({Op::StrMove,dst,src});}
-                else return false;locals.push_back(st->t);
+                else if(st->names==vector<string>{"string"}||st->names==vector<string>{"str"}){
+                    if(!string_expression(st->a()[0],src))return false;
+                    hide_local(st->t,locals);auto dst=strreg();string_slots.emplace(st->t,dst);code.push_back({Op::StrMove,dst,src});
+                }else if(st->names==vector<string>{"float"}){
+                    if(!float_expression(st->a()[0],src))return false;
+                    hide_local(st->t,locals);auto dst=freg();float_slots.emplace(st->t,dst);code.push_back({Op::FloatMove,dst,src,src});
+                }else if(st->names==vector<string>{"bool"}){
+                    if(!bool_expression(st->a()[0],src))return false;
+                    hide_local(st->t,locals);auto dst=breg();bool_slots.emplace(st->t,dst);code.push_back({Op::BoolMove,dst,src});
+                }else return false;
             }else if(!statement(st))return false;
         }
         // Body declarations are not in scope in the for update expression.
-        for(const auto& name:locals){slots.erase(name);string_slots.erase(name);}
+        restore_locals(locals);
         // A for-continue must execute the update, unlike a while-continue.
         size_t update=code.size();
         if(isfor&&!statement(n->a()[2]))return false;
@@ -593,13 +643,13 @@ struct Plan {
         for(auto jump:loop_controls.back().breaks)code[jump].d=static_cast<uint32_t>(code.size());
         for(auto jump:loop_controls.back().continues)code[jump].d=static_cast<uint32_t>(isfor?update:top);
         loop_controls.pop_back();
-        if(!outer&&isfor)slots.erase(n->a()[0]->t);
+        restore_locals(counter_scope);
         return true;
     }
     bool compile_each(R n,bool outer=true){
         if(n->a().size()!=3||n->a()[1]->k()!="name")return false;
         auto d=n->a()[0];auto name=n->a()[1]->t;
-        if(lookup(d->t)||d->t==name||slots.count(d->t)||string_slots.count(d->t)||slots.count(name)||string_slots.count(name))return false;
+        if(lexical_locals.count(name)||slots.count(name)||string_slots.count(name))return false;
         auto serial=to_string(snapshot_serial++);const string snapshot="\001snapshot"+serial,counter="\001counter"+serial;
         auto b=lookup(name);if(!b)return false;
         size_t length=0;
@@ -820,7 +870,11 @@ struct Plan {
         for(const auto& i:code)switch(i.op){
         case Op::Move:case Op::Add:case Op::Sub:case Op::Mul:case Op::AddJump:case Op::AddLoopLess:case Op::Nop:case Op::Mod:case Op::FloorDiv:case Op::BitAnd:case Op::BitOr:case Op::BitXor:
         case Op::Less:case Op::LessEq:case Op::Greater:case Op::GreaterEq:case Op::Eq:case Op::Ne:case Op::Jump:case Op::Halt:
-        case Op::BoolMove:case Op::BoolNot:case Op::BoolFalseJump:case Op::BoolTrueJump:break;
+        case Op::BoolMove:case Op::BoolNot:case Op::BoolFalseJump:case Op::BoolTrueJump:
+        case Op::IntToFloat:case Op::MathUnary:
+        case Op::FloatMove:case Op::FloatAdd:case Op::FloatSub:case Op::FloatMul:case Op::FloatDiv:case Op::FloatNeg:
+        case Op::FloatLess:case Op::FloatLessEq:case Op::FloatGreater:case Op::FloatGreaterEq:case Op::FloatEq:case Op::FloatNe:
+        case Op::MixedCompare:case Op::RatioII:case Op::RatioIF:case Op::RatioFI:break;
         case Op::ListGetAddHint:case Op::ListGetInt:if(!(packed_lists[i.a]&&packed_lists[i.a]->packed)&&!(packed_tuples[i.a]&&packed_tuples[i.a]->packed))return false;break;
         case Op::ListSetInt:case Op::ListAppendInt:if(!packed_lists[i.d]||!packed_lists[i.d]->packed)return false;break;
         case Op::DictGetAddHint:case Op::DictGetNumeric:case Op::DictContainsInt:case Op::DictNotContainsInt:case Op::SetContainsInt:case Op::SetNotContainsInt:if(!packed_tables[i.a]||!packed_tables[i.a]->packed)return false;break;
@@ -864,6 +918,39 @@ struct Plan {
             case Op::Less:if(values[i.a]>=values[i.b])pc=i.d;break;case Op::LessEq:if(values[i.a]>values[i.b])pc=i.d;break;
             case Op::Greater:if(values[i.a]<=values[i.b])pc=i.d;break;case Op::GreaterEq:if(values[i.a]<values[i.b])pc=i.d;break;
             case Op::Eq:if(values[i.a]!=values[i.b])pc=i.d;break;case Op::Ne:if(values[i.a]==values[i.b])pc=i.d;break;
+            case Op::IntToFloat:floats[i.d].value=static_cast<double>(values[i.a]);float_dirty[i.d]=1;break;
+            case Op::MathUnary:floats[i.d].value=math_functions[i.c](floats[i.a].value);float_dirty[i.d]=1;break;
+            case Op::FloatMove:floats[i.d].value=floats[i.a].value;float_dirty[i.d]=1;break;
+            case Op::FloatAdd:floats[i.d].value=floats[i.a].value+floats[i.b].value;float_dirty[i.d]=1;break;
+            case Op::FloatSub:floats[i.d].value=floats[i.a].value-floats[i.b].value;float_dirty[i.d]=1;break;
+            case Op::FloatMul:floats[i.d].value=floats[i.a].value*floats[i.b].value;float_dirty[i.d]=1;break;
+            case Op::FloatNeg:floats[i.d].value=-floats[i.a].value;float_dirty[i.d]=1;break;
+            case Op::FloatDiv:{
+                double a=floats[i.a].value,b=floats[i.b].value;
+                if(b==0.0)throw Error("ZeroDivisionError: division by zero");
+                floats[i.d].value=a/b;float_dirty[i.d]=1;break;
+            }
+            case Op::RatioII:case Op::RatioIF:case Op::RatioFI:{
+                bool xi=i.op!=Op::RatioFI,yi=i.op!=Op::RatioIF;
+                auto exact=[](int64_t n){return n>=-9007199254740992LL&&n<=9007199254740992LL;};
+                if((xi&&!exact(values[i.a]))||(yi&&!exact(values[i.b]))){sync();pc=cur;return false;}
+                double a=xi?static_cast<double>(values[i.a]):floats[i.a].value;
+                double b=yi?static_cast<double>(values[i.b]):floats[i.b].value;
+                if(b==0.0)throw Error("ZeroDivisionError: division by zero");
+                floats[i.d].value=a/b;float_dirty[i.d]=1;break;
+            }
+            case Op::FloatLess:case Op::FloatLessEq:case Op::FloatGreater:case Op::FloatGreaterEq:case Op::FloatEq:case Op::FloatNe:{
+                double a=floats[i.a].value,b=floats[i.b].value;
+                if(!std::isfinite(a)||!std::isfinite(b))throw Error("NCV comparing");
+                bool yes=i.op==Op::FloatLess?a<b:i.op==Op::FloatLessEq?!(b<a):i.op==Op::FloatGreater?b<a:i.op==Op::FloatGreaterEq?!(a<b):i.op==Op::FloatEq?a==b:a!=b;
+                if(!yes)pc=i.d;break;
+            }
+            case Op::MixedCompare:{
+                int c=compare_int_float(values[i.a],floats[i.b].value);
+                if(i.c&8)c=-c;
+                unsigned k=i.c&7;bool yes=k==0?c<0:k==1?c<=0:k==2?c>0:k==3?c>=0:k==4?c==0:c!=0;
+                if(!yes)pc=i.d;break;
+            }
             case Op::BoolMove:case Op::BoolNot:bools[i.d].value=i.op==Op::BoolMove?bools[i.a].value:!bools[i.a].value;bool_dirty[i.d]=1;break;
             case Op::BoolFalseJump:if(!bools[i.a].value)pc=i.d;break;case Op::BoolTrueJump:if(bools[i.a].value)pc=i.d;break;
             case Op::ListGetAddHint:{auto l=packed_lists[i.a];if(!l||!index(values[i.b],l->native_values.size(),pos)){sync();pc=cur;return false;}

@@ -285,6 +285,25 @@ inline bool scope_free(const P& p){
     }
     return true;
 }
+// A foreach iteration binding can be reused only when no operation can
+// expose its scope, create a closure, or declare another local. This
+// explicit allowlist also makes newly added bytecode conservative by default.
+inline bool foreach_scope_reusable(const P& p){
+    if(!p)return true;
+    for(const auto& i:p->ins){
+        switch(i.op){
+        case Op::Const:case Op::Load:case Op::Unary:case Op::Binary:
+        case Op::Truth:case Op::Jump:case Op::JumpFalse:case Op::JumpTrue:case Op::Pop:
+        case Op::Store:case Op::CompoundName:case Op::GetIndex:case Op::SetIndex:
+        case Op::Format:case Op::List:case Op::Tuple:case Op::Dict:case Op::Set:
+        case Op::Signal:case Op::Special:case Op::IfBlock:case Op::Nop:break;
+        default:return false;
+        }
+        if(i.fn||i.site)return false;
+        for(const auto& b:i.blocks)if(!foreach_scope_reusable(b))return false;
+    }
+    return true;
+}
 inline void disassemble(const P& p,ostream& out,int depth=0){
     if(!p)return;string pad(depth*2,' ');
     for(size_t j=0;j<p->ins.size();j++){
