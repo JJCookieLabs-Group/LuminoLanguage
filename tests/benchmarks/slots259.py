@@ -123,9 +123,13 @@ while(x<5):{function("step",())}
 assert(x==5 AND rescon.lvm_slot_hits()==hits)
 ''',
     "lazy_resolver_fallback": '''
+addm //slot_fixture//
+var result:(int)=from #slot_fixture# use {run_fixture(FALSE)}
+assert(result==10)
+result=from #slot_fixture# use {run_fixture(FALSE)}
+assert(result==10)
 from //slot_fixture// load {run_fixture}
-assert(run_fixture()==10)
-assert(run_fixture()==10)
+assert(run_fixture(TRUE)==10)
 ''',
 }
 def main():
@@ -142,21 +146,31 @@ addm //rescon//
 lumlan.init()
 rescon.init()
 var late:(int)=2
-lumlan.defin("run_fixture",(),return:(int)):{
+lumlan.defin("run_fixture",(expect_cached:(bool)),return:(int)):{
     var x:(int)=0
     var i:(int)=0
     var before:(int)=rescon.lvm_slot_hits()
     while(i<5):{x+=late i++}
-    assert(rescon.lvm_slot_hits()==before)
+    if(expect_cached):{assert(rescon.lvm_slot_hits()>before)}
+    else():{assert(rescon.lvm_slot_hits()==before)}
     return x
 }
 ''',encoding="utf-8")
+        failures=[]
         for name,src in SLOTS.items():
-            for clvs in ("1","0"):
-                run(candidate,name,src,root,clvs,"0")
-            print("SLOTS_PASS",name,flush=True)
+            try:
+                for clvs in ("1","0"):
+                    run(candidate,name,src,root,clvs,"0")
+                print("SLOTS_PASS",name,flush=True)
+            except Exception as exc:
+                failures.append(name)
+                print("SLOTS_FAIL",name,str(exc),flush=True)
         for name,src in CASES.items():
-            run(candidate,name,src,root,"1","0")
+            try:
+                run(candidate,name,src,root,"1","0")
+            except Exception as exc:
+                failures.append(name)
+                print("SLOTS_FAIL",name,str(exc),flush=True)
         for name,(setup,body,verify) in BENCH.items():
             start=setup+'''
 var b_opt:(int)=rescon.vm_loops()
@@ -190,6 +204,7 @@ lumlan.cprint("BENCH ",elapsed," ",rescon.vm_loops()-b_opt," ",rescon.lvm_generi
                         assert (data["slot_hits"]>0)==should_hit,(name,out)
                     results[label]=data
             print("SLOTS_RESULT",json.dumps({"name":name,**results}),flush=True)
-        print("SLOTS_COMPLETE",flush=True)
+        print("SLOTS_COMPLETE", len(SLOTS)+len(CASES)-len(failures), "/",len(SLOTS)+len(CASES),flush=True)
+        if failures: raise AssertionError(f"Failed cases: {failures}")
 if __name__=="__main__":
     main()
