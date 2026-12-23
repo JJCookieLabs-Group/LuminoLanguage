@@ -34,3 +34,7 @@ Tuples created by the runtime, including typed tuples, store their elements in a
 ## CLVS-ADT (2.5.0-rc2)
 
 Direct dense int64 values, occupancy bitmap and insertion order, with adaptive sparse hash fallback and legacy boxed storage for mixed values. The initial dense capacity is 16. The typed LVM supports fused integer and string-key updates with arbitrary-precision fallback. No Robin Hood implementation or global string interning is claimed. Native extensions must be rebuilt using the beta ABI.
+
+## 2.5.12 compact integer buffers
+
+Packed lists and tuples use signed 32-bit elements when representable, promote to signed 64-bit elements as needed, and retain arbitrary-precision fallback. Shallow copies and iteration snapshots share buffers until mutation; ordinary aliases still refer to the same collection object. The private native C++ ABI is revised: rebuild native modules against the matching SDK.

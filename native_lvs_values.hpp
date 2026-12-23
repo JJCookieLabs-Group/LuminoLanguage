@@ -93,11 +93,56 @@ struct LVSTypedList:LVSList {
     V clone() const override {return gc_make<LVSTypedList>(*this);}
 };
 inline V integer_small(int64_t i);
+// Exact signed integer storage with a compact common case. A snapshot shares
+// immutable data until a mutation detaches it; ordinary aliases still share
+// their LVS list object and see the same mutations.
+struct CLVSIntBuffer {
+    using Narrow=vector<int32_t>;using Wide=vector<int64_t>;
+    using Data=std::variant<Narrow,Wide>;
+    shared_ptr<Data> data=make_shared<Data>(Narrow{});
+    static bool fits(int64_t v){return v>=INT32_MIN&&v<=INT32_MAX;}
+    CLVSIntBuffer()=default;
+    explicit CLVSIntBuffer(Wide items){
+        if(all_of(items.begin(),items.end(),fits)){
+            Narrow a;a.reserve(items.size());for(auto x:items)a.push_back(static_cast<int32_t>(x));
+            data=make_shared<Data>(std::move(a));
+        }else data=make_shared<Data>(std::move(items));
+    }
+    void detach(){if(!data.unique())data=make_shared<Data>(*data);}
+    size_t size()const{if(auto a=std::get_if<Narrow>(data.get()))return a->size();return std::get<Wide>(*data).size();}
+    bool empty()const{return size()==0;}
+    int64_t get(size_t i)const{if(auto a=std::get_if<Narrow>(data.get()))return (*a)[i];return std::get<Wide>(*data)[i];}
+    void promote(){
+        auto& old=std::get<Narrow>(*data);Wide next;next.reserve(old.size()+1);
+        next.insert(next.end(),old.begin(),old.end());*data=std::move(next);
+    }
+    void push_back(int64_t v){
+        detach();
+        if(auto a=std::get_if<Narrow>(data.get())){
+            if(fits(v)){a->push_back(static_cast<int32_t>(v));return;}promote();
+        }
+        std::get<Wide>(*data).push_back(v);
+    }
+    void set(size_t i,int64_t v){
+        detach();
+        if(auto a=std::get_if<Narrow>(data.get())){
+            if(fits(v)){(*a)[i]=static_cast<int32_t>(v);return;}promote();
+        }
+        std::get<Wide>(*data)[i]=v;
+    }
+    bool contains(int64_t v)const{
+        if(auto a=std::get_if<Narrow>(data.get()))return fits(v)&&find(a->begin(),a->end(),static_cast<int32_t>(v))!=a->end();
+        const auto& a=std::get<Wide>(*data);return find(a.begin(),a.end(),v)!=a.end();
+    }
+    void sort(){detach();if(auto a=std::get_if<Narrow>(data.get()))std::sort(a->begin(),a->end());else{auto& w=std::get<Wide>(*data);std::sort(w.begin(),w.end());}}
+    Wide copy_ints()const{if(auto a=std::get_if<Narrow>(data.get()))return Wide(a->begin(),a->end());return std::get<Wide>(*data);}
+    void release(){data.reset();}
+};
 struct CLVSNativeIntListStorage {
-    vector<int64_t> native_values;
+    CLVSIntBuffer native_values;
     bool packed=true;
     explicit CLVSNativeIntListStorage(vector<int64_t> items={}):native_values(std::move(items)){}
-    A& materialize(A& a){if(packed){A result;result.reserve(native_values.size());for(auto n:native_values)result.push_back(integer_small(n));a=std::move(result);vector<int64_t>().swap(native_values);packed=false;}return a;}
+    A& materialize(A& a){if(packed){A result;result.reserve(native_values.size());for(size_t i=0;i<native_values.size();++i)result.push_back(integer_small(native_values.get(i)));a=std::move(result);native_values.release();packed=false;}return a;}
 };
 struct LVSCompactIntList:LVSList,CLVSNativeIntListStorage {
     explicit LVSCompactIntList(vector<int64_t> items={}):CLVSNativeIntListStorage(std::move(items)){}
@@ -199,21 +244,24 @@ struct LVSFixedTypedTuple:LVSTypedTuple,CLVSFixedTupleStorage {
 };
 struct CLVSNativeIntTupleStorage {
     size_t native_length=0;
-    unique_ptr<int64_t[]> native_values;
+    CLVSIntBuffer native_values;
     bool packed=true;
-    explicit CLVSNativeIntTupleStorage(const vector<int64_t>& items):native_length(items.size()),native_values(native_length?make_unique<int64_t[]>(native_length):nullptr){for(size_t i=0;i<native_length;++i)native_values[i]=items[i];}
-    vector<int64_t> copy_ints() const{if(!native_length)return {};return vector<int64_t>(native_values.get(),native_values.get()+native_length);}
-    void materialize_fixed(CLVSFixedTupleStorage& base){if(!packed)return;auto a=native_length?make_unique<V[]>(native_length):nullptr;for(size_t i=0;i<native_length;++i)a[i]=integer_small(native_values[i]);base.length=native_length;base.data=std::move(a);native_values.reset();packed=false;}
+    explicit CLVSNativeIntTupleStorage(const vector<int64_t>& items):native_length(items.size()),native_values(items){}
+    explicit CLVSNativeIntTupleStorage(const CLVSIntBuffer& items):native_length(items.size()),native_values(items){}
+    vector<int64_t> copy_ints() const{return native_values.copy_ints();}
+    void materialize_fixed(CLVSFixedTupleStorage& base){if(!packed)return;auto a=native_length?make_unique<V[]>(native_length):nullptr;for(size_t i=0;i<native_length;++i)a[i]=integer_small(native_values.get(i));base.length=native_length;base.data=std::move(a);native_values.release();packed=false;}
 };
 struct LVSCompactIntTuple:LVSFixedTuple,CLVSNativeIntTupleStorage {
     explicit LVSCompactIntTuple(const vector<int64_t>& items):LVSFixedTuple(),CLVSNativeIntTupleStorage(items){}
+    explicit LVSCompactIntTuple(const CLVSIntBuffer& items):LVSFixedTuple(),CLVSNativeIntTupleStorage(items){}
     A& a() override{materialize_fixed(*this);return LVSFixedTuple::a();}
-    V clone() const override{if(packed)return gc_make<LVSCompactIntTuple>(copy_ints());return LVSFixedTuple::clone();}
+    V clone() const override{if(packed)return gc_make<LVSCompactIntTuple>(native_values);return LVSFixedTuple::clone();}
 };
 struct LVSCompactTypedIntTuple:LVSFixedTypedTuple,CLVSNativeIntTupleStorage {
     explicit LVSCompactTypedIntTuple(const vector<int64_t>& items):LVSFixedTypedTuple("int"),CLVSNativeIntTupleStorage(items){}
+    explicit LVSCompactTypedIntTuple(const CLVSIntBuffer& items):LVSFixedTypedTuple("int"),CLVSNativeIntTupleStorage(items){}
     A& a() override{materialize_fixed(*this);return LVSFixedTypedTuple::a();}
-    V clone() const override{if(packed)return gc_make<LVSCompactTypedIntTuple>(copy_ints());return LVSFixedTypedTuple::clone();}
+    V clone() const override{if(packed)return gc_make<LVSCompactTypedIntTuple>(native_values);return LVSFixedTypedTuple::clone();}
 };
 inline CLVSNativeIntListStorage* clvs_native_list(const V& v){if(auto p=dynamic_cast<LVSCompactIntList*>(v.get());p&&p->packed)return p;if(auto p=dynamic_cast<LVSCompactTypedIntList*>(v.get());p&&p->packed)return p;return nullptr;}
 inline CLVSNativeIntTupleStorage* clvs_native_tuple(const V& v){if(auto p=dynamic_cast<LVSCompactIntTuple*>(v.get());p&&p->packed)return p;if(auto p=dynamic_cast<LVSCompactTypedIntTuple*>(v.get());p&&p->packed)return p;return nullptr;}
@@ -478,4 +526,5 @@ inline V text(string s){auto v=make_shared<LVSString>();v->s_=std::move(s);retur
 inline V arr(A a={},string k="lst"){if(k=="tuple")return gc_make<LVSFixedTuple>(std::move(a));auto v=val(k);v->a()=std::move(a);return v;}
 inline V native(LVSNativeFn f){auto v=make_shared<LVSNative>();v->fn_=std::move(f);return v;}
 inline V enum_value(string s,uint64_t i){auto v=make_shared<LVSEnumValue>();v->s_=std::move(s);v->value_=i;return v;}
+
 

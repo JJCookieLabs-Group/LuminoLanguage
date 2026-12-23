@@ -43,6 +43,7 @@
 #include <stdexcept>
 #include <thread>
 #include <vector>
+#include <variant>
 #include <unordered_map>
 using namespace std; using boost::multiprecision::cpp_int; namespace fs=std::filesystem;
 struct Error:runtime_error{using runtime_error::runtime_error;}; struct Incomplete:Error{using Error::Error;};
@@ -281,7 +282,7 @@ inline bool clvs_hash(const V& key,size_t& h){
 inline constexpr size_t clvs_missing=static_cast<size_t>(-1);
 inline bool clvs_small_values(const V& v,vector<int64_t>& out){
     if(!clvs_hash_enabled())return false;
-    if(v->type_id==LVSId::List)if(auto p=clvs_native_list(v)){out=p->native_values;return true;}
+    if(v->type_id==LVSId::List)if(auto p=clvs_native_list(v)){out=p->native_values.copy_ints();return true;}
     if(v->type_id==LVSId::Tuple)if(auto p=clvs_native_tuple(v)){out=p->copy_ints();return true;}
     auto items=clvs_sequence(v);out.reserve(items.size());for(const auto& item:items){if(item->type_id!=LVSId::SmallInt)return false;out.push_back(item->small_value());}return true;
 }
@@ -371,7 +372,7 @@ bool contains(V v,V x){require_comparable(x);
     if(v->type_id==LVSId::String)return v->s().find(stringval(x))!=string::npos;
     if(v->type_id==LVSId::Dict){if(x->type_id==LVSId::SmallInt)if(auto p=clvs_packed_dict(v))return p->contains_key(x->small_value());return clvs_dict_find(v,x)!=clvs_missing;}
     if(v->type_id==LVSId::Set){if(x->type_id==LVSId::SmallInt)if(auto p=clvs_packed_set(v))return p->contains_key(x->small_value());return clvs_set_find(v,x)!=clvs_missing;}
-    if(clvs_hash_enabled()&&x->type_id==LVSId::SmallInt){auto key=x->small_value();if(v->type_id==LVSId::List)if(auto p=clvs_native_list(v))return find(p->native_values.begin(),p->native_values.end(),key)!=p->native_values.end();if(v->type_id==LVSId::Tuple)if(auto p=clvs_native_tuple(v)){for(size_t i=0;i<p->native_length;++i)if(p->native_values[i]==key)return true;return false;}}
+    if(clvs_hash_enabled()&&x->type_id==LVSId::SmallInt){auto key=x->small_value();if(v->type_id==LVSId::List)if(auto p=clvs_native_list(v))return p->native_values.contains(key);if(v->type_id==LVSId::Tuple)if(auto p=clvs_native_tuple(v)){return p->native_values.contains(key);}}
     if(v->type_id==LVSId::List||v->type_id==LVSId::Tuple||v->type_id==LVSId::Bytes){for(const auto& item:clvs_sequence(v))if(equal(item,x))return true;return false;}
     for(const auto& item:iterable(v))if(equal(item,x))return true;
     return false;
@@ -389,8 +390,8 @@ inline void clvs_dict_put_string(const V& v,const string& key,V x){auto pos=clvs
 V indexv(V v,V k){
     if(v->type_id==LVSId::Dict){if(k->type_id==LVSId::SmallInt)if(auto p=clvs_packed_dict(v)){int64_t value;if(!p->get(k->small_value(),value))throw Error("KeyError: "+show(k));return integer_small(value);}auto pos=clvs_dict_find(v,k);if(pos!=clvs_missing)return clvs_dict_entries(v)[pos].second;throw Error("KeyError: "+show(k));}
     if(v->type_id==LVSId::Set)throw Error("set is not indexable");
-    if(clvs_hash_enabled()&&v->type_id==LVSId::List)if(auto p=clvs_native_list(v))return integer_small(p->native_values[idx(k,p->native_values.size())]);
-    if(clvs_hash_enabled()&&v->type_id==LVSId::Tuple)if(auto p=clvs_native_tuple(v))return integer_small(p->native_values[idx(k,p->native_length)]);
+    if(clvs_hash_enabled()&&v->type_id==LVSId::List)if(auto p=clvs_native_list(v))return integer_small(p->native_values.get(idx(k,p->native_values.size())));
+    if(clvs_hash_enabled()&&v->type_id==LVSId::Tuple)if(auto p=clvs_native_tuple(v))return integer_small(p->native_values.get(idx(k,p->native_length)));
     if(v->type_id==LVSId::List||v->type_id==LVSId::Tuple||v->type_id==LVSId::Bytes){auto a=clvs_sequence(v);return a.at(idx(k,a.size()));}
     auto a=iterable(v);return a.at(idx(k,a.size()));
 }
@@ -519,4 +520,5 @@ inline V list_element(V list,V value){
 }
 void declare(S s,string n,string t,V v,bool constant=false,bool tmp=false){if(s->data.count(n))throw Error("already declared: "+n);s->data[n]={check(v,t),t,constant,tmp};}void put(S s,const string& n,V v){auto&b=s->binding(n);if(b.constant)throw Error("Cannot modify constant "+n);b.v=check(v,b.type);}struct Jump{string k,target;V v;};struct Exit{int code;};
 string readfile(fs::path p){ifstream f(p,ios::binary);if(!f)throw Error("cannot open "+p.string());string r((istreambuf_iterator<char>(f)),{});if(r.compare(0,3,"\xef\xbb\xbf")==0)r.erase(0,3);return r;}
+
 

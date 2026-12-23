@@ -1,3 +1,12 @@
+## 2.5.12 — Compact memory
+
+- Pack signed 32-bit integers in lists and tuples when possible, transparently widening to 64 bits as necessary; arbitrary-precision integers remain supported.
+- Share packed buffers for snapshots and shallow copies, detaching before mutation.
+- Defer OpenSSL loading on Linux until native module integrity verification is needed. Verification remains mandatory.
+- Release the top-level AST after compilation and enable optional size-oriented release compilation (`LUMINO_COMPACT_BUILD`).
+- Native SDK private ABI revision 7: rebuild third-party native modules for this runtime.
+- Add a same-runner RSS/PSS/peak and performance comparison with 2.5.11. The <5 MiB RSS target is measured rather than assumed.
+
 ## 2.5.11 — String execution
 
 - Typed LVM now formats integer, floating-point, boolean and string interpolations in reusable registers, while preserving generic fallback for unsupported expressions.

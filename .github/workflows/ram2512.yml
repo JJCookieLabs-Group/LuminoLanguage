@@ -1,0 +1,60 @@
+name: Lumino 2.5.12 memory and regression tests
+on:
+  push:
+    branches: [native-2.5.12]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 43706297b04f2d5b1414fcb3da09443882a1a26f
+          path: baseline211
+      - name: Dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libboost-dev libcurl4-openssl-dev libssl-dev ninja-build
+      - name: Build both versions
+        run: |
+          for dir in . baseline211; do
+            cmake -S "$dir" -B "$dir/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+            cmake --build "$dir/build" --target lumino --parallel 1
+            "$dir/build/lumino" --version
+            ldd "$dir/build/lumino"
+            size "$dir/build/lumino"
+          done
+      - name: RSS and runtime performance
+        run: |
+          set -o pipefail
+          lscpu | head -25
+          python3 ram-benchmark/compare_ram.py build/lumino --lumino-211 baseline211/build/lumino --samples 5 --only "Lumino 2.5.11" "Lumino 2.5.11 (generic)" "Lumino 2.5.12" "Lumino 2.5.12 (generic)" | tee ram2512-results.txt
+          cat ram2512-results.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ram2512-results
+          path: ram2512-results.txt
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libboost-dev libcurl4-openssl-dev libssl-dev ninja-build
+      - name: Build and verify
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build --parallel 1
+          ctest --test-dir build --output-on-failure
+          cmake --install build --prefix dist
+          python3 tests/test_website_native.py dist/lumino dist/lpm dist/native-build/lumWebsite.so
+          python3 tests/benchmarks/strings2511.py dist/lumino --samples 3
+          python3 tests/benchmarks/execution2510.py dist/lumino --samples 3
+          python3 tests/audit/extreme_v256.py dist/lumino

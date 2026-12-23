@@ -2,6 +2,11 @@
 // LVM typed register compiler for eligible side-effect-free loops and conditional blocks.
 #include "native_lvs.hpp"
 namespace lumino_vm {
+#if defined(__GNUC__) && !defined(__clang__)
+#define LUMINO_HOT __attribute__((optimize("O3")))
+#else
+#define LUMINO_HOT
+#endif
 inline bool enabled(){const char* e=std::getenv("LUMINO_VM");return !e||string(e)!="0";}
 // Detached specialization recipe. Constructed at the source compilation boundary.
 struct Recipe;using R=shared_ptr<Recipe>;
@@ -774,7 +779,7 @@ struct Plan {
         else if(op==Op::BitAnd)dest.set(cpp_int(x&y));else if(op==Op::BitOr)dest.set(cpp_int(x|y));else if(op==Op::BitXor)dest.set(cpp_int(x^y));
         else {if(y==0)throw Error("ZeroDivisionError: division by zero");cpp_int q=x/y,r=x%y;if(r!=0&&((r<0)!=(y<0))){--q;r+=y;}dest.set(op==Op::Mod?r:q);}
     }
-    void execute_string(const Instruction& ins){
+    LUMINO_HOT void execute_string(const Instruction& ins){
         auto& dst=strings[ins.d].value;
         const auto& src=strings[ins.a].value;
         switch(ins.op){
@@ -901,7 +906,7 @@ struct Plan {
         if(body.op==Op::Sub)return tight_integer_dispatch<Op::Sub>(body,inc,bound,pc);
         return tight_integer_dispatch<Op::Mul>(body,inc,bound,pc);
     }
-    bool execute_small(size_t& pc){
+    LUMINO_HOT bool execute_small(size_t& pc){
 #if defined(__GNUC__) || defined(__clang__)
         if(pc!=0)return false;
         for(auto& r:regs)if(r.wide())return false;
@@ -1002,13 +1007,13 @@ struct Plan {
             case Op::StrEq:if(strings[i.a].value!=strings[i.b].value)pc=i.d;break;
             case Op::StrNe:if(strings[i.a].value==strings[i.b].value)pc=i.d;break;
             case Op::ListGetAddHint:{auto l=packed_lists[i.a];if(!l||!index(values[i.b],l->native_values.size(),pos)){sync();pc=cur;return false;}
-                auto old=l->native_values[pos];const auto& add=code[pc];auto rhs=add.b==i.d?old:values[add.b];
+                auto old=l->native_values.get(pos);const auto& add=code[pc];auto rhs=add.b==i.d?old:values[add.b];
                 if(__builtin_add_overflow(old,rhs,&r)){sync();pc=cur;return false;}
-                write(i.d,old);write(add.d,r);l->native_values[pos]=r;pc+=2;
+                write(i.d,old);write(add.d,r);l->native_values.set(pos,r);pc+=2;
                 if(pc<code.size()&&code[pc].op==Op::ListGetInt&&code[pc].a==i.a&&code[pc].b==i.b){write(code[pc].d,r);++pc;}
                 break;}
-            case Op::ListGetInt:{auto l=packed_lists[i.a];auto t=packed_tuples[i.a];size_t n=l?l->native_values.size():t->native_length;if(!index(values[i.b],n,pos)){sync();pc=cur;return false;}write(i.d,l?l->native_values[pos]:t->native_values[pos]);break;}
-            case Op::ListSetInt:{auto l=packed_lists[i.d];if(!index(values[i.a],l->native_values.size(),pos)){sync();pc=cur;return false;}l->native_values[pos]=values[i.b];break;}
+            case Op::ListGetInt:{auto l=packed_lists[i.a];auto t=packed_tuples[i.a];size_t n=l?l->native_values.size():t->native_length;if(!index(values[i.b],n,pos)){sync();pc=cur;return false;}write(i.d,l?l->native_values.get(pos):t->native_values.get(pos));break;}
+            case Op::ListSetInt:{auto l=packed_lists[i.d];if(!index(values[i.a],l->native_values.size(),pos)){sync();pc=cur;return false;}l->native_values.set(pos,values[i.b]);break;}
             case Op::ListAppendInt:packed_lists[i.d]->native_values.push_back(values[i.a]);break;
             case Op::DictGetAddHint:{
                 auto p=packed_tables[i.a]->value_ptr(values[i.b]);if(!p){sync();pc=cur;return false;}
@@ -1029,7 +1034,7 @@ struct Plan {
         return false;
 #endif
     }
-    void execute(){
+    LUMINO_HOT void execute(){
         size_t pc=0;if(try_tight_loop(pc))return;if(execute_small(pc))return;
         for(;;){
             const auto& ins=code[pc++];
@@ -1045,10 +1050,10 @@ struct Plan {
             case Op::Mod:case Op::FloorDiv:case Op::BitAnd:case Op::BitOr:case Op::BitXor:
                 arithmetic(ins.op,regs[ins.d],regs[ins.a],regs[ins.b]);dirty[ins.d]=1;break;
             case Op::ListGetAddHint:case Op::ListGetInt:{auto pl=packed_lists[ins.a];auto pt=packed_tuples[ins.a];
-                if(pl&&pl->packed){regs[ins.d].set(pl->native_values[list_index(regs[ins.b],pl->native_values.size())]);dirty[ins.d]=1;break;}
-                if(pt&&pt->packed){regs[ins.d].set(pt->native_values[list_index(regs[ins.b],pt->native_length)]);dirty[ins.d]=1;break;}
+                if(pl&&pl->packed){regs[ins.d].set(pl->native_values.get(list_index(regs[ins.b],pl->native_values.size())));dirty[ins.d]=1;break;}
+                if(pt&&pt->packed){regs[ins.d].set(pt->native_values.get(list_index(regs[ins.b],pt->native_length)));dirty[ins.d]=1;break;}
                 auto items=clvs_sequence(collections[ins.a]);unbox_int(regs[ins.d],items[list_index(regs[ins.b],items.size())]);dirty[ins.d]=1;break;}
-            case Op::ListSetInt:{auto pl=packed_lists[ins.d];if(pl&&pl->packed&&!regs[ins.b].wide()){pl->native_values[list_index(regs[ins.a],pl->native_values.size())]=regs[ins.b].small.value;break;}auto& items=collections[ins.d]->a();items[list_index(regs[ins.a],items.size())]=box_int(regs[ins.b]);break;}
+            case Op::ListSetInt:{auto pl=packed_lists[ins.d];if(pl&&pl->packed&&!regs[ins.b].wide()){pl->native_values.set(list_index(regs[ins.a],pl->native_values.size()),regs[ins.b].small.value);break;}auto& items=collections[ins.d]->a();items[list_index(regs[ins.a],items.size())]=box_int(regs[ins.b]);break;}
             case Op::ListAppendInt:{auto pl=packed_lists[ins.d];if(pl&&pl->packed&&!regs[ins.a].wide())pl->native_values.push_back(regs[ins.a].small.value);else collections[ins.d]->a().push_back(box_int(regs[ins.a]));break;}
             case Op::SetAddInt:if(auto ph=packed_tables[ins.d];ph&&ph->packed&&!regs[ins.a].wide()){ph->put(regs[ins.a].small.value,0);break;}if(regs[ins.a].wide())clvs_set_add(collections[ins.d],box_int(regs[ins.a]));else clvs_set_add_small(collections[ins.d],regs[ins.a].small.value);break;
             case Op::SetContainsInt:case Op::SetNotContainsInt:{bool yes;if(auto ph=packed_tables[ins.a];ph&&ph->packed&&!regs[ins.b].wide())yes=ph->contains_key(regs[ins.b].small.value);else yes=(regs[ins.b].wide()?clvs_set_find(collections[ins.a],box_int(regs[ins.b])):clvs_set_find_small(collections[ins.a],regs[ins.b].small.value))!=clvs_missing;if(yes!=(ins.op==Op::SetContainsInt))pc=ins.d;break;}
@@ -1062,8 +1067,8 @@ struct Plan {
                 if(yes!=(ins.op==Op::DictContainsString))pc=ins.d;break;}
             case Op::ListContainsInt:case Op::ListNotContainsInt:{
                 bool yes;auto& key=regs[ins.b];auto pl=packed_lists[ins.a];auto pt=packed_tuples[ins.a];
-                if(pl&&pl->packed&&!key.wide())yes=find(pl->native_values.begin(),pl->native_values.end(),key.small.value)!=pl->native_values.end();
-                else if(pt&&pt->packed&&!key.wide()){yes=false;for(size_t j=0;j<pt->native_length;++j)if(pt->native_values[j]==key.small.value){yes=true;break;}}
+                if(pl&&pl->packed&&!key.wide())yes=pl->native_values.contains(key.small.value);
+                else if(pt&&pt->packed&&!key.wide()){yes=pt->native_values.contains(key.small.value);}
                 else yes=contains(collections[ins.a],box_int(key));
                 if(yes!=(ins.op==Op::ListContainsInt))pc=ins.d;break;}
             case Op::DictGetAddHint:case Op::DictGetNumeric:{auto v=collections[ins.a];auto& k=regs[ins.b];if(!k.wide())if(auto p=packed_tables[ins.a];p&&p->packed){int64_t value;if(!p->get(k.small.value,value))throw Error("KeyError: "+to_string(k.small.value));regs[ins.d].set(value);dirty[ins.d]=1;break;}auto pos=k.wide()?clvs_dict_find(v,box_int(k)):clvs_dict_find_small(v,k.small.value);if(pos==clvs_missing)throw Error("KeyError: "+show(box_int(k)));unbox_int(regs[ins.d],clvs_dict_entries(v)[pos].second);dirty[ins.d]=1;break;}
@@ -1168,6 +1173,7 @@ struct Plan {
         }
     }
 };
+#undef LUMINO_HOT
 inline bool try_loop(R n,S s,bool smanip_ready,InlineLookup inliner={},uint64_t* tight_count=nullptr){
     Plan p(s,smanip_ready,std::move(inliner));if(!p.compile(n))return false;
     // Only pure, validated operations; no user calls or observable mid-loop scope changes.
@@ -1176,4 +1182,5 @@ inline bool try_loop(R n,S s,bool smanip_ready,InlineLookup inliner={},uint64_t*
     p.flush();if(tight_count&&p.tight_executed)++*tight_count;return true;
 }
 }
+
 

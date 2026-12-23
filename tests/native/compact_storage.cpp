@@ -21,6 +21,20 @@ int main(){
     typed->a().push_back(integer(3));require(!tp->packed&&check(typed,"lst:int")==typed&&clvs_collection_size(typed)==3);
     auto t=check(clvs_runtime_sequence({integer(4),integer(5)},"tuple"),"tuple:int");auto pt=clvs_native_tuple(t);require(pt&&pt->packed&&pt->native_length==2);require(indexv(t,integer(-1))->i()==5&&pt->packed);
     auto view=clvs_sequence(t);require(!pt->packed&&view.size()==2&&view[0]->i()==4);require(check(t,"tuple:int")==t);
+    // Narrow storage, promotion and COW must preserve exact integer semantics.
+    CLVSIntBuffer b;
+    for(int64_t i=0;i<200000;++i)b.push_back(i);
+    require(std::holds_alternative<CLVSIntBuffer::Narrow>(*b.data)&&b.size()==200000);
+    auto snapshot=b;require(snapshot.data==b.data);
+    b.set(0,INT64_MIN);require(b.data!=snapshot.data&&std::holds_alternative<CLVSIntBuffer::Wide>(*b.data));
+    require(b.get(0)==INT64_MIN&&snapshot.get(0)==0&&snapshot.get(199999)==199999);
+    b.push_back(INT64_MAX);require(b.contains(INT64_MAX)&&!snapshot.contains(INT64_MAX));
+    auto narrow=clvs_runtime_sequence({integer(-5),integer(7)},"lst");
+    auto np=clvs_native_list(narrow);auto copied=narrow->clone();auto cp2=clvs_native_list(copied);
+    require(np&&cp2&&np->native_values.data==cp2->native_values.data);
+    np->native_values.push_back(INT64_MAX);
+    require(cp2->native_values.size()==2&&np->native_values.size()==3);
+    auto& materialized=narrow->a();require(materialized[2]->i()==INT64_MAX&&cp2->packed);
     // Native SDK exposure still materializes the canonical legacy storage.
     auto native=val("dct");dictput(native,integer(1),integer(2));clvs_external_native=true;
     auto& raw=native->dict();raw[0].second=integer(7);require(indexv(native,integer(1))->i()==7);

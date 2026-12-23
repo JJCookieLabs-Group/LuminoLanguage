@@ -152,7 +152,8 @@ def main():
     parser.add_argument("--samples",type=int,default=5)
     args=parser.parse_args()
     candidate=args.candidate.resolve()
-    versions=[("2.5.11",candidate)]
+    candidate_version=subprocess.check_output([str(candidate),"--version"],encoding="utf8").split()[1]
+    versions=[(candidate_version,candidate)]
     if args.baseline:versions.insert(0,("2.5.10",args.baseline.resolve()))
     for label,exe in versions:
         version=subprocess.check_output([str(exe),"--version"],encoding="utf8").strip()
@@ -183,7 +184,7 @@ def main():
                         samples[v].append(float(t));counters[v]=[int(opt),int(generic)]
                 med={v:statistics.median(values) for v,values in samples.items()}
                 if mode==1 and label in ("original_format_len","unicode_format_len","append_growth","unicode_length"):
-                    assert counters["2.5.11"][0]>0 and counters["2.5.11"][1]==0,(label,counters)
+                    assert counters[candidate_version][0]>0 and counters[candidate_version][1]==0,(label,counters)
                 print("STR_BENCH "+json.dumps(dict(name=label,vm=mode,median_s=med,loops=counters,samples=samples)),flush=True)
     print("STR_COMPLETE",flush=True)
 if __name__=="__main__":main()
