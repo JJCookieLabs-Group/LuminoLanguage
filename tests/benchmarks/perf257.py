@@ -129,7 +129,7 @@ var result:(int)=0
 ''', 'for(x:(int) in a):{result+=x}', 'assert(result==19999900000 AND x==7)', '1'),
     "mixed_float": ('''
 var f:(float)=0.5
-''', 'for(i:(int)=0,i<200000,i++):{f=f*0.99999+(i%97)*0.00001}', 'assert(f>35.0 AND f<50.0)', '1'),
+''', 'for(i:(int)=0,i<200000,i++):{f=f*0.99999+(i%97)*0.00001}', 'assert(math.fabs(f-41.57260798569886)<0.000000001)', '1'),
     "generic_foreach": ('''
 list a:(int)=[]
 for(i:(int)=0,i<200000,i++):{a.append(i)}

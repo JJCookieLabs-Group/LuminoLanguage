@@ -421,6 +421,19 @@ V execute(lvm::P p,S s,A stack={},bool class_body=false,const A* locals=nullptr,
         const auto& i=p->ins[0];if(i.op==O::Const||i.op==O::Load||i.op==O::LoadLocal){++lvm_instructions;if(i.line)line=i.line;
             if(i.op==O::Const)return i.constant;if(i.op==O::LoadLocal){if(!locals)throw Error("missing local frame");return locals->at(i.count);}return s->get(i.t);}
     }
+    // A scalar binary expression (especially a while/for condition)
+    // can evaluate its two operands without allocating an operand stack.
+    if(!active_fn&&stack.empty()&&p->ins.size()==3){
+        const auto& a=p->ins[0];const auto& b=p->ins[1];const auto& c=p->ins[2];
+        if((a.op==O::Const||a.op==O::Load)&&(b.op==O::Const||b.op==O::Load)&&c.op==O::Binary){
+            ++lvm_instructions;if(a.line)line=a.line;
+            auto lhs=a.op==O::Const?a.constant:s->get(a.t);
+            ++lvm_instructions;if(b.line)line=b.line;
+            auto rhs=b.op==O::Const?b.constant:s->get(b.t);
+            ++lvm_instructions;if(c.line)line=c.line;
+            return op(c.t,std::move(lhs),std::move(rhs));
+        }
+    }
     // Frequent generic loop bodies such as x++ and sum+=item do not need
     // a heap-allocated operand stack or a virtual call frame.
     if(!active_fn&&stack.empty()&&p->ins.size()==2){
