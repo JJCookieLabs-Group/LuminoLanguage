@@ -563,7 +563,22 @@ bool condition(const lvm::P& p,const S& s){
     }
     return generic_truth(execute(p,s));
 }
-void execute_statement(const lvm::P& p,const S& s){execute(p,s,{},false,nullptr,nullptr,true);}
+void execute_statement(const lvm::P& p,const S& s){
+    using O=lvm::Op;
+    // The hottest generic loop bodies are a single compound assignment.
+    // Avoid constructing an operand stack and entering the full interpreter
+    // for a statement whose original two-op fast path already needs neither.
+    if(p&&p->ins.size()==2){
+        const auto& a=p->ins[0];const auto& b=p->ins[1];
+        if((a.op==O::Const||a.op==O::Load)&&b.op==O::CompoundName){
+            gc_maybe();++lvm_instructions;if(a.line)line=a.line;
+            auto rhs=a.op==O::Const?a.constant:read_binding(p,a,s);
+            ++lvm_instructions;if(b.line)line=b.line;
+            generic_compound(b,resolve_binding(p,b,s),rhs);return;
+        }
+    }
+    execute(p,s,{},false,nullptr,nullptr,true);
+}
 void blockrun(const lvm::P& p,S parent){
     if(lvm::foreach_scope_reusable(p)){execute_statement(p,parent);return;}
     auto s=scope(parent);try{execute_statement(p,s);}catch(...){s->cleanup();throw;}s->cleanup();
