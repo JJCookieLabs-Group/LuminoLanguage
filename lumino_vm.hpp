@@ -85,6 +85,10 @@ struct Plan {
         bool was_local;
         vector<pair<map<string,size_t>*,size_t>> saved;
     };
+#if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize ("Os")
+#endif
     void hide_local(const string& name,vector<LocalSlot>& scope){
         LocalSlot local{name,lexical_locals.count(name)!=0,{}};
         for(auto* table:{&slots,&string_slots,&float_slots,&bool_slots,&collection_slots}){
@@ -166,6 +170,9 @@ struct Plan {
         id=collections.size();collections.push_back(v);packed_tables.push_back(ph);packed_lists.push_back(pl);packed_tuples.push_back(pt);sequence_kinds.push_back(kind);collection_slots.emplace(name,id);return true;
     }
     bool require_sequence_kind(size_t c,unsigned char kind){if(sequence_kinds[c]&&sequence_kinds[c]!=kind)return false;sequence_kinds[c]=kind;return true;}
+#if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif
     static V box_int(const Reg& r){return r.wide()?integer(r.value()):integer_small(r.small.value);}
     static void unbox_int(Reg& r,const V& v){if(v->type_id==LVSId::SmallInt)r.set(v->small_value());else r.set(asint(v));}
     static size_t list_index(const Reg& index,size_t n){
@@ -174,6 +181,10 @@ struct Plan {
         if(j<0){if(n>static_cast<size_t>(INT64_MAX))throw Error("IndexError: index out of bounds");j+=static_cast<int64_t>(n);}
         if(j<0||static_cast<uint64_t>(j)>=n)throw Error("IndexError: index out of bounds");return static_cast<size_t>(j);
     }
+#if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize ("Os")
+#endif
     size_t freg(double v=0,Binding* b=nullptr){size_t id=floats.size();floats.push_back({v});float_bindings.push_back(b);float_dirty.push_back(0);return id;}
     size_t breg(bool v=false,Binding* b=nullptr){size_t id=bools.size();bools.push_back({v});bool_bindings.push_back(b);bool_dirty.push_back(0);return id;}
     Binding* lookup(const string& name){
@@ -742,6 +753,9 @@ struct Plan {
         }
         return true;
     }
+#if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif
     static int compare(const Reg& a,const Reg& b){
         if(!a.wide()&&!b.wide())return a.small.value<b.small.value?-1:a.small.value>b.small.value?1:0;
         auto x=a.value(),y=b.value();return x<y?-1:x>y?1:0;
