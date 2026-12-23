@@ -1,0 +1,34 @@
+addm //lumlan//
+lumlan.init()
+var s:(string)="aé漢🙂"*256
+var total:(int)=0
+for(var i:(int)=0,i<1024,i++):{
+    if(i%4==0):{assert(s[i]=="a")}
+    else(if(i%4==1)):{assert(s[i]=="é")}
+    else(if(i%4==2)):{assert(s[i]=="漢")}
+    else():{assert(s[i]=="🙂")}
+}
+assert(s.len()==1024)
+assert(s[31]=="🙂" AND s[32]=="a" AND s[63]=="🙂" AND s[64]=="a")
+assert(s[-1]=="🙂" AND s[-1024]=="a")
+assert(s[31:35]=="🙂aé漢")
+assert(s[-4:]=="aé漢🙂")
+assert(s[:0]=="" AND s[30:20]=="")
+s+="é"
+assert(s.len()==1025 AND s[-1]=="é" AND s[1024:1025]=="é")
+var other:(string)="🙂漢éa"*256
+assert(other[64]=="🙂" AND s[64]=="a")
+s=other
+assert(s.len()==1024 AND s[-1]=="a")
+var plain:(string)="abc"*256
+assert(plain[63]=="a" AND plain[64]=="b")
+for(var j:(int)=0,j<100,j++):{
+    var t:(string)=s[j]
+    if(t=="🙂"):{total++}
+}
+assert(total==25)
+var errors:(int)=0
+try:{s[1024]}except():{errors++}
+try:{s[-1025]}except():{errors++}
+assert(errors==2)
+lumlan.cprint("[OK] compact string index\n")

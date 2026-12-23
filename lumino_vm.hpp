@@ -45,22 +45,13 @@ struct Plan {
     vector<StringReg> strings;
     vector<Binding*> string_bindings;
     vector<unsigned char> string_dirty;
-    struct StringIndex {unsigned char kind=0;size_t length=string::npos;vector<size_t> positions;};
+    using StringIndex=CLVSStringIndex;
     vector<StringIndex> string_indexes;
     const StringIndex& string_index(size_t id){
-        auto& index=string_indexes[id];if(index.kind)return index;
-        const auto& value=strings[id].value;
-        if(all_of(value.begin(),value.end(),[](unsigned char ch){return ch<0x80;})){index.kind=1;index.length=value.size();return index;}
-        index.positions.clear();
-        for(size_t j=0;j<value.size();){index.positions.push_back(j);++j;while(j<value.size()&&(static_cast<unsigned char>(value[j])&0xc0)==0x80)++j;}
-        index.kind=2;index.length=index.positions.size();return index;
+        auto& index=string_indexes[id];index.build(strings[id].value);return index;
     }
-    size_t string_length(size_t id){
-        auto& index=string_indexes[id];
-        if(index.length==string::npos)index.length=string_group_count(strings[id].value);
-        return index.length;
-    }
-    void string_written(size_t id){string_dirty[id]=1;string_indexes[id].kind=0;string_indexes[id].length=string::npos;}
+    size_t string_length(size_t id){return string_indexes[id].size(strings[id].value);}
+    void string_written(size_t id){string_dirty[id]=1;string_indexes[id].reset();}
     map<string,size_t> string_slots;
     vector<lumino_lvs::Float> floats;
     vector<Binding*> float_bindings;
@@ -1113,7 +1104,7 @@ struct Plan {
             case Op::StrGetChar:{const auto& value=strings[ins.a].value;auto& dst=strings[ins.d].value;
                 const auto& index=string_index(ins.a);
                 if(index.kind==1){auto j=list_index(regs[ins.b],value.size());char ch=value[j];dst.assign(1,ch);}
-                else {auto j=list_index(regs[ins.b],index.positions.size());auto start=index.positions[j],end=j+1<index.positions.size()?index.positions[j+1]:value.size();dst.assign(value,start,end-start);}
+                else {auto j=list_index(regs[ins.b],index.length);auto start=index.byte_offset(j,value.size()),width=index.byte_width(j,value.size());dst.assign(value,start,width);}
                 string_written(ins.d);break;}
             case Op::StrClear:strings[ins.d].value.clear();string_written(ins.d);break;
             case Op::StrAppendInt:{

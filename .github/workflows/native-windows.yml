@@ -6,6 +6,7 @@ on:
       - 'lumino.cpp'
       - 'filemgr.hpp'
       - 'native*.hpp'
+      - 'clvs_string_index.hpp'
       - 'smanip.hpp'
       - 'rescon.hpp'
       - 'lumino_vm.hpp'
@@ -112,15 +113,15 @@ jobs:
       - name: Package tested VS Code extension
         shell: pwsh
         run: |
-          python scripts/package_vsix.py dist lumino-syntax-2.5.12.vsix
+          python scripts/package_vsix.py dist lumino-syntax-2.5.13.vsix
           if ($LASTEXITCODE -ne 0) { throw 'VSIX packaging failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-VSIX-2.5.12-windows-x64
-          path: lumino-syntax-2.5.12.vsix
+          name: Lumino-VSIX-2.5.13-windows-x64
+          path: lumino-syntax-2.5.13.vsix
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-2.5.12-Optimized-LVM-windows-x64
+          name: Lumino-2.5.13-Optimized-LVM-windows-x64
           path: dist/
 

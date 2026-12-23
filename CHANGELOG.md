@@ -1,3 +1,10 @@
+## 2.5.13 — Compact string indexing
+
+- Store UTF-8 group widths using two bits per character and a byte checkpoint every 64 groups. ASCII and single-byte strings retain direct indexing without an allocated index.
+- Share the algorithm between typed LVM string registers and generic indexing, length and slicing. Weak caches never retain the source string; DLL-loaded runtimes bypass the generic cache.
+- Preserve legacy malformed-byte grouping, including groups wider than four bytes, through a fallback offset table. No change to native Value layout or private ABI revision.
+- Include C++ randomized parity tests, Lumino regression tests in both execution modes and an exact-version Linux comparison workflow.
+
 ## 2.5.12 — Compact memory
 
 - Pack signed 32-bit integers in lists and tuples when possible, transparently widening to 64 bits as necessary; arbitrary-precision integers remain supported.

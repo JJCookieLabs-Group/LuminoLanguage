@@ -52,6 +52,7 @@ N node(string k,string t="",vector<N> a={}){auto n=make_shared<Node>();n->k()=k;
 #include "native_lvs.hpp"
 struct Value;struct Scope;using Val=Value;using V=shared_ptr<Value>;using S=shared_ptr<Scope>;using A=vector<V>;
 #include "native_lvs_values.hpp"
+#include "clvs_string_index.hpp"
 cpp_int asint(V v){if(v->k()!="int")throw Error("expected int");return v->i();} double real(V v){if(v->type_id==LVSId::Float)return v->d();if(v->type_id==LVSId::SmallInt)return static_cast<double>(v->small_value());if(v->type_id==LVSId::BigInt)return v->i().convert_to<double>();throw Error("expected number");} long long small(V v){if(v->type_id==LVSId::SmallInt)return v->small_value();auto n=asint(v);if(n>LLONG_MAX||n<LLONG_MIN)throw Error("integer too large for index");return n.convert_to<long long>();} string stringval(V v){if(v->k()!="string")throw Error("expected string");return v->s();} bool numeric(V v){return v->is_integer()||v->type_id==LVSId::Float;} bool truth(V v){if(v->k()=="void")return false;if(v->k()=="bool")return v->b();if(v->k()=="int")return v->i()!=0;if(v->k()=="float")return v->d()!=0;if(v->k()=="string")return !v->s().empty();if(v->k()=="lst"||v->k()=="tuple"||v->k()=="set"||v->k()=="bytes")return clvs_collection_size(v)!=0;if(v->k()=="dct")return clvs_collection_size(v)!=0;return true;}
 // Parse valid subnormal numbers without std::stod's ERANGE rejection.
 inline double parse_float(const string& s){
@@ -249,6 +250,26 @@ A iterable(V v){if(v->k()=="lst"||v->k()=="set"||v->k()=="tuple"||v->k()=="bytes
 // The old SDK exposes mutable references (including to scalar payloads).
 // Disable host indexing for the rest of the process before loading a native DLL.
 inline bool clvs_external_native=false;
+// Four weak slots do not retain strings or change the native Value ABI.
+// Internal in-place append changes byte length; native DLLs may mutate any byte.
+inline CLVSStringIndex& clvs_string_index(const V& v,CLVSStringIndex& local){
+    const auto& str=v->s();
+    if(clvs_external_native||str.size()<=32)return local;
+    struct Entry {weak_ptr<Value> owner; const char* data=nullptr; size_t bytes=0; CLVSStringIndex index;};
+    static thread_local Entry entries[4];
+    static thread_local size_t next=0;
+    for(auto& e:entries){
+        if(e.owner.expired()){e.index.reset();e.owner.reset();}
+        else if(e.bytes==str.size()&&e.data==str.data()&&e.owner.lock()==v)return e.index;
+    }
+    auto& e=entries[next++%4];
+    e.index.reset();e.owner=v;e.data=str.data();e.bytes=str.size();return e.index;
+}
+inline size_t clvs_string_length(const V& v){
+    CLVSStringIndex local;
+    return clvs_string_index(v,local).size(v->s());
+}
+
 inline bool clvs_hash_enabled(){
     static const bool configured=[](){auto e=std::getenv("LUMINO_CLVS");return !e||string(e)!="0";}();
     return configured&&!clvs_external_native;
@@ -393,6 +414,11 @@ V indexv(V v,V k){
     if(clvs_hash_enabled()&&v->type_id==LVSId::List)if(auto p=clvs_native_list(v))return integer_small(p->native_values.get(idx(k,p->native_values.size())));
     if(clvs_hash_enabled()&&v->type_id==LVSId::Tuple)if(auto p=clvs_native_tuple(v))return integer_small(p->native_values.get(idx(k,p->native_length)));
     if(v->type_id==LVSId::List||v->type_id==LVSId::Tuple||v->type_id==LVSId::Bytes){auto a=clvs_sequence(v);return a.at(idx(k,a.size()));}
+    if(v->type_id==LVSId::String){
+        CLVSStringIndex local;auto& index=clvs_string_index(v,local);
+        const auto& str=v->s();auto j=idx(k,index.size(str));index.build(str);
+        return text(str.substr(index.byte_offset(j,str.size()),index.byte_width(j,str.size())));
+    }
     auto a=iterable(v);return a.at(idx(k,a.size()));
 }
 cpp_int parseint(string s){if(s.empty())throw Error("invalid integer");cpp_int r=0;size_t j=0;bool neg=false;if(s[0]=='-'||s[0]=='+'){neg=s[0]=='-';j++;}if(j==s.size())throw Error("invalid integer");for(;j<s.size();j++){if(!isdigit((unsigned char)s[j]))throw Error("invalid integer");r=r*10+(s[j]-'0');}return neg?-r:r;}
