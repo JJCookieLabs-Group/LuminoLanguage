@@ -1,7 +1,23 @@
 #pragma once
 // Generic LVM instruction compiler. Only this compiler and the typed loop
 // compiler consume syntax nodes. The executor consumes Code and Instruction.
+#include <boost/container/small_vector.hpp>
 namespace lvm {
+// Generic bytecode stays dynamically typed. Decode the *operator*, not
+// the operand type, once at compilation time.
+enum class ScalarOp:uint8_t {Other,Add,Sub,Mul,Div,Mod,FloorDiv,BitAnd,BitOr,BitXor,Eq,Ne,Lt,Le,Gt,Ge};
+inline ScalarOp scalar_op(const string& o){
+    using B=ScalarOp;
+    if(o=="+")return B::Add;if(o=="-")return B::Sub;if(o=="*")return B::Mul;
+    if(o=="/")return B::Div;if(o=="%")return B::Mod;if(o=="/%")return B::FloorDiv;
+    if(o=="BAND")return B::BitAnd;if(o=="BOR")return B::BitOr;if(o=="XOR")return B::BitXor;
+    if(o=="==")return B::Eq;if(o=="!=")return B::Ne;if(o=="<")return B::Lt;
+    if(o=="<=")return B::Le;if(o==">")return B::Gt;if(o==">=")return B::Ge;
+    return B::Other;
+}
+// Most generic expressions are only a few values deep. Spill to the heap
+// automatically for bigger expressions, without changing instruction order.
+using OperandStack=boost::container::small_vector<V,8>;
 enum class Op : uint8_t {
     Const,Load,Unary,Binary,Truth,Jump,JumpFalse,JumpTrue,Pop,
     Format,List,Tuple,Dict,GetAttr,GetIndex,Slice,Call,Select,Closure,
@@ -22,13 +38,13 @@ struct CallSite {
     bool direct_attr=false; // exact quoted member lookup
 };
 struct Instruction {
-    Op op;string t,u;size_t count=0,target=0;int line=0;
+    Op op;ScalarOp scalar=ScalarOp::Other;string t,u;size_t count=0,target=0;int line=0;
     V constant;vector<string> names;vector<P> blocks;
     shared_ptr<Function> fn;shared_ptr<CallSite> site;
     lumino_vm::R typed_recipe; // Detached compiler input, never executed.
-    explicit Instruction(Op o,string t_=""):op(o),t(std::move(t_)){}
+    explicit Instruction(Op o,string t_=""):op(o),scalar(o==Op::Binary?scalar_op(t_):ScalarOp::Other),t(std::move(t_)){}
 };
-struct Code {vector<Instruction> ins;};
+struct Code {vector<Instruction> ins;mutable int8_t reusable=-1;};
 struct Param {string name;vector<string> types;P fallback;};
 struct Function {string name,module,ret="any";bool cls=false;vector<Param> params;P body,fast_body,virtual_body;vector<string> fast_types;shared_ptr<lumino_vm::InlineFunction> inline_int;shared_ptr<const lce::Code> compact_call;};
 inline P program(){return make_shared<Code>();}
@@ -241,9 +257,9 @@ struct Compiler {
         else if(k=="decl"){if(a.empty())emit(p,Op::Const).constant=val("unset");else expr(a[0],p);auto& i=emit(p,Op::Declare,t);i.names=n->names;i.count=!a.empty();}
         else if(k=="assign"){
             expr(a[1],p);
-            if(t!="="&&a[0]->k()=="name"){auto& i=emit(p,Op::CompoundName,a[0]->t);i.u=t.substr(0,1);}
+            if(t!="="&&a[0]->k()=="name"){auto& i=emit(p,Op::CompoundName,a[0]->t);i.u=t.substr(0,1);i.scalar=scalar_op(i.u);}
             else if(t!="="&&a[0]->k()=="attr"&&a[0]->a().size()==1&&a[0]->a()[0]->k()=="name"){
-                auto& i=emit(p,Op::CompoundAttrName,a[0]->a()[0]->t);i.u=t.substr(0,1);i.names={a[0]->t};
+                auto& i=emit(p,Op::CompoundAttrName,a[0]->a()[0]->t);i.u=t.substr(0,1);i.scalar=scalar_op(i.u);i.names={a[0]->t};
             }
             else if(t!="="){ // RHS must be evaluated before the original lvalue.
                 auto& i=emit(p,Op::Multi,t.substr(0,1));i.count=1;i.blocks={expression(a[0]),setter(a[0])};
@@ -290,6 +306,9 @@ inline bool scope_free(const P& p){
 // explicit allowlist also makes newly added bytecode conservative by default.
 inline bool foreach_scope_reusable(const P& p){
     if(!p)return true;
+    if(p->reusable>=0)return p->reusable!=0;
+    // Cache only at execution time, after compilation has finished.
+    p->reusable=0;
     for(const auto& i:p->ins){
         switch(i.op){
         case Op::Const:case Op::Load:case Op::Unary:case Op::Binary:
@@ -302,7 +321,7 @@ inline bool foreach_scope_reusable(const P& p){
         if(i.fn||i.site)return false;
         for(const auto& b:i.blocks)if(!foreach_scope_reusable(b))return false;
     }
-    return true;
+    p->reusable=1;return true;
 }
 inline void disassemble(const P& p,ostream& out,int depth=0){
     if(!p)return;string pad(depth*2,' ');
