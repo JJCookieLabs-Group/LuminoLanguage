@@ -1,3 +1,8 @@
+## 2.5.13
+
+- Compact two-bit UTF-8 indexing in both LVM execution modes.
+- Faster generic string access, compact Unicode offsets and updated runtime distribution.
+
 ## 2.5.0 — Stable
 
 - Bundle the RC5-based 2.5.0 runtime on Windows x64 with matching LPM and SDK.
