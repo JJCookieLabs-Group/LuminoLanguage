@@ -1,0 +1,50 @@
+name: Lumino collection diagnosis — 2.5.0 vs 2.5.6
+on:
+  push:
+    branches: [benchmark-collection-diagnosis]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: native-2.5.0
+          path: old
+      - uses: actions/checkout@v4
+        with:
+          ref: e9926064d75b7555866007c925473ccad9ffac59
+          path: new
+      - name: Dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libboost-dev libcurl4-openssl-dev libssl-dev ninja-build
+      - name: Build both versions
+        run: |
+          for version in old new; do
+            git -C "$version" rev-parse HEAD
+            cmake -S "$version" -B "$version/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+            cmake --build "$version/build" --target lumino --parallel 1
+            "$version/build/lumino" --version
+          done
+      - name: Diagnose collections
+        run: |
+          python3 general-benchmark/diagnose.py old/build/lumino new/build/lumino | tee diagnosis.txt
+          cat diagnosis.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Run original general benchmark on both versions
+        run: |
+          for version in old new; do
+            echo "=== $version ==="
+            python3 general-benchmark/compare_general.py "$version/build/lumino" Lumino
+          done | tee general-comparison.txt
+          cat general-comparison.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: collection-diagnosis
+          path: |
+            diagnosis.txt
+            general-comparison.txt
