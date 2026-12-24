@@ -42,7 +42,8 @@ struct Parser{vector<Tok> ts;vector<size_t> matching;size_t i=0;string current_f
     vector<size_t> opens;
     for(size_t j=0;j<ts.size();++j)if(ts[j].k=="op"){if(ts[j].s=="(")opens.push_back(j);else if(ts[j].s==")"&&!opens.empty()){matching[opens.back()]=j;opens.pop_back();}}
 } string p(size_t n=0){return ts[min(i+n,ts.size()-1)].s;} void err(string s){string m="line "+to_string(ts[min(i,ts.size()-1)].line)+": "+s;if(p()=="<EOF>")throw Incomplete(m);throw Error(m);} Tok take(){if(p()=="<EOF>")err("unexpected end of input");return ts[i++];} bool accept(string s){if(p()==s){take();return true;}return false;}void need(string s){if(!accept(s))err("expected "+s+", got "+p());}string id(){if(ts[i].k!="id")err("expected identifier");return take().s;}
-string binding_id(){auto name=id();static const set<string> reserved={"function","class","dynamique","super","self","addm","as","from","use","load","var","const","tmp","global","list","dict","tuple","set","if","else","for","while","in","break","continue","return","pass","try","except","finally","raise","assert","exit","switch","case","default","extends","enum","lambda","AND","OR","NOT","BAND","BOR","XOR","BNOT","LSHIFT","RSHIFT","TRUE","FALSE","VOID","NULL"};if(!lumino_legacy_syntax()&&reserved.count(name))err("reserved identifier "+name);return name;}
+void check_binding_id(const string& name){static const set<string> reserved={"function","class","dynamique","super","self","addm","as","from","use","load","var","const","tmp","global","list","dict","tuple","set","if","else","for","while","in","break","continue","return","pass","try","except","finally","raise","assert","exit","switch","case","default","extends","enum","lambda","AND","OR","NOT","BAND","BOR","XOR","BNOT","LSHIFT","RSHIFT","TRUE","FALSE","VOID","NULL"};if(!lumino_legacy_syntax()&&reserved.count(name))err("reserved identifier "+name);}
+string binding_id(){auto name=id();check_binding_id(name);return name;}
 N seq(string end="<EOF>"){DepthGuard guard(parse_depth,512,"Parser nesting limit exceeded");auto n=node("block");while(p()!=end){if(accept(";"))continue;int l=ts[i].line;auto st=stmt();if(st->k()=="stmt_group"){for(auto& part:st->a()){part->line=l;n->a().push_back(part);}}else{st->line=l;n->a().push_back(st);}}if(end!="<EOF>")need(end);return n;}N block(){need(":");need("{");return seq("}");}
 N loop_block(const string& kind){loop_targets.push_back(kind);auto body=block();loop_targets.pop_back();return body;}
 void check_loop_target(const string& target){if(loop_targets.empty()||(!target.empty()&&find(loop_targets.begin(),loop_targets.end(),target)==loop_targets.end()))throw Error("line "+to_string(ts[i-1].line)+": loop control outside matching loop");}
@@ -121,6 +122,7 @@ if(q=="from"&&ts[min(i+1,ts.size()-1)].k=="mod"){
         bool extension_name=ts[i].k=="str";auto name=extension_name?quoted(take()):id();
         if(name.empty()||name[0]=='_')err("private or empty module member "+name);
         string alias;if(accept("as"))alias=binding_id();else{if(extension_name)err("quoted package method requires an alias");alias=name;}
+        check_binding_id(alias);
         if(!seen.insert(alias).second)err("duplicate loaded member "+alias);
         n->names.push_back(alias);n->a().push_back(node(extension_name?"str":"name",name));
         if(!accept(",")||p()=="}")break;
@@ -144,7 +146,7 @@ if(has({"const","tmp","global","list","dict","tuple","set"},q)&&ts[min(i+1,ts.si
         }
     }
     auto group=node("stmt_group");set<string> bindings;
-    for(auto& m:mods){auto n=node("import",m);n->u=aliases.count(m)?aliases.at(m):m;if(!bindings.insert(n->u).second)err("duplicate module binding "+n->u);group->a().push_back(n);}
+    for(auto& m:mods){auto n=node("import",m);n->u=aliases.count(m)?aliases.at(m):m;check_binding_id(n->u);if(!bindings.insert(n->u).second)err("duplicate module binding "+n->u);group->a().push_back(n);}
     return group->a().size()==1?group->a().front():group;
 }
 if(ts[i].k=="groupref"){
@@ -342,7 +344,9 @@ V pkg_import(S target){
 }
 V pkg_export(const V& v){
     if(!v->ready())throw Error("pkgExtension not initialized");
-    return pkg_view(v->scope()->parent(),true,true);
+    if(pkg_public(v))return v;
+    auto& data=v->scope()->data;if(auto it=data.find("_export");it!=data.end())return it->second.v;
+    auto view=pkg_view(v->scope()->parent(),true,true);declare(v->scope(),"_export","any",view,true);return view;
 }
 V nativeModule(string n){auto v=val("module");v->s()=n;v->scope()=scope();auto add=[&](string k,V f){declare(v->scope(),k,"any",f);};if(n=="lumlan"){add("cprint",native([](A a){{lock_guard<mutex> lock(multitasks_impl::console_mutex);for(auto&x:a)cout<<show(x);cout.flush();}return val();}));add("function",native([this](A a){return call(root->get(stringval(a.at(0))),tupleargs(a.at(1)));}));}
 else if(n=="random"){add("random",native([this](A){return num(generate_canonical<double,53>(rng));}));add("randint",native([this](A a){auto x=asint(a.at(0)),y=asint(a.at(1));if(y<x)throw Error("empty random interval");cpp_int r=y-x;if(r==0)return integer(x);unsigned bits=boost::multiprecision::msb(r)+1;cpp_int z;do{z=0;for(unsigned i=0;i<bits;i+=64)z|=cpp_int(rng())<<i;z&=(cpp_int(1)<<bits)-1;}while(z>r);return integer(x+z);}));add("uniform",native([this](A a){double x=real(a.at(0)),y=real(a.at(1));return num(x+(y-x)*generate_canonical<double,53>(rng));}));add("seed",native([this](A a){rng.seed(static_cast<uint64_t>(small(a.at(0))));return val();}));add("choice",native([this](A a){auto r=iterable(a.at(0));if(r.empty())throw Error("empty choice");return r[uniform_int_distribution<size_t>(0,r.size()-1)(rng)];}));add("shuffle",native([this](A a){auto r=a.at(0);if(r->k()!="lst")throw Error("expected lst");shuffle(r->a().begin(),r->a().end(),rng);return val();}));for(string k:{"choices","sample"})add(k,native([this,k](A a){auto r=iterable(a.at(0));auto count=a.size()>1?small(a[1]):1;if(count<0||(k=="sample"&&size_t(count)>r.size())||(count&&r.empty()))throw Error("invalid sample size");A b;if(k=="sample"){shuffle(r.begin(),r.end(),rng);b.assign(r.begin(),r.begin()+count);}else for(long long j=0;j<count;j++)b.push_back(r[uniform_int_distribution<size_t>(0,r.size()-1)(rng)]);return arr(b);}));}
@@ -475,6 +479,7 @@ V select(V v,string n,const A* args=nullptr){
             if(!pending->count(n))throw Error("unknown module member "+n);
             value=s->get(n);
         }
+        if(pkg_is(value))value=pkg_export(value);
         auto result=args?call(value,*args):value;loading.erase(key);return result;
     }catch(...){loading.erase(key);throw;}
 }

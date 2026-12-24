@@ -121,3 +121,23 @@ for mode in ("1","0"):
 for source in ('function return(; return:(int)):{return 1}', 'class super:{}','dynamique self=1','function f(if:(int); return:(int)):{return 1}'):
     r=run(source);assert r.returncode!=0 and "reserved identifier" in r.stderr,r.stderr
 print("Bound namespaces, reference aliases, super, selective imports, reserved words and multitasks callbacks passed")
+
+# A lazy from-use of an extension alias must also produce a public bound view.
+files["lazy_pkg.lmno"]='''addm //pkgExtension// as //pe//
+pe.init()
+pe.defin("public hello",(),return:(int)):{return 55}
+pe.defin("_private",(),return:(int)):{return 3}
+'''
+# Lazy method references only initialize the requested binding; definitions
+# resolve from their owning scope even when no ordinary package function ran.
+source='''addm //lazy_pkg//
+dynamique ext=from #lazy_pkg# use {pe}
+assert(ext.method("public hello",())==55)
+var rejected:(bool)=FALSE
+try:{ext.method("_private",())}except():{rejected=TRUE}
+assert(rejected)
+'''
+for mode in ("1","0"):
+    r=run(source,files=files,mode=mode);assert r.returncode==0,r.stderr
+for source in ('addm //math// as //return//','from //mon_fichier// load {collision as while}'):
+    r=run(source,files=files);assert r.returncode!=0 and "reserved identifier" in r.stderr,r.stderr
