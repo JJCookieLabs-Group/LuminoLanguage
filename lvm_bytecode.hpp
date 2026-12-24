@@ -27,15 +27,14 @@ enum class Op : uint8_t {
 struct Code; using P=shared_ptr<Code>;
 struct Function;
 struct Argument {
-    P code,callback_name,callback_args;
+    P code,callback_name,callback_args,callback_receiver;
     string name,variable;vector<string> types;
-    bool named=false,void_literal=false;
+    bool named=false,void_literal=false,callback_reference=false;
 };
 struct CallSite {
     enum Kind {Direct,Member,Named,SelectValue,SelectCall} kind=Direct;
     string name,receiver_name;P receiver;
     vector<Argument> args;
-    bool scoped_extension=false; // module.pkgExtension.method(name, tuple)
     bool direct_attr=false; // legacy exact quoted member lookup
 };
 // Shared by all nested programs produced by one compiler. A slot identifies
@@ -48,7 +47,7 @@ struct NameTable {
 };
 struct Instruction {
     Op op;ScalarOp scalar=ScalarOp::Other;string t,u;size_t count=0,target=0,slot=no_slot;int line=0;
-    V constant;vector<string> names;vector<P> blocks;
+    V constant;vector<string> names,sources;vector<P> blocks;
     shared_ptr<Function> fn;shared_ptr<CallSite> site;
     lumino_vm::R typed_recipe; // Detached compiler input, never executed.
     explicit Instruction(Op o,string t_=""):op(o),scalar(o==Op::Binary?scalar_op(t_):ScalarOp::Other),t(std::move(t_)){}
@@ -91,17 +90,20 @@ struct Compiler {
         if(a.named){a.name=q->t;a.types=q->names;}
         a.code=expression(e);if(e->k()=="name")a.variable=e->t;
         a.void_literal=e->k()=="literal"&&e->t=="VOID";
-        if(e->k()=="call"&&e->a().size()==3&&((e->a()[0]->k()=="name"&&e->a()[0]->t=="function")||(e->a()[0]->k()=="attr"&&e->a()[0]->t=="method"&&e->a()[0]->a()[0]->k()=="name"&&e->a()[0]->a()[0]->t=="pkgExtension"))){
-            a.callback_name=expression(e->a()[1]);a.callback_args=expression(e->a()[2]);
+        a.callback_reference=e->k()=="name"||e->k()=="attr"||e->k()=="lambda";
+        if(e->k()=="call"&&e->a().size()==3){
+            auto f=e->a()[0];
+            if(f->k()=="name"&&f->t=="function"){
+                a.callback_name=expression(e->a()[1]);a.callback_args=expression(e->a()[2]);
+            }else if(f->k()=="attr"&&f->t=="method"){
+                a.callback_name=expression(e->a()[1]);a.callback_args=expression(e->a()[2]);a.callback_receiver=expression(f->a()[0]);
+            }
         }
         return a;
     }
     shared_ptr<CallSite> callsite(N n){
         auto c=make_shared<CallSite>();auto f=n->a()[0];
         if(f->k()=="name"&&f->t=="function"){c->kind=CallSite::Named;}
-        else if(f->k()=="attr"&&f->t=="method"&&f->a()[0]->k()=="attr"&&f->a()[0]->t=="pkgExtension"){
-            c->kind=CallSite::Member;c->name="method";c->scoped_extension=true;c->receiver=expression(f->a()[0]->a()[0]);
-        }
         else if(f->k()=="attr"||f->k()=="qattr"){c->direct_attr=f->k()=="qattr";c->kind=CallSite::Member;c->name=f->t;c->receiver=expression(f->a()[0]);if(f->a()[0]->k()=="name")c->receiver_name=f->a()[0]->t;}
         else{c->kind=CallSite::Direct;c->receiver=expression(f);}
         for(size_t i=1;i<n->a().size();i++)c->args.push_back(arg(n->a()[i]));
@@ -296,7 +298,7 @@ struct Compiler {
     void stmt(N n,P p){
         auto k=n->k(),t=n->t;auto& a=n->a();size_t first=p->ins.size();
         if(k=="import"){emit(p,Op::Import,t).u=n->u;}
-        else if(k=="load_members"){emit(p,Op::LoadMembers,t).names=n->names;}
+        else if(k=="load_members"){auto& i=emit(p,Op::LoadMembers,t);i.names=n->names;for(auto& x:a)i.sources.push_back(x->k()=="str"?string(1,char(31))+x->t:x->t);}
         else if(k=="decl"){if(a.empty())emit(p,Op::Const).constant=val("unset");else expr(a[0],p);auto& i=emit(p,Op::Declare,t);i.names=n->names;i.count=!a.empty();}
         else if(k=="assign"){
             expr(a[1],p);

@@ -66,3 +66,58 @@ assert r.returncode!=0 and "quoted member syntax removed" in r.stderr,r.stderr
 r=run('addm //mon_fichier//\nmon_fichier.pkgExtension.method("du unicode! 中文 é",())',files=files)
 assert r.returncode!=0,r.stderr
 print("Module-qualified package extension methods and Unicode passed")
+
+# Regressions for bound extensions, independent namespaces, Unicode selective
+# imports, explicit superclass calls, reserved identifiers and callbacks.
+files["mon_fichier.lmno"] += '''
+function collision(; return:(int)):{return 10}
+pkgExtension.defin("collision",(),return:(int)):{return 20}
+pkgExtension.defin("one",(x:(int)),return:(int)):{return x+1}
+'''
+source=r'''
+addm //mon_fichier, pkgExtension, multitasks//
+#[mon_fichier, pkgExtension, multitasks]#.init()
+pkgExtension.defin("du unicode! 中文 é",(),return:(int)):{return 123}
+dynamique ext=mon_fichier.pkgExtension
+assert(ext.method("du unicode! 中文 é",())==42)
+dynamique callable=ext.method
+assert(callable("du unicode! 中文 é",())==42)
+assert(mon_fichier.collision()==10)
+assert(ext.method("collision",())==20)
+assert(ext.method("one",(41,))==42)
+from //mon_fichier// load {"du unicode! 中文 é" as greeting, collision as direct}
+assert(greeting()==42 AND direct()==10)
+function same(; return:(int)):{return 10}
+pkgExtension.defin("same",(),return:(int)):{return 20}
+assert(same()==10 AND pkgExtension.method("same",())==20)
+class Base:{
+    var x:(int)=0
+    function init(value:(int); return:(VOID)):{self.x=value}
+    function value(; return:(int)):{return self.x}
+}
+class Child extends Base:{
+    function init(value:(int); return:(VOID)):{super.init(value+1)}
+    function value(; return:(int)):{return super.value()+2}
+}
+class Grandchild extends Child:{
+    function init(value:(int); return:(VOID)):{super.init(value+3)}
+    function value(; return:(int)):{return super.value()+4}
+}
+dynamique c=Grandchild(10)
+assert(c.x==14 AND c.value()==20)
+function worker(n:(int); return:(int)):{return n+pkgExtension.method("same",())}
+var task:(int)=multitasks.thread(worker,(22,))
+multitasks.start(task)
+multitasks.join(task)
+assert(multitasks.result(task)==42)
+var errors:(int)=0
+try:{ext.method("_secret",())}except():{errors++}
+try:{callable("_secret",())}except():{errors++}
+try:{ext.method("one",(41))}except():{errors++}
+assert(errors==3)
+'''
+for mode in ("1","0"):
+    r=run(source,files=files,mode=mode);assert r.returncode==0,r.stderr
+for source in ('function return(; return:(int)):{return 1}', 'class super:{}','dynamique self=1','function f(if:(int); return:(int)):{return 1}'):
+    r=run(source);assert r.returncode!=0 and "reserved identifier" in r.stderr,r.stderr
+print("Bound namespaces, reference aliases, super, selective imports, reserved words and multitasks callbacks passed")

@@ -102,7 +102,9 @@ lw.export("index.html")
     with socket.socket() as sock:
         sock.bind(("127.0.0.1",0)); port=sock.getsockname()[1]
     source=d/"server.lmno"
-    source.write_text((ROOT/"examples/httpserver.lmno").read_text().replace('"8080"',str(port)),encoding="utf-8")
+    server_source=(ROOT/"examples/httpserver.lmno").read_text().replace('"8080"',str(port))
+    server_source=server_source.replace('lw.markdown(', 'function directClicked(; return:(VOID)):{count++ label.content="Count: \\f{count}"}\nlw.button(onclick=directClicked,content="Direct +1")\nlw.markdown(')
+    source.write_text(server_source,encoding="utf-8")
     (d/"static").mkdir(); (d/"static/test.txt").write_text("hello"); (d/"static/private.LMNO").write_text("secret")
     proc=subprocess.Popen([EXE,str(source)],cwd=d,env=ENV,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
     try:
@@ -110,9 +112,11 @@ lw.export("index.html")
         assert "Lumino website:" in line, line
         base=f"http://127.0.0.1:{port}"
         html=fetch_http(base).decode(); key=re.search('data-lw-click="([^"]+)"',html)[1]
+        keys=re.findall('data-lw-click="([^"]+)"',html);assert len(keys)==2,keys
         token=re.search("lwToken='([^']+)'",fetch_http(base+"/script.js").decode())[1]
         assert "Count: 0" in html
         for n in (1,2): assert f"Count: {n}" in fetch_http(base+"/__lw/event/"+key,"POST",{"X-Lumino-Token":token}).decode()
+        assert "Count: 3" in fetch_http(base+"/__lw/event/"+keys[1],"POST",{"X-Lumino-Token":token}).decode()
         fetch_http(base+"/__lw/event/"+key,"POST",status=403)
         fetch_http(base,"GET",{"Host":"evil.example"},403)
         assert fetch_http(base+"/static/test.txt")==b"hello"

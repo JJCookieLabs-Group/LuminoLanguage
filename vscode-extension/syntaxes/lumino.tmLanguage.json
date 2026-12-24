@@ -94,7 +94,7 @@
     },
     {
       "name": "keyword.control.lum",
-      "match": "\\b(addm|as|from|use|load|var|dynamique|function|if|else|while|for|in|break|continue|pass|return|try|except|finally|default|switch|case|raise|assert|exit|enum|lambda|extends|class|self)\\b"
+      "match": "\\b(addm|as|from|use|load|var|dynamique|function|if|else|while|for|in|break|continue|pass|return|try|except|finally|default|switch|case|raise|assert|exit|enum|lambda|extends|class|self|super)\\b"
     },
     {
       "name": "keyword.operator.logical.lum",

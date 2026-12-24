@@ -59,7 +59,7 @@ struct CodeCopy {
             if(ins.site){
                 ins.site=make_shared<lvm::CallSite>(*ins.site);
                 ins.site->receiver=code(ins.site->receiver);
-                for(auto& a:ins.site->args){a.code=code(a.code);a.callback_name=code(a.callback_name);a.callback_args=code(a.callback_args);}
+                for(auto& a:ins.site->args){a.code=code(a.code);a.callback_name=code(a.callback_name);a.callback_args=code(a.callback_args);a.callback_receiver=code(a.callback_receiver);}
             }
             // Typed recipes and immutable compact arithmetic code are
             // read-only after compilation; no scope/payload is retained.

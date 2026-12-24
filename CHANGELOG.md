@@ -1,5 +1,7 @@
 ## 2.6.0-alpha2
 
+- Bound package namespaces, separate function and method definitions, explicit super dispatch, reserved identifiers, Unicode selective imports, function-reference callbacks.
+
 - Module-qualified package methods with exact Unicode names; legacy quoted member syntax disabled by default.
 
 - Native function and class declarations, direct calls and `dynamique`.
