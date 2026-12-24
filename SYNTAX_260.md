@@ -28,3 +28,23 @@ Console.println(pkgExtension.method("double",(21,)))
 ```
 
 `pkgExtension` replaces `lumlan`, and `Console` provides console I/O. See CONSOLE.md. The old `function("name",(...))` and `lumlan` are disabled by default; for migration only set `LUMINO_LEGACY=1` in the environment. The historical 2.5 tests use this mode; new syntax tests do not. Existing external packages can require migration. No implicit `main` or automatic package migration is introduced.
+
+## Extension methods in another file
+
+`mon_fichier.lmno`:
+
+```lumino
+addm //pkgExtension//
+pkgExtension.init()
+pkgExtension.defin("du unicode! 中文",(),return:(int)):{return 42}
+```
+
+`main.lmno`:
+
+```lumino
+addm //mon_fichier, pkgExtension, Console//
+#[mon_fichier, pkgExtension, Console]#.init()
+Console.println(mon_fichier.pkgExtension.method("du unicode! 中文",()))
+```
+
+The qualified call searches only exported pkgExtension methods of the initialized target module. Names are exact strings, including spaces, Unicode and punctuation; names starting with an underscore are private. Ordinary functions remain callable as `mon_fichier.ordinary()`. The old `#"name"#` member syntax is rejected by default and retained only with `LUMINO_LEGACY=1` for migration.

@@ -1,5 +1,7 @@
 ## 2.6.0-alpha2
 
+- Module-qualified package methods with exact Unicode names; legacy quoted member syntax disabled by default.
+
 - Native function and class declarations, direct calls and `dynamique`.
 - `pkgExtension` for extension methods; `Console` for terminal I/O and ASCII logo.
 - Opt-in 2.5 migration mode; native and generic syntax tests.

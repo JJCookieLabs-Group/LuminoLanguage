@@ -8,10 +8,6 @@
       "end": "\\^"
     },
     {
-      "name": "entity.name.function.quoted.lum",
-      "match": "#\"(?:\\\\.|[^\"\\\\])*\"#"
-    },
-    {
       "name": "string.quoted.double.lum",
       "begin": "\"",
       "end": "\"",

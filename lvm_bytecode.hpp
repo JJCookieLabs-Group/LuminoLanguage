@@ -35,7 +35,8 @@ struct CallSite {
     enum Kind {Direct,Member,Named,SelectValue,SelectCall} kind=Direct;
     string name,receiver_name;P receiver;
     vector<Argument> args;
-    bool direct_attr=false; // exact quoted member lookup
+    bool scoped_extension=false; // module.pkgExtension.method(name, tuple)
+    bool direct_attr=false; // legacy exact quoted member lookup
 };
 // Shared by all nested programs produced by one compiler. A slot identifies
 // a spelling, not a particular lexical binding. The executor resolves it
@@ -98,6 +99,9 @@ struct Compiler {
     shared_ptr<CallSite> callsite(N n){
         auto c=make_shared<CallSite>();auto f=n->a()[0];
         if(f->k()=="name"&&f->t=="function"){c->kind=CallSite::Named;}
+        else if(f->k()=="attr"&&f->t=="method"&&f->a()[0]->k()=="attr"&&f->a()[0]->t=="pkgExtension"){
+            c->kind=CallSite::Member;c->name="method";c->scoped_extension=true;c->receiver=expression(f->a()[0]->a()[0]);
+        }
         else if(f->k()=="attr"||f->k()=="qattr"){c->direct_attr=f->k()=="qattr";c->kind=CallSite::Member;c->name=f->t;c->receiver=expression(f->a()[0]);if(f->a()[0]->k()=="name")c->receiver_name=f->a()[0]->t;}
         else{c->kind=CallSite::Direct;c->receiver=expression(f);}
         for(size_t i=1;i<n->a().size();i++)c->args.push_back(arg(n->a()[i]));

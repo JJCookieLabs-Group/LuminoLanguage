@@ -23,6 +23,7 @@ else if(s.compare(i,2,"//")==0||s.compare(i,2,"#[")==0){
     if(i==s.size())throw Incomplete("expected closing "+end);i+=2;
 }
 else if(c=='#'&&i+1<s.size()&&s[i+1]=='"'){
+ if(!lumino_legacy_syntax())throw Error("quoted member syntax removed; use module.pkgExtension.method(name, tuple)");
  k="qmember";i+=2;while(i<s.size()&&s[i]!='"'){if(s[i]=='\\'){i+=2;continue;}if(s[i]=='\n')l++;i++;}
  if(i>=s.size())throw Incomplete("unterminated quoted member");i++;
  if(i>=s.size())throw Incomplete("expected closing # after quoted member");
@@ -465,6 +466,16 @@ V invoke_site(const lvm::CallSite& c,S s){
     if(c.kind==K::Named){auto a=arguments(c.args,s);if(a.size()!=2)throw Error("function requires name and argument tuple");return call(s->get(stringval(a[0])),tupleargs(a[1]));}
     if(c.kind==K::Direct){auto f=execute(c.receiver,s);if(f->k()=="function"&&!f->bytecode()->module.empty()){if(lumino_legacy_syntax())throw Error("call named functions with function(\"name\", (arguments))");throw Error("use pkgExtension.method(name, tuple) for package methods");}return call(f,arguments(c.args,s));}
     auto obj=execute(c.receiver,s);const auto& n=c.name;
+    if(c.scoped_extension){
+        if(obj->type_id!=LVSId::Module||!obj->ready())throw Error("pkgExtension: initialize the target module first");
+        auto a=arguments(c.args,s);rescon_impl::arity(a,2);auto name=stringval(a[0]);
+        if(name.empty()||name[0]=='_'||!obj->scope()->data.count(name))throw Error("unknown public package method "+name);
+        auto f=obj->scope()->get(name);
+        if(f->type_id!=LVSId::Function||f->bytecode()->module.empty())throw Error("expected a pkgExtension method");
+        auto extension=f->scope()->get(f->bytecode()->module);
+        if(extension->type_id!=LVSId::Module||extension->s()!="pkgExtension"||!extension->ready())throw Error("expected a pkgExtension method");
+        return call(f,tupleargs(a[1]));
+    }
     if(obj->k()=="module"&&obj->s()=="pkgExtension"&&n=="method"){
         if(!obj->ready())throw Error("pkgExtension not initialized");auto a=arguments(c.args,s);rescon_impl::arity(a,2);
         auto f=s->get(stringval(a[0]));if(f->type_id!=LVSId::Function||f->bytecode()->module.empty())throw Error("expected a pkgExtension method");
