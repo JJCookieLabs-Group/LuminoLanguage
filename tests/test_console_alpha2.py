@@ -61,8 +61,8 @@ assert(errors==3)
 '''
 for mode in ("1","0"):
     r=run(source,files=files,mode=mode);assert r.returncode==0,r.stderr
-r=run('addm //mon_fichier//\\nmon_fichier.init()\\nmon_fichier.#"du unicode! 中文 é"#()',files=files)
+r=run('addm //mon_fichier//\nmon_fichier.init()\nmon_fichier.#"du unicode! 中文 é"#()',files=files)
 assert r.returncode!=0 and "quoted member syntax removed" in r.stderr,r.stderr
-r=run('addm //mon_fichier//\\nmon_fichier.pkgExtension.method("du unicode! 中文 é",())',files=files)
+r=run('addm //mon_fichier//\nmon_fichier.pkgExtension.method("du unicode! 中文 é",())',files=files)
 assert r.returncode!=0,r.stderr
 print("Module-qualified package extension methods and Unicode passed")
