@@ -116,6 +116,7 @@ struct Plan {
         string name=f->t;vector<R> args;bool direct=name!="function";
         if(direct){args.assign(n->a().begin()+1,n->a().end());}
         else {
+            name.clear();
             if(n->a().size()!=3||!string_literal(n->a()[1],name))return false;
             auto packed=n->a()[2];if(packed->k()!="tuple"&&packed->k()!="argpack")return false;
             args=packed->a();
