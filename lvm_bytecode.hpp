@@ -90,7 +90,7 @@ struct Compiler {
         if(a.named){a.name=q->t;a.types=q->names;}
         a.code=expression(e);if(e->k()=="name")a.variable=e->t;
         a.void_literal=e->k()=="literal"&&e->t=="VOID";
-        if(e->k()=="call"&&e->a().size()==3&&e->a()[0]->k()=="name"&&e->a()[0]->t=="function"){
+        if(e->k()=="call"&&e->a().size()==3&&((e->a()[0]->k()=="name"&&e->a()[0]->t=="function")||(e->a()[0]->k()=="attr"&&e->a()[0]->t=="method"&&e->a()[0]->a()[0]->k()=="name"&&e->a()[0]->a()[0]->t=="pkgExtension"))){
             a.callback_name=expression(e->a()[1]);a.callback_args=expression(e->a()[2]);
         }
         return a;
@@ -201,7 +201,7 @@ struct Compiler {
                 auto lhs=a->a()[0];auto rhs=a->a()[1];
                 bool literal=rhs->k()=="num"||(rhs->k()=="un"&&rhs->a().size()==1&&rhs->a()[0]->k()=="num");
                 if(lhs->k()=="attr"&&lhs->a().size()==1&&lhs->a()[0]->k()=="name"&&lhs->a()[0]->t=="self"&&literal&&pure_int(rhs,{})){
-                    auto result=make_shared<lumino_vm::InlineFunction>();result->effect_field=lhs->t;result->effect_operator=a->t;
+                    auto result=make_shared<lumino_vm::InlineFunction>();result->direct_allowed=n->u.empty();result->effect_field=lhs->t;result->effect_operator=a->t;
                     result->expression=lumino_vm::recipe(rhs);f->inline_int=std::move(result);
                 }
             }
@@ -220,7 +220,7 @@ struct Compiler {
             }else if(first->a().size()==2&&body->a().size()==2&&is_return(body->a()[1]))alternate=body->a()[1];
             else return;
         }else return;
-        auto result=make_shared<lumino_vm::InlineFunction>();
+        auto result=make_shared<lumino_vm::InlineFunction>();result->direct_allowed=n->u.empty();
         for(size_t j=0;j<f->params.size();++j){auto& x=f->params[j];if(x.types!=vector<string>{"int"}||has(result->params,x.name))return;
             auto a=n->a()[0]->a()[j];if(!a->a().empty()&&!pure_int(a->a()[0],result->params))return;
             result->defaults.push_back(a->a().empty()?nullptr:lumino_vm::recipe(a->a()[0]));result->params.push_back(x.name);}
@@ -234,6 +234,12 @@ struct Compiler {
         auto f=make_shared<Function>();f->name=n->t;f->module=n->u;f->cls=n->k()=="class";
         if(!f->cls){f->ret=n->names.at(0);for(auto& a:n->a()[0]->a())f->params.push_back({a->t,a->names,a->a().empty()?nullptr:expression(a->a()[0])});}
         f->body=block(n->a()[1]);fast_function(f);virtual_function(f);inline_function(f,n);f->compact_call=lce::Compiler().compile(n);return f;
+    }
+    bool direct_arg(const N& n){
+        if(!n)return false;const auto& k=n->k();
+        if(k=="num"||k=="str"||k=="literal"||k=="name")return true;
+        if(k!="bin"&&k!="un"&&k!="format"&&k!="tuple"&&k!="lst"&&k!="dct"&&k!="set")return false;
+        return all_of(n->a().begin(),n->a().end(),[&](const N& a){return direct_arg(a);});
     }
     void expr(N n,P p){
         if(!n){emit(p,Op::Const).constant=val();return;}
@@ -267,6 +273,10 @@ struct Compiler {
                     string name;for(auto& x:a[1]->a())name+=x->t;for(auto& x:a[2]->a())expr(x,p);emit(p,Op::CallNamedDirect,name).count=a[2]->a().size();return;
                 }
                 expr(a[1],p);expr(a[2],p);emit(p,Op::CallNamed);return;
+            }
+            if(!lumino_legacy_syntax()&&a[0]->k()=="name"&&all_of(a.begin()+1,a.end(),[&](const N& x){return direct_arg(x);})){
+                for(size_t j=1;j<a.size();++j)expr(a[j],p);
+                auto& ins=emit(p,Op::CallNamedDirect,a[0]->t);ins.count=a.size()-1;ins.u="direct";return;
             }
             emit(p,Op::Call).site=callsite(n);return;
         }

@@ -2,10 +2,10 @@
 import os, pathlib, subprocess, sys, tempfile, re, statistics
 exe=pathlib.Path(sys.argv[1]).resolve()
 source=r'''
-addm //lumlan, multitasks, time//
-#[lumlan, multitasks, time]#.init()
-lumlan.defin("pause",(),return:(int)):{time.sleep(0.25) return 42}
-lumlan.defin("work",(seed:(int)),return:(int)):{
+addm //Console, multitasks, time//
+#[Console, multitasks, time]#.init()
+function pause(; return:(int)):{time.sleep(0.25) return 42}
+function work(seed:(int); return:(int)):{
     var x:(int)=seed
     for(var i:(int)=0,i<3000000,i++):{
         x=(x*31+i)%1000003
@@ -19,11 +19,11 @@ multitasks.start(p)
 multitasks.start(q)
 multitasks.joinAll()
 assert(multitasks.result(p)==42 AND multitasks.result(q)==42)
-lumlan.cprint("OVERLAP ",time.end(t),"\n")
+Console.print("OVERLAP ",time.end(t),"\n")
 t=time.start()
-var x:(int)=function("work",(1,))
-var y:(int)=function("work",(2,))
-lumlan.cprint("SERIAL ",time.end(t),"\n")
+var x:(int)=work(1)
+var y:(int)=work(2)
+Console.print("SERIAL ",time.end(t),"\n")
 t=time.start()
 var a:(int)=multitasks.thread("work",(1,))
 var b:(int)=multitasks.thread("work",(2,))
@@ -31,7 +31,7 @@ multitasks.start(a)
 multitasks.start(b)
 multitasks.joinAll()
 assert(multitasks.result(a)==x AND multitasks.result(b)==y)
-lumlan.cprint("PARALLEL ",time.end(t),"\n")
+Console.print("PARALLEL ",time.end(t),"\n")
 '''
 with tempfile.TemporaryDirectory() as d:
     p=pathlib.Path(d)/"bench.lmno";p.write_text(source)

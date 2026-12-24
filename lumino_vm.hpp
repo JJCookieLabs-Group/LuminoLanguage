@@ -15,7 +15,7 @@ inline R recipe(N n){
     if(!n)return nullptr;auto r=make_shared<Recipe>();r->kind=n->k();r->t=n->t;r->u=n->u;r->names=n->names;
     for(auto& child:n->a())r->children.push_back(recipe(child));return r;
 }
-struct InlineFunction{vector<string> params;vector<R> defaults;R expression,condition,alternate;string effect_field,effect_operator;};
+struct InlineFunction{bool direct_allowed=false;vector<string> params;vector<R> defaults;R expression,condition,alternate;string effect_field,effect_operator;};
 using InlineLookup=function<shared_ptr<const InlineFunction>(const V&)>;
 using MathUnary=double(*)(double);
 inline MathUnary math_unary(const string& name){
@@ -111,16 +111,22 @@ struct Plan {
         return math_unary(f->t);
     }
     bool inline_call(R n,size_t& id){
-        if(inline_slots||!inline_lookup||!n||n->k()!="call"||n->a().size()!=3)return false;
-        auto f=n->a()[0];if(f->k()!="name"||f->t!="function")return false;
-        string name;if(!string_literal(n->a()[1],name)||slots.count(name)||string_slots.count(name))return false;
-        auto args=n->a()[2];if(args->k()!="tuple"&&args->k()!="argpack")return false;
+        if(inline_slots||!inline_lookup||!n||n->k()!="call"||n->a().empty())return false;
+        auto f=n->a()[0];if(f->k()!="name")return false;
+        string name=f->t;vector<R> args;bool direct=name!="function";
+        if(direct){args.assign(n->a().begin()+1,n->a().end());}
+        else {
+            if(n->a().size()!=3||!string_literal(n->a()[1],name))return false;
+            auto packed=n->a()[2];if(packed->k()!="tuple"&&packed->k()!="argpack")return false;
+            args=packed->a();
+        }
+        if(slots.count(name)||string_slots.count(name))return false;
         auto b=lookup(name);if(!b||b->v->type_id!=LVSId::Function)return false;
-        auto fn=inline_lookup(b->v);if(!fn||!fn->effect_field.empty()||args->a().size()>fn->params.size())return false;
+        auto fn=inline_lookup(b->v);if(!fn||(direct&&!fn->direct_allowed)||!fn->effect_field.empty()||args.size()>fn->params.size())return false;
         map<string,size_t> locals;
-        for(size_t j=0;j<args->a().size();++j){size_t regid;if(!expression(args->a()[j],regid))return false;locals.emplace(fn->params[j],regid);}
+        for(size_t j=0;j<args.size();++j){size_t regid;if(!expression(args[j],regid))return false;locals.emplace(fn->params[j],regid);}
         inline_slots=&locals;inline_scope=b->v->scope();
-        for(size_t j=args->a().size();j<fn->params.size();++j){size_t regid;if(!fn->defaults[j]||!expression(fn->defaults[j],regid)){inline_slots=nullptr;inline_scope.reset();return false;}locals.emplace(fn->params[j],regid);}
+        for(size_t j=args.size();j<fn->params.size();++j){size_t regid;if(!fn->defaults[j]||!expression(fn->defaults[j],regid)){inline_slots=nullptr;inline_scope.reset();return false;}locals.emplace(fn->params[j],regid);}
         bool ok;
         if(fn->condition){
             vector<size_t> branches;size_t yes,no;
@@ -435,7 +441,7 @@ struct Plan {
             return resolve(n->t,id);
         }
         cpp_int v;if(literal(n,v)){id=reg(std::move(v));return true;}
-        if(n->k()=="call"&&n->a().size()==3&&n->a()[0]->k()=="name"&&n->a()[0]->t=="function")return inline_call(n,id);
+        if(n->k()=="call"&&!n->a().empty()&&n->a()[0]->k()=="name")return inline_call(n,id);
         if(n->k()=="index"&&n->a().size()==2&&n->a()[0]->k()=="name"){
             size_t c,key;if(!resolve_collection(n->a()[0]->t,c))return false;
             if(collections[c]->type_id==LVSId::List||collections[c]->type_id==LVSId::Tuple){if(!require_sequence_kind(c,1)||!expression(n->a()[1],key))return false;id=reg();code.push_back({Op::ListGetInt,id,c,key});}

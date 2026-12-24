@@ -6,6 +6,7 @@ enum class Op:uint8_t {Constant,Local,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,
 struct Ins {Op op; int64_t operand=0; uint8_t local=0; uint16_t target=0;};
 struct Code {shared_ptr<const lce_legacy::Code> legacy;vector<Ins> ins;vector<int64_t> defaults;size_t required=0,arity=0;bool recursive=false;};
 struct Compiler {
+    bool direct_allowed=false;
     string name;vector<string> params;Code code;
     void emit(Op op,int64_t n=0){code.ins.push_back({op,n});}
     bool literal(N n,int64_t& v){if(!n)return false;cpp_int x;
@@ -28,12 +29,16 @@ struct Compiler {
                 }
             }
             if(!expr(n->a()[0])||!expr(n->a()[1]))return false;emit(op);return true;}
-        if(n->k()=="call"&&n->a().size()==3&&n->a()[0]->k()=="name"&&n->a()[0]->t=="function"){
-            auto target=n->a()[1];if(target->k()!="format"||target->a().size()!=1||target->a()[0]->k()!="str"||target->a()[0]->t!=name)return false;
-            auto args=n->a()[2];if(args->k()!="tuple"&&args->k()!="argpack")return false;
-            if(args->a().size()<code.required||args->a().size()>params.size())return false;
-            for(auto& a:args->a())if(!expr(a))return false;
-            for(size_t j=args->a().size();j<params.size();++j)emit(Op::Constant,code.defaults[j]);
+        if(n->k()=="call"&&!n->a().empty()&&n->a()[0]->k()=="name"){
+            vector<N> args;
+            if(n->a()[0]->t==name&&direct_allowed){args.assign(n->a().begin()+1,n->a().end());}
+            else if(n->a()[0]->t=="function"&&n->a().size()==3){
+                auto target=n->a()[1];if(target->k()!="format"||target->a().size()!=1||target->a()[0]->k()!="str"||target->a()[0]->t!=name)return false;
+                auto packed=n->a()[2];if(packed->k()!="tuple"&&packed->k()!="argpack")return false;args=packed->a();
+            }else return false;
+            if(args.size()<code.required||args.size()>params.size())return false;
+            for(auto& a:args)if(!expr(a))return false;
+            for(size_t j=args.size();j<params.size();++j)emit(Op::Constant,code.defaults[j]);
             code.recursive=true;emit(Op::Self);return true;
         }return false;
     }
@@ -54,7 +59,7 @@ struct Compiler {
             auto old=lce_legacy::Compiler().compile(n);if(!old)return nullptr;
             code.legacy=std::move(old);code.recursive=code.legacy->recursive;code.required=code.legacy->required;code.arity=code.legacy->arity;return make_shared<Code>(std::move(code));
         }
-if(n->k()!="def"||n->names.empty()||n->names[0]!="int")return nullptr;name=n->t;bool optional=false;
+if(n->k()!="def"||n->names.empty()||n->names[0]!="int")return nullptr;name=n->t;direct_allowed=n->u.empty();bool optional=false;
         for(auto& p:n->a()[0]->a()){
             if(p->names!=vector<string>{"int"}||p->t==name||has(params,p->t)||params.size()>=16)return nullptr;
             params.push_back(p->t);int64_t v=0;
@@ -125,3 +130,4 @@ inline bool execute(const Code& c,const A& args,int64_t& result){
     return false;
 }
 }
+

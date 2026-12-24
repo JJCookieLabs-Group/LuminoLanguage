@@ -1,3 +1,10 @@
+## 2.6.0-alpha2
+
+- Native function and class declarations, direct calls and `dynamique`.
+- `pkgExtension` for extension methods; `Console` for terminal I/O and ASCII logo.
+- Opt-in 2.5 migration mode; native and generic syntax tests.
+- Maintains alpha1 multitasks; updates VS Code grammar source.
+
 ## 2.6.0-alpha1 — Native multitasks
 
 - Introduce the internal multitasks module and isolated native threads with root function snapshots, start/join, result and error transport, status, cancellation before start and release.

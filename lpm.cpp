@@ -32,7 +32,7 @@ const string engine="2.3-dev1";
 const string remote="https://raw.githubusercontent.com/LuminoLanguage/LuminoPackageRegistry/main";
 [[noreturn]] void fail(string s){throw runtime_error(s);}
 string lower(string s){for(auto&c:s)c=char(tolower((unsigned char)c));return s;}
-void namecheck(string n){static const set<string> reserved={"lumlan","math","random","time","filemgr","os","smanip","rescon","con","prn","aux","nul","com1","com2","com3","com4","com5","com6","com7","com8","com9","lpt1","lpt2","lpt3","lpt4","lpt5","lpt6","lpt7","lpt8","lpt9"};if(!regex_match(n,regex("[A-Za-z][A-Za-z0-9_]{0,63}"))||reserved.count(lower(n)))fail("Invalid or reserved package: "+n);}
+void namecheck(string n){static const set<string> reserved={"lumlan","pkgextension","console","multitasks","math","random","time","filemgr","os","smanip","rescon","con","prn","aux","nul","com1","com2","com3","com4","com5","com6","com7","com8","com9","lpt1","lpt2","lpt3","lpt4","lpt5","lpt6","lpt7","lpt8","lpt9"};if(!regex_match(n,regex("[A-Za-z][A-Za-z0-9_]{0,63}"))||reserved.count(lower(n)))fail("Invalid or reserved package: "+n);}
 void vercheck(string v){if(!regex_match(v,regex("(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})")))fail("Invalid version: "+v);}
 string read(fs::path p){ifstream f(p,ios::binary);if(!f)fail("Cannot read "+lpm_paths::utf8(p));string s;array<char,8192>b;while(f){f.read(b.data(),b.size());s.append(b.data(),size_t(f.gcount()));if(s.size()>limit)fail("File too large");}if(f.bad())fail("Read failed");return s;}
 void write(fs::path p,string s){ofstream f(p,ios::binary|ios::trunc);f.write(s.data(),s.size());f.close();if(!f)fail("Write failed");}

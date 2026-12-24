@@ -210,6 +210,8 @@ inline size_t string_group_count(const string& s){
 }
 // Snapshot structural dictionary keys at insertion and when exposing them.
  // Legacy mutable-key programs can opt out explicitly.
+// Migration-only compatibility mode. Captured once before any worker starts.
+inline bool lumino_legacy_syntax(){static const bool enabled=[](){auto e=std::getenv("LUMINO_LEGACY");return e&&string(e)=="1";}();return enabled;}
 inline bool dict_snapshot_keys(){
     static const bool enabled=[](){auto e=std::getenv("LUMINO_MUTABLE_KEYS");return !e||string(e)!="1";}();
     return enabled;

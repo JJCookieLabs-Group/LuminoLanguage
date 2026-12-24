@@ -8,7 +8,7 @@ inline std::mutex console_mutex, calendar_mutex;
 inline thread_local int64_t current_id=0;
 inline thread_local bool worker=false;
 inline bool supported_module(const string& n){
-    return n=="lumlan"||n=="math"||n=="time"||n=="random"||n=="smanip"||n=="rescon"||n=="multitasks";
+    return (n=="lumlan"&&lumino_legacy_syntax())||n=="Console"||n=="pkgExtension"||n=="math"||n=="time"||n=="random"||n=="smanip"||n=="rescon"||n=="multitasks";
 }
 // Detached data never enters the creating thread's GC registry. Its acyclic
 // graph is exclusively owned by the task until copied into the worker GC.

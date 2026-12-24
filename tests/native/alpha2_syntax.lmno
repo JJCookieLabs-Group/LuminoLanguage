@@ -1,0 +1,45 @@
+addm //Console, pkgExtension, rescon//
+#[Console, pkgExtension, rescon]#.init()
+function add(a:(int),b:(int); return:(int)):{return a+b}
+function zero(; return:(int)):{return 0}
+function fac(n:(int); return:(int)):{
+    if(n<=1):{return 1}
+    return n*fac(n-1)
+}
+function nested(x:(int); return:(int)):{
+    function inner(y:(int); return:(int)):{return y+x}
+    return inner(2)
+}
+assert(add(5,3)==8 AND zero()==0 AND fac(10)==3628800 AND nested(5)==7)
+function defaults(default(a:(int)=5); return:(int)):{return a}
+assert(defaults()==5 AND defaults(3)==3)
+class Person:{
+    var name:(string)
+    function init(value:(string); return:(VOID)):{self.name=value}
+    function greet(; return:(string)):{return self.name}
+}
+class Student extends Person:{
+    function greet(; return:(string)):{return self.name+"!"}
+}
+dynamique p=Person("Julien")
+assert(p.greet()=="Julien")
+dynamique q=Student("Lumino")
+assert(q.greet()=="Lumino!")
+p=123
+assert(p==123)
+pkgExtension.defin("multiply",(a:(int),b:(int)),return:(int)):{return a*b}
+assert(pkgExtension.method("multiply",(6,7))==42)
+function wrap(; return:(int)):{return pkgExtension.method("multiply",(2,3))}
+assert(wrap()==6)
+var errors:(int)=0
+try:{multiply(2,3)}except():{errors++}
+try:{pkgExtension.method("add",(2,3))}except():{errors++}
+try:{pkgExtension.cprint("bad")}except():{errors++}
+try:{pkgExtension.cscan(errors)}except():{errors++}
+assert(errors==4)
+function twice(x:(int); return:(int)):{return x*2}
+var s:(int)=0
+for(var i:(int)=0,i<1000,i++):{s+=twice(i)}
+assert(s==999000)
+if(rescon.vm_enabled()):{assert(rescon.vm_loops()>0)}
+Console.println("[OK] alpha2 syntax")

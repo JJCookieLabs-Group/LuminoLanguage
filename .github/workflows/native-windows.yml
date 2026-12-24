@@ -8,6 +8,7 @@ on:
       - 'native*.hpp'
       - 'clvs_string_index.hpp'
       - 'multitasks.hpp'
+      - 'console_module.hpp'
       - 'smanip.hpp'
       - 'rescon.hpp'
       - 'lumino_vm.hpp'
@@ -67,12 +68,14 @@ jobs:
           cmake --install build --prefix dist
           ./dist/lumino.exe --version
           ./dist/lumino.exe --benchmark
-          ./dist/lumino.exe tests/benchmarks/benchmark.lmno
+          LUMINO_LEGACY=1 ./dist/lumino.exe tests/benchmarks/benchmark.lmno
           LUMINO_VM=0 ./dist/lumino.exe --benchmark
           ./dist/lpm.exe --version
           objdump -p dist/lpm.exe | grep 'DLL Name'
           objdump -p dist/lumino.exe | grep 'DLL Name' || true
       - name: RC4 oracle and native website integration tests
+        env:
+          LUMINO_LEGACY: '1'
         shell: pwsh
         run: |
           python tests/benchmarks/strings2511.py dist/lumino.exe --samples 3
@@ -108,23 +111,28 @@ jobs:
           name: Lumino-optional-lumWebsite-windows-x64
           path: external-artifacts/
           if-no-files-found: error
+      - name: Test alpha2 Console
+        shell: pwsh
+        run: |
+          python tests/test_console_alpha2.py dist/lumino.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Console tests failed' }
       - name: Test VS Code single-file execution
         shell: pwsh
         run: node scripts/test_vscode_single_file.js
       - name: Package tested VS Code extension
-        if: github.ref_name != 'native-2.6.0-alpha1'
+        if: github.ref_name != 'native-2.6.0-alpha1' && github.ref_name != 'native-2.6.0-alpha2'
         shell: pwsh
         run: |
           python scripts/package_vsix.py dist lumino-syntax-2.5.13.vsix
           if ($LASTEXITCODE -ne 0) { throw 'VSIX packaging failed' }
       - uses: actions/upload-artifact@v4
-        if: github.ref_name != 'native-2.6.0-alpha1'
+        if: github.ref_name != 'native-2.6.0-alpha1' && github.ref_name != 'native-2.6.0-alpha2'
         with:
           name: Lumino-VSIX-2.5.13-windows-x64
           path: lumino-syntax-2.5.13.vsix
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-2.6.0-alpha1-windows-x64
+          name: Lumino-2.6.0-alpha2-windows-x64
           path: dist/
 

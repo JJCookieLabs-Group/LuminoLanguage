@@ -1,22 +1,22 @@
-addm //lumlan, multitasks, time//
-#[lumlan, multitasks, time]#.init()
+addm //Console, multitasks, time//
+#[Console, multitasks, time]#.init()
 var original:(int)=7
 list data:(int)=[11,22,33]
-lumlan.defin("helper",(n:(int)),return:(int)):{return n*2}
-lumlan.defin("compute",(n:(int)),return:(int)):{
+function helper(n:(int); return:(int)):{return n*2}
+function compute(n:(int); return:(int)):{
     var total:(int)=0
     for(var i:(int)=0,i<n,i++):{total+=i}
-    return function("helper",(total,))+original
+    return helper(total)+original
 }
-lumlan.defin("isolation",(list v:(int)),return:(int)):{
+function isolation(list v:(int); return:(int)):{
     original=900
     v.append(99)
     data.append(88)
     return v.len()+data.len()
 }
-lumlan.defin("failure",(),return:(VOID)):{raise("worker failure")}
-lumlan.defin("identity",(),return:(int)):{return multitasks.current()}
-lumlan.defin("delay",(),return:(int)):{time.sleep(0.1) return 1}
+function failure(; return:(VOID)):{raise("worker failure")}
+function identity(; return:(int)):{return multitasks.current()}
+function delay(; return:(int)):{time.sleep(0.1) return 1}
 var a:(int)=multitasks.thread("compute",(10000,))
 var b:(int)=multitasks.thread("compute",(20000,))
 assert(multitasks.status(a)=="CREATED")
@@ -52,8 +52,8 @@ multitasks.joinAll()
 assert(multitasks.result(g)==1 AND multitasks.result(h)==1)
 assert(multitasks.active().len()==0)
 assert(multitasks.cpu_count()>=1)
-lumlan.cprint("[OK] multitasks isolation, results, errors and lifecycle\n")
-lumlan.defin("list_result",(n:(int)),return:(lst)):{
+Console.print("[OK] multitasks isolation, results, errors and lifecycle\n")
+function list_result(n:(int); return:(lst)):{
     list items:(int)=[n,n+1,n+2]
     return items
 }
@@ -71,4 +71,4 @@ for(var i:(int)=0,i<16,i++):{
     assert(multitasks.result(ids[i]).len()==3)
     multitasks.release(ids[i])
 }
-lumlan.cprint("[OK] 16 parallel return-value snapshots\n")
+Console.print("[OK] 16 parallel return-value snapshots\n")

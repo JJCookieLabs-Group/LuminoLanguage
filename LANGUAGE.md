@@ -1,3 +1,7 @@
+# Lumino 2.6.0-alpha2
+
+The preview syntax is described in [SYNTAX_260.md](SYNTAX_260.md) and [CONSOLE.md](CONSOLE.md). The following reference describes 2.5 syntax; legacy scripts require `LUMINO_LEGACY=1` until migrated.
+
 > Lumino 2.5.0 Stable: RC5 HPE runtime. Native extensions require the matching SDK and toolchain.
 
 # Lumino 2.5.0 — Language reference
