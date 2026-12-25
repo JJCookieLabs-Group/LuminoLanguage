@@ -105,8 +105,14 @@ jobs:
             if ((Get-Item -LiteralPath (Join-Path $prog 'DefaultIcon')).GetValue('') -ine $expectedIcon) { throw 'Incorrect file icon association' }
             if ((Get-Item -LiteralPath $app).GetValue('') -ne $before) { throw 'Default file association was changed' }
             if ((Get-Item -LiteralPath $with).GetValue('Lumino.Test.Unrelated') -ne 'preserve') { throw 'Unrelated Open With registration was changed' }
+            $openWithKey = Get-Item -LiteralPath $with
+            if ($openWithKey.GetValueNames() -notcontains 'JJCookieLabs.LuminoStudio.LMNO') { throw 'Missing LLE Open With entry' }
+            if ($openWithKey.GetValueKind('JJCookieLabs.LuminoStudio.LMNO') -ne [Microsoft.Win32.RegistryValueKind]::None) { throw 'Incorrect Open With registry value type' }
+            $openWithKey.Close()
             & ./dist/Register-LuminoFile.ps1 -Remove
             if (Test-Path -LiteralPath $prog) { throw 'LLE association was not removed' }
+            if ((Get-Item -LiteralPath $with).GetValueNames() -contains 'JJCookieLabs.LuminoStudio.LMNO') { throw 'LLE Open With entry was not removed' }
+            if ((Get-Item -LiteralPath $app).GetValue('') -ne $before) { throw 'Default file association was changed by removal' }
             if ((Get-Item -LiteralPath $with).GetValue('Lumino.Test.Unrelated') -ne 'preserve') { throw 'Unrelated registration was removed' }
           } finally {
             & ./dist/Register-LuminoFile.ps1 -Remove

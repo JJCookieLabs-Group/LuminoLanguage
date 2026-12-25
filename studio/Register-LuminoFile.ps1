@@ -18,7 +18,8 @@ if ($Remove) {
     # Never remove a registration belonging to a different portable copy.
     if (!(Test-Path -LiteralPath $open) -or (Get-Item -LiteralPath $open).GetValue('') -ine $cmd) { return }
     if (Test-Path -LiteralPath $with) {
-        $key=Get-Item -LiteralPath $with
+        $key=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Classes\.lmno\OpenWithProgids',$true)
+        if ($null -eq $key) { throw 'Cannot open the current-user Open With registry key for writing.' }
         try { $key.DeleteValue($progId,$false) } finally { $key.Close() }
     }
     Remove-Item -LiteralPath $prog -Recurse -Force
@@ -34,7 +35,8 @@ if ($Remove) {
     Ensure-Key $open
     Set-Item -LiteralPath $open -Value $cmd
     Ensure-Key $with
-    $key=Get-Item -LiteralPath $with
+    $key=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Classes\.lmno\OpenWithProgids',$true)
+        if ($null -eq $key) { throw 'Cannot open the current-user Open With registry key for writing.' }
     try { $key.SetValue($progId,[byte[]]@(),[Microsoft.Win32.RegistryValueKind]::None) } finally { $key.Close() }
     Write-Output 'Lumino Studio registered. Choose Lumino Studio in Open with to use its file icon; your default app was not changed.'
 }
