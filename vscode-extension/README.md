@@ -8,6 +8,10 @@ A small, platform-neutral Visual Studio Code extension for `.lmno` files:
 
 **No Lumino executable, LPM, DLLs, SDK, package manager or toolchain is bundled.** This extension does not edit PATH, run packages, or perform automatic syntax checks.
 
+## Icons
+
+The language selector and extension use the transparent flame. To use the separate document icon for `.lmno` files in Explorer, editor tabs and Quick Open, select **Preferences: File Icon Theme → Lumino Files (.lmno)**. This optional theme uses generic icons for other files, and does not change your chosen theme automatically.
+
 ## Debugging
 
 1. Install a Lumino runtime that supports the new debugger independently.

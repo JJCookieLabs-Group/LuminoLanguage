@@ -1,0 +1,20 @@
+{
+  "iconDefinitions": {
+    "_lmno": {
+      "iconPath": "./file-lmno.png"
+    },
+    "_file": {
+      "iconPath": "./generic-file.svg"
+    },
+    "_folder": {
+      "iconPath": "./generic-folder.svg"
+    }
+  },
+  "file": "_file",
+  "folder": "_folder",
+  "folderExpanded": "_folder",
+  "fileExtensions": {
+    "lmno": "_lmno"
+  },
+  "showLanguageModeIcons": true
+}

@@ -20,8 +20,8 @@
         ],
         "configuration": "./language-configuration.json",
         "icon": {
-          "light": "./images/file-lmno.png",
-          "dark": "./images/file-lmno.png"
+          "light": "./images/logo.png",
+          "dark": "./images/logo.png"
         }
       }
     ],
@@ -100,6 +100,13 @@
             }
           }
         ]
+      }
+    ],
+    "iconThemes": [
+      {
+        "id": "lumino-files",
+        "label": "Lumino Files (.lmno)",
+        "path": "./images/lumino-icon-theme.json"
       }
     ]
   },
