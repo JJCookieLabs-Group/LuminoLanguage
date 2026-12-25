@@ -1109,6 +1109,8 @@ V Runtime::multitask_create(A a){
         target=root->get(name);
     }
     if(target->type_id!=LVSId::Function||target->scope()!=root)throw Error("multitasks: expected a root-level Lumino function");
+    SnapshotPlan plan(root);plan.name(name);plan.fn(target->bytecode());
+    if(const char* mode=std::getenv("LUMINO_MULTITASKS_SNAPSHOT");mode&&string(mode)=="full")plan.full=true;
     auto input=make_unique<Snapshot>();input->name=name;
     {
         NoGC detached;DataCopy values;CodeCopy codes;
@@ -1122,7 +1124,7 @@ V Runtime::multitask_create(A a){
                 // Native closures and objects cannot be transported into an
                 // isolated interpreter; their names are unavailable there.
                 continue;
-            }else input->data.emplace(key,Binding{values.copy(v),b.type,b.constant,b.tmp});
+            }else if(plan.includes(key))input->data.emplace(key,Binding{values.copy(v),b.type,b.constant,b.tmp});
         }
         for(const auto& v:tupleargs(a[1]))input->args.push_back(values.copy(v));
     }

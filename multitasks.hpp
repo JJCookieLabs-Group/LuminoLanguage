@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <cstdlib>
 #include <mutex>
 #include <thread>
 
@@ -86,6 +87,77 @@ struct CodeCopy {
         for(auto& p:r->params)p.fallback=code(p.fallback);
         return r;
     }
+};
+// Conservative dependency analysis of ordinary bytecode. We only prune
+// root DATA bindings; supported modules and root functions remain installed
+// exactly as before. Unknown or dynamic name resolution falls back to the
+// complete snapshot. Lexical shadowing may keep extra data but never drops it.
+struct SnapshotPlan {
+    const S& root;
+    bool full=false;
+    set<string> names;
+    unordered_set<const lvm::Function*> functions;
+    unordered_set<const lvm::Code*> programs;
+    explicit SnapshotPlan(const S& r):root(r){}
+    void name(const string& n){
+        if(full||n.empty()||!names.insert(n).second)return;
+        auto found=root->data.find(n);
+        if(found==root->data.end())return;
+        const auto& v=found->second.v;
+        if(!v)return;
+        if(v->type_id==LVSId::Module){
+            // Package methods and the legacy module resolve names by string.
+            if(v->s()=="pkgExtension"||v->s()=="lumlan")full=true;
+        }else if(v->type_id==LVSId::Function&&v->scope()==root)fn(v->bytecode());
+    }
+    void fn(const shared_ptr<lvm::Function>& f){
+        if(full||!f||!functions.insert(f.get()).second)return;
+        if(f->cls){full=true;return;}
+        if(!f->module.empty())name(f->module);
+        for(const auto& p:f->params)code(p.fallback);
+        code(f->body);code(f->fast_body);code(f->virtual_body);
+    }
+    void site(const shared_ptr<lvm::CallSite>& s){
+        if(full||!s)return;
+        if(s->kind!=lvm::CallSite::Direct&&s->kind!=lvm::CallSite::Member){full=true;return;}
+        if(s->kind==lvm::CallSite::Member&&(s->name=="method"||s->name=="function"||s->name=="pkgExtension")){
+            full=true;return;
+        }
+        name(s->receiver_name);code(s->receiver);
+        for(const auto& a:s->args){
+            if(a.callback_name||a.callback_args||a.callback_receiver){full=true;return;}
+            name(a.variable);code(a.code);
+        }
+    }
+    void code(const lvm::P& p){
+        if(full||!p||!programs.insert(p.get()).second)return;
+        using O=lvm::Op;
+        for(const auto& i:p->ins){
+            if(full)return;
+            switch(i.op){
+            case O::Load:case O::Store:case O::CompoundName:case O::CompoundAttrName:
+            case O::CallNamedDirect:case O::Each:case O::Declare:
+                name(i.t);break;
+            case O::GetAttr:case O::SetAttr:
+                if(i.t=="method"||i.t=="function"||i.t=="pkgExtension"){full=true;return;}
+                break;
+            case O::Const:case O::Unary:case O::Binary:case O::Truth:
+            case O::Jump:case O::JumpFalse:case O::JumpTrue:case O::Pop:
+            case O::Format:case O::List:case O::Tuple:case O::Dict:case O::Set:
+            case O::GetIndex:case O::Slice:case O::Call:case O::SetIndex:
+            case O::Multi:case O::IfBlock:case O::While:case O::For:case O::Special:
+            case O::Signal:case O::Switch:case O::Try:case O::LoadLocal:
+            case O::Nop:case O::ArgPack:break;
+            // Imports, definitions, selective module resolution, dynamic
+            // calls and future unknown opcodes are deliberately conservative.
+            default:full=true;return;
+            }
+            if(i.fn){full=true;return;}
+            site(i.site);
+            for(const auto& block:i.blocks)code(block);
+        }
+    }
+    bool includes(const string& n)const{return full||names.count(n)!=0;}
 };
 struct Snapshot {
     struct Module {string alias,name;bool ready;};
