@@ -1,0 +1,61 @@
+name: Alpha2 worker RAM measurement
+on:
+  push:
+    branches: [audit-2.6.0-alpha2-cookie]
+    paths:
+      - '.github/workflows/alpha2-cookie-ram.yml'
+      - 'ram-probe/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux dependencies and build
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libboost-dev libcurl4-openssl-dev libssl-dev ninja-build
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target lumino --parallel 1
+          ./build/lumino --version
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: UCRT64
+          update: false
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-boost
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-python
+      - name: Windows build
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          set -e
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target lumino --parallel 1
+          ./build/lumino.exe --version
+      - name: Linux audit
+        if: runner.os == 'Linux'
+        run: python3 ram-probe/measure.py build/lumino ram-results
+      - name: Windows audit
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: python ram-probe/measure.py build/lumino.exe ram-results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: alpha2-ram-${{ runner.os }}
+          path: ram-results/
+          if-no-files-found: warn
