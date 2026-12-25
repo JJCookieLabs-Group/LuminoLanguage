@@ -25,3 +25,7 @@ This stage supports Windows and Linux. It is monitoring only: no memory/time cap
 ## Cycle collection (2.5.6)
 
 The native core automatically detects unreachable cycles of tracked lists, dictionaries, tuples, scopes, functions and instances. Reference counting still releases acyclic objects promptly. `rescon.gc_collect()` triggers a pass and returns the number of graph nodes collected. `rescon.gc_enabled()` checks availability. A third-party native extension disables collection because arbitrary DLL callbacks and threads cannot be safely traced; opaque built-in native captures are conservatively retained. RSS may remain high due to allocator caching, even after objects are collected.
+
+`rescon.lvm_local_calls()` and `rescon.lvm_local_ops()` count local-register function calls and dispatched local instructions. `LUMINO_LVM_LOCAL=0` disables this function backend.
+
+`rescon.lvm_local_call_loops()` counts fused counted call/assignment loops. Each called function still runs on every iteration.

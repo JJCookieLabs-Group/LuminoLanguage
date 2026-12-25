@@ -14,6 +14,7 @@ parser.add_argument("baseline", type=Path)
 parser.add_argument("current", type=Path)
 parser.add_argument("output", type=Path)
 parser.add_argument("--samples", type=int, default=3)
+parser.add_argument("--intermediate", type=Path)
 args = parser.parse_args()
 here = Path(__file__).resolve().parent
 env = dict(os.environ, LUMINO_LEGACY="0", LUMINO_VM="1", LUMINO_CLVS="1", PYTHONIOENCODING="utf-8")
@@ -30,10 +31,15 @@ commands = {
     "current": [str(args.current.resolve()), str(here / "duel260.lmno")],
     "python": [sys.executable, str(here / "duel260.py")],
 }
+if args.intermediate:
+    commands["intermediate"] = [str(args.intermediate.resolve()), str(here / "duel260.lmno")]
 args.output.mkdir(parents=True, exist_ok=True)
 samples = {key: [] for key in commands}
 for index in range(args.samples):
-    for key in (("baseline", "current", "python") if index % 2 == 0 else ("current", "baseline", "python")):
+    order = ["baseline", "current", "python"]
+    if args.intermediate:
+        order.insert(1, "intermediate")
+    for key in (order if index % 2 == 0 else list(reversed(order))):
         result = subprocess.run(commands[key], env=env, capture_output=True, text=True, encoding="utf-8", timeout=240, check=True)
         (args.output / f"{key}-{index+1}.txt").write_text(result.stdout, encoding="utf-8")
         rows = {}
@@ -56,10 +62,15 @@ for index in range(args.samples):
             if key == "current":
                 assert rows["optimized_loops"] >= 370000
                 assert rows["generic_instructions"] < 20000000
+                if args.intermediate:
+                    assert rows["fast_calls"] >= 570000
         samples[key].append(rows)
         print(key, index+1, rows, flush=True)
 medians = {k: {name: statistics.median([s[name] for s in v]) for name in v[0]} for k,v in samples.items()}
 report = {"platform": platform.platform(), "python": sys.version, "samples":samples, "medians":medians,
           "speedups":{name:medians["baseline"][name]/medians["current"][name] for name in [*expected,"total"]}}
+if args.intermediate:
+    report["speedups_vs_intermediate"] = {name:medians["intermediate"][name]/medians["current"][name] for name in [*expected,"total"]}
+    print("SPEEDUPS AGAINST PREVIOUS RUNTIME", json.dumps(report["speedups_vs_intermediate"],indent=2))
 (args.output / "results.json").write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding="utf-8")
 print(json.dumps(report["speedups"],indent=2))
