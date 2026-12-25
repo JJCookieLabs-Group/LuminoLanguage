@@ -11,7 +11,9 @@ for name in ['lumino.exe','lpm.exe','libstdc++-6.dll','libgcc_s_seh-1.dll','libw
     assert (dist/name).is_file(),name
 assert (dist/'sdk'/'native_abi.hpp').is_file()
 version_output=subprocess.check_output([str(dist/'lumino.exe'),'--version'],cwd=dist,text=True,encoding='utf-8',timeout=30).strip()
-assert re.match(r'^Lumino '+re.escape(meta['version'])+r'(?:\s|$)',version_output), (meta['version'],version_output)
+runtime_version=meta.get('luminoRuntimeVersion',meta['version'])
+assert runtime_version.split('-')[0]==meta['version'], (runtime_version,meta['version'])
+assert re.match(r'^Lumino '+re.escape(runtime_version)+r'(?:\s|$)',version_output), (runtime_version,version_output)
 with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED,compresslevel=9) as z:
     for name in ['extension.vsixmanifest','[Content_Types].xml']: z.write(ext/name,name)
     for p in sorted(ext.rglob('*')):

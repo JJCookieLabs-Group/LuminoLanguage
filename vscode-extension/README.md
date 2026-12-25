@@ -1,6 +1,6 @@
-# Lumino Language 2.5.0
+# Lumino Language 2.6.0-alpha2
 
-Lumino 2.5.0 Stable uses the RC5 HPE native runtime, with **LPM 0.2.0-dev1**. Windows x64 VSIX bundles the matching tested Lumino and LPM executables and GCC runtime DLLs. lumWebsite is an optional separate native package. No Python required for execution. Linux hosts need compatible `lumino` and `lpm` via PATH or settings. See [Language reference](docs/LANGUAGE.md) and [Native SDK](docs/NATIVE-SDK.md). Marketplace publication is separate.
+Lumino 2.6.0-alpha2 is an experimental native LVM runtime with Console, ordinary functions and isolated multitasks, with **LPM 0.2.0-dev1**. Windows x64 VSIX bundles the matching tested Lumino and LPM executables and GCC runtime DLLs. lumWebsite is an optional separate native package. No Python required for execution. Linux hosts need compatible `lumino` and `lpm` via PATH or settings. See [Language reference](docs/LANGUAGE.md) and [Native SDK](docs/NATIVE-SDK.md). Marketplace publication is separate. This local VSIX has extension version 2.6.0 and bundles runtime 2.6.0-alpha2, not the stable 2.5 series. See [new syntax](docs/SYNTAX_260.md), [Console](docs/CONSOLE.md) and [multitasks](docs/MULTITASKS.md).
 
 ## Usage
 

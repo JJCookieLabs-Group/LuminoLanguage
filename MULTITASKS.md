@@ -28,7 +28,7 @@ Isolation: each worker has its own Runtime, scope, random generator, mutable val
 
 ## Automatic packed integer storage sharing (experimental COW)
 
-Packed integer lists and tuples share their reference-counted CLVSIntBuffer backing across task creation, worker initialization and result copies. Each interpreter still owns its own Value wrapper, and writes detach the backing before mutation (copy-on-write). Ordinary aliases within one worker still observe its local changes; cross-worker aliases never do. Packed storage may materialize locally for operations requiring the generic representation. Mixed lists, dictionaries, sets, strings and other portable values retain the existing copy behavior. No new syntax, explicit pointers, or shared mutable memory API is introduced.
+Packed integer lists, tuples, dictionaries and sets share reference-counted numeric backing across task creation, worker initialization and result copies. Each interpreter still owns its own Value wrapper, and writes detach the backing before mutation (copy-on-write). Ordinary aliases within one worker still observe its local changes; cross-worker aliases never do. Packed storage may materialize locally for operations requiring the generic representation. Mixed lists, non-packed dictionaries/sets, strings and other portable values retain the existing copy behavior. No new syntax, explicit pointers, or shared mutable memory API is introduced. The native SDK private ABI is bumped to 8 because packed table layout changed; rebuild native extensions with the matching SDK.
 
 ## Smart snapshots (experimental)
 

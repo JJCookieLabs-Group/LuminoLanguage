@@ -119,17 +119,18 @@ jobs:
       - name: Test VS Code single-file execution
         shell: pwsh
         run: node scripts/test_vscode_single_file.js
+      - name: Test alpha2 source scaffolds and LPM
+        shell: pwsh
+        run: node scripts/test_alpha2_tools.js dist/lumino.exe dist/lpm.exe
       - name: Package tested VS Code extension
-        if: github.ref_name != 'native-2.6.0-alpha1' && github.ref_name != 'native-2.6.0-alpha2'
         shell: pwsh
         run: |
-          python scripts/package_vsix.py dist lumino-syntax-2.5.13.vsix
+          python scripts/package_vsix.py dist lumino-syntax-2.6.0-alpha2.vsix
           if ($LASTEXITCODE -ne 0) { throw 'VSIX packaging failed' }
       - uses: actions/upload-artifact@v4
-        if: github.ref_name != 'native-2.6.0-alpha1' && github.ref_name != 'native-2.6.0-alpha2'
         with:
-          name: Lumino-VSIX-2.5.13-windows-x64
-          path: lumino-syntax-2.5.13.vsix
+          name: Lumino-VSIX-2.6.0-alpha2-windows-x64
+          path: lumino-syntax-2.6.0-alpha2.vsix
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:

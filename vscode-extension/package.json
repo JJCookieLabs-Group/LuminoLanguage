@@ -1,8 +1,8 @@
 {
   "name": "lumino-syntax",
   "displayName": "Lumino Language",
-  "description": "Lumino 2.5.13 native LVM/LVS language support, run/check .lmno, rescon monitoring, LPM 0.2 and native SDK",
-  "version": "2.5.13",
+  "description": "Lumino 2.6.0-alpha2 experimental runtime, Console, functions, multitasks, LPM and native SDK",
+  "version": "2.6.0",
   "publisher": "jjcookielabs",
   "engines": {
     "vscode": "^1.85.0"
@@ -396,5 +396,6 @@
     },
     "virtualWorkspaces": false
   },
-  "preview": true
+  "preview": true,
+  "luminoRuntimeVersion": "2.6.0-alpha2"
 }

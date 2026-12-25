@@ -14,7 +14,7 @@ inline bool supported_module(const string& n){
 }
 // Detached data never enters the creating thread's GC registry. Its acyclic
 // graph is exclusively owned by the task until copied into the worker GC.
-// Packed integer buffers alone may share immutable, reference-counted storage;
+// Packed integer buffers and tables may share immutable, reference-counted storage;
 // each interpreter owns its Value wrapper and mutating operations detach.
 struct NoGC {
     bool old=lvs_gc_enabled;
@@ -39,14 +39,14 @@ struct DataCopy {
         }
         // Other representations are materialized only on their clone, not
         // on the source. Recursively detach every mutable child.
-        // A packed integer list or tuple contains no interpreter-local Value
+        // A packed integer list, tuple, dictionary or set contains no interpreter-local Value
         // children. Its clone has a distinct wrapper and shares only the
-        // existing CLVSIntBuffer (Run/Narrow/Wide) with copy-on-write writes.
+        // existing numeric backing with copy-on-write writes.
         // Do not call a() on this path: it would materialize every integer
         // and turn an inexpensive snapshot into hundreds of thousands of
         // heap allocations. Memoization still preserves aliases inside the
         // snapshot while its local GC registry never sees a foreign wrapper.
-        if(clvs_native_list(v)||clvs_native_tuple(v)){
+        if(clvs_native_list(v)||clvs_native_tuple(v)||clvs_native_table(v)){
             auto r=v->clone();memo.emplace(v.get(),r);return r;
         }
         auto r=v->clone();path.insert(v.get());memo.emplace(v.get(),r);

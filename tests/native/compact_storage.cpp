@@ -3,18 +3,27 @@ void require(bool ok){if(!ok)throw Error("compact CLVS storage regression");}
 int main(){
     auto d=val("dct");auto p=clvs_packed_dict(d);require(p&&p->packed);
     for(int64_t i=0;i<1000;++i)p->put(i,2*i);
-    require(p->dense_mode&&p->locate(100)==100&&clvs_collection_size(d)==1000);
-    require(p->sequential&&p->dense_values.size()==1000&&p->order.empty()&&p->occupied.empty()&&p->positions.empty());
-    auto clone=d->clone();auto cp=clvs_packed_dict(clone);require(cp&&cp->sequential&&cp->order.empty());
-    cp->put(1003,23);cp->put(1001,13);cp->put(1000,11);
-    require(!cp->sequential&&cp->dense_mode&&cp->count()==1003&&cp->locate(1003)==1000&&cp->locate(1001)==1001&&cp->locate(1000)==1002);
+    require(p->data->dense_mode&&p->locate(100)==100&&clvs_collection_size(d)==1000);
+    require(p->data->sequential&&p->data->dense_values.size()==1000&&p->data->order.empty()&&p->data->occupied.empty()&&p->data->positions.empty());
+    auto clone=d->clone();auto cp=clvs_packed_dict(clone);require(cp&&cp->data==p->data&&cp->data->sequential&&cp->data->order.empty());
+    cp->put(1003,23);require(cp->data!=p->data);cp->put(1001,13);cp->put(1000,11);
+    require(!cp->data->sequential&&cp->data->dense_mode&&cp->count()==1003&&cp->locate(1003)==1000&&cp->locate(1001)==1001&&cp->locate(1000)==1002);
     require(!cp->contains_key(1002)&&!p->contains_key(1003)&&p->count()==1000);
     auto& entries=clone->dict();require(entries.size()==1003&&entries[1000].first->i()==1003&&entries[1001].first->i()==1001&&entries[1002].first->i()==1000);
-    p->put(-5,99);require(!p->dense_mode&&indexv(d,integer(100))->i()==200);
+    p->put(-5,99);require(!p->data->dense_mode&&indexv(d,integer(100))->i()==200);
     require(indexv(d,integer(-5))->i()==99);
+    auto sparse_copy=d->clone();auto sc=clvs_packed_dict(sparse_copy);
+    require(sc&&sc->data==p->data);
+    int64_t number=0;require(sc->get(-5,number)&&number==99&&sc->data==p->data);
+    auto ptr=sc->value_ptr(-5);require(ptr&&sc->data!=p->data);*ptr=123;
+    require(indexv(d,integer(-5))->i()==99&&indexv(sparse_copy,integer(-5))->i()==123);
+    auto material_copy=d->clone();auto mc=clvs_packed_dict(material_copy);
+    require(mc&&mc->data==p->data);
+    material_copy->dict();require(!mc->packed&&p->packed&&p->get(-5,number)&&number==99);
     dictput(d,num(100.0),integer(42));require(!p->packed&&indexv(d,integer(100))->i()==42&&clvs_collection_size(d)==1001);
     auto s=val("set");auto q=clvs_packed_set(s);require(q&&q->packed);for(int i=0;i<20;++i){clvs_set_add_small(s,i);clvs_set_add_small(s,i);}
     require(clvs_collection_size(s)==20&&contains(s,integer(12))&&!contains(s,integer(50)));
+    auto set_copy=s->clone();auto sq=clvs_packed_set(set_copy);require(sq&&sq->data==q->data);sq->put(99,0);require(sq->data!=q->data&&!q->contains_key(99)&&sq->contains_key(99));
     auto& a=s->a();require(!q->packed&&a.size()==20);a.push_back(integer(100));require(contains(s,integer(100)));
     auto l=clvs_runtime_sequence({integer(1),integer(2)},"lst");auto lp=clvs_native_list(l);require(lp&&lp->packed&&lp->native_values.size()==2);require(indexv(l,integer(1))->i()==2&&lp->packed);
     auto typed=check(l,"lst:int");auto tp=clvs_native_list(typed);require(tp&&tp->packed);require(check(typed,"lst:int")==typed);
