@@ -468,6 +468,12 @@ inline size_t clvs_dict_find_string(const V& v,const string& key){
     auto p=dynamic_cast<LVSIndexedDict*>(v.get());auto& entries=clvs_dict_entries(v);
     return clvs_find_raw(p?&p->index:nullptr,entries.size(),[&](size_t i)->const V&{return entries[i].first;},true,hash<string>{}(key),[&](const V& k){return k->type_id==LVSId::String&&k->sread()==key;});
 }
+inline size_t clvs_set_find_string(const V& v,const string& key){
+    if(auto p=clvs_frozen_flat(v))return clvs_flat_find(v,*p,text(key));
+    if(clvs_packed_set(v))return clvs_missing;
+    auto p=dynamic_cast<LVSIndexedSet*>(v.get());auto& entries=clvs_set_entries(v);
+    return clvs_find_raw(p?&p->index:nullptr,entries.size(),[&](size_t i)->const V&{return entries[i];},true,hash<string>{}(key),[&](const V& k){return k->type_id==LVSId::String&&k->sread()==key;});
+}
 inline size_t clvs_set_find_small(const V& v,int64_t key){
     if(auto p=clvs_frozen_flat(v))return clvs_flat_find(v,*p,integer_small(key));
     if(auto p=clvs_packed_set(v))return p->locate(key);

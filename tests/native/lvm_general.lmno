@@ -1,0 +1,142 @@
+addm //Console,rescon//
+#[Console,rescon]#.init()
+function count(n:(int);return:(int)):{
+    var sum:(int)=0
+    for(var i:(int)=n,i>=0,i-=2):{sum+=i}
+    return sum
+}
+assert(count(1000)==250500)
+assert(count(-3)==0)
+assert(count(7)==16)
+function shadow(i:(int);return:(int)):{
+    var total:(int)=0
+    for(var i:(int)=i,i<10,i++):{total+=i}
+    return total+i
+}
+assert(shadow(7)==31)
+function early_bool(n:(int);return:(bool)):{
+    for(var i:(int)=3,i<=n,i+=2):{
+        if(n%i==0):{return FALSE}
+    }
+    return TRUE
+}
+assert(early_bool(15)==FALSE)
+assert(early_bool(2)==TRUE)
+var shared:(int)=0
+function early_int(n:(int);return:(int)):{
+    for(var i:(int)=0,i<n,i++):{
+        shared+=i
+        if(i==3):{return shared}
+    }
+    return -1
+}
+assert(early_int(100)==6)
+assert(shared==6)
+function early_string(n:(int);return:(string)):{
+    var s:(string)="a"
+    for(var i:(int)=0,i<n,i++):{
+        s+="b"
+        if(i==2):{return s}
+    }
+    return s
+}
+assert(early_string(5)=="abbb")
+function early_float(n:(int);return:(float)):{
+    var x:(float)=1.0
+    for(var i:(int)=0,i<n,i++):{
+        x+=0.5
+        if(i==1):{return x}
+    }
+    return x
+}
+assert(early_float(5)==2.0)
+function early_void(;return:(VOID)):{
+    for(var i:(int)=0,i<10,i++):{
+        shared+=1
+        if(i==2):{return VOID}
+    }
+}
+early_void()
+assert(shared==9)
+function dedup(items:(lst);return:(lst)):{
+    var uniques:(set)=set(items)
+    list result:(any)
+    for(item:(any) in uniques):{result.append(item)}
+    return result
+}
+assert(dedup([3,5,3,2])==[3,5,2])
+assert(dedup(["a","é","a"])==["a","é"])
+assert(dedup([1,"a",1])==[1,"a"])
+assert(dedup([])==[])
+function count_chars(s:(string);return:(int)):{
+    var chars:(set)=set("aé中")
+    var sum:(int)=0
+    for(c:(char) in s):{if(c in chars):{sum++}}
+    return sum
+}
+assert(count_chars("é😀a中a")==4)
+function count_direct(s:(string);return:(int)):{
+    var chars:(string)="aé中"
+    var sum:(int)=0
+    for(c:(char) in s):{if(c in chars):{sum++}}
+    return sum
+}
+assert(count_direct("é😀a中a")==4)
+var had_error:(bool)=FALSE
+try:{
+    for(c:(char) in "abc"):{c="multi"}
+}except():{had_error=TRUE}
+assert(had_error)
+function big(n:(int);return:(int)):{
+    var sum:(int)=9223372036854775807
+    for(var i:(int)=n,i>0,i--):{sum+=i}
+    return sum
+}
+assert(big(2)==9223372036854775810)
+list alias=[1,2,3]
+for(x:(any) in alias):{alias.append(x)}
+assert(alias==[1,2,3,1,2,3])
+list mixed=[1,"x",3]
+list checked:(int)
+var bad:(bool)=FALSE
+try:{for(x:(any) in mixed):{checked.append(x)}}except():{bad=TRUE}
+assert(bad)
+assert(checked==[1])
+var original:(set)=set([2,10,5,2])
+var cloned:(set)=set(original)
+cloned.add(99)
+assert(NOT (99 in original))
+assert(99 in cloned)
+var src:(set)=set([2,10,5])
+list output
+for(x:(any) in src):{output.append(x)}
+assert(output==[2,10,5])
+function true_big(n:(int);return:(int)):{
+    var total:(int)=0
+    for(var i:(int)=9223372036854775806,i<=n,i++):{total+=1}
+    return total
+}
+assert(true_big(9223372036854775808)==3)
+function overflow_update(;return:(int)):{
+    var total:(int)=0
+    for(var i:(int)=9223372036854775806,i<=9223372036854775807,i+=2):{total+=1}
+    return total
+}
+assert(overflow_update()==1)
+function strided_asc(n:(int);return:(int)):{
+    var total:(int)=0
+    for(var i:(int)=1,i<=n,i+=3):{total+=i}
+    return total
+}
+assert(strided_asc(20)==70)
+function early_final(;return:(int)):{
+    try:{
+        for(var i:(int)=0,i<10,i++):{if(i==2):{return i}}
+    }finally:{shared+=1}
+    return -1
+}
+assert(early_final()==2)
+assert(shared==10)
+if(rescon.vm_enabled()):{assert(rescon.vm_loops()>=15)}
+else ():{assert(rescon.vm_loops()==0)}
+Console.println("GENERAL_LVM_OK ",rescon.vm_loops()," ",rescon.lvm_generic_loops())

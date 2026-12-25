@@ -38,3 +38,24 @@ Direct dense int64 values, occupancy bitmap and insertion order, with adaptive s
 ## 2.5.12 compact integer buffers
 
 Packed lists and tuples encode exact arithmetic runs (and repeated values) as start, step and length. Irregular values use signed 32-bit elements when representable, promote to signed 64-bit elements as needed, and retain arbitrary-precision fallback. Shallow copies and iteration snapshots share buffers until mutation; ordinary aliases still refer to the same collection object. The private native C++ ABI is revised: rebuild native modules against the matching SDK.
+
+## 2.6.0 — generalized register loops
+
+Integer loop initializers may be computed expressions, not only literals. A
+typed loop can return a scalar (integer, bool, string, float, or VOID) early;
+completed writes are flushed and the surrounding function's return contract
+and exception/finally handling still apply. The checked strided accumulation
+kernel supports signed steps and inclusive bounds with exact BigInt fallback
+on overflow, without folding a benchmark loop into a formula.
+
+Homogeneous sequence iteration may infer integer/string registers from an
+`any` element, including ordered set snapshots. Read-only char iteration
+over strings and string membership in a set/string can run in registers.
+Read-only typed char locals remain guarded; unsupported or mixed value
+operations use generic LVM. Simple `for(item in source){target.append(item)}`
+loops fuse when both lexical names resolve to built-in collections. They
+snapshot before mutation (including aliases), preserve input/target type
+checks, and check cancellation. Packed int collections transfer native
+values directly and packed set construction shares immutable COW backing
+without changing insertion order or isolation. Debug sessions keep generic
+statement execution. No bytecode or SDK layout change is required.

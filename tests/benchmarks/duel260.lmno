@@ -1,0 +1,84 @@
+addm //time, Console, math, rescon//
+#[time, Console, math, rescon]#.init()
+function is_prime(n:(int);return:(bool)):{
+    if (n<2):{return FALSE}
+    if (n==2):{return TRUE}
+    if (n%2==0):{return FALSE}
+    var limit:(int)=math.isqrt(n)
+    for (var i:(int)=3,i<=limit,i+=2):{
+        if (n%i==0):{return FALSE}
+    }
+    return TRUE
+}
+function remove_duplicates(list items:(any);return:(lst)):{
+    var uniques:(set)=set(items)
+    list result:(any)
+    for (item:(any) in uniques):{result.append(item)}
+    return result
+}
+function second_smallest(list nums:(any);return:(any)):{
+    var result:(lst)=remove_duplicates(nums)
+    if (result.len()<2):{return VOID}
+    result.sort()
+    return result[1]
+}
+function countdown_even(n:(int);return:(int)):{
+    var total:(int)=0
+    if (n%2==1):{n--}
+    for (var i:(int)=n,i>=0,i-=2):{total+=i}
+    return total
+}
+function count_vowels(text:(string);return:(int)):{
+    var vowels:(set)=set("aeiouyAEIOUY")
+    var total:(int)=0
+    for (c:(char) in text):{if (c in vowels):{total++}}
+    return total
+}
+function second_largest(list nums:(any);return:(any)):{
+    var result:(lst)=remove_duplicates(nums)
+    if (result.len()<2):{return VOID}
+    result.sort()
+    return result[result.len()-2]
+}
+function report(name:(string), count:(int), result:(any), start:(float);return:(VOID)):{
+    var ms:(float)=time.end(start)*1000
+    Console.printf("%-22s | x%-7d | résultat = %-15s | temps = %8.2f ms\n",name,count,result,ms)
+}
+function main(;return:(VOID)):{
+    list data=[10,5,20,20,8,15,2,2,99,42,10,5,1,100,7]
+    var text:(string)="Lumino 2.6 vs Python 3.15 — duel de vitesse !"*10
+    dynamique result=0
+    var start:(float)
+    var total_start:(float)=time.start()
+    start=time.start()
+    for (var i:(int)=0,i<50000,i++):{result=is_prime(104729)}
+    report("is_prime(104729)",50000,result,start)
+    assert(result==TRUE)
+    start=time.start()
+    for (var i:(int)=0,i<100000,i++):{result=remove_duplicates(data)}
+    report("remove_duplicates",100000,result,start)
+    assert(result==[10,5,20,8,15,2,99,42,1,100,7])
+    start=time.start()
+    for (var i:(int)=0,i<100000,i++):{result=second_smallest(data)}
+    report("second_smallest",100000,result,start)
+    assert(result==2)
+    start=time.start()
+    for (var i:(int)=0,i<10000,i++):{result=countdown_even(1000)}
+    report("countdown_even(1000)",10000,result,start)
+    assert(result==250500)
+    start=time.start()
+    for (var i:(int)=0,i<10000,i++):{result=count_vowels(text)}
+    report("count_vowels",10000,result,start)
+    assert(result==110)
+    start=time.start()
+    for (var i:(int)=0,i<100000,i++):{result=second_largest(data)}
+    report("second_largest",100000,result,start)
+    assert(result==99)
+    Console.printf("Temps total            | %8.2f ms\n",time.end(total_start)*1000)
+}
+main()
+Console.println("Boucles optimisées : ",rescon.vm_loops())
+Console.println("Boucles génériques : ",rescon.lvm_generic_loops())
+Console.println("Instructions génériques : ",rescon.lvm_instructions())
+Console.println("Appels rapides : ",rescon.lvm_fast_calls())
+Console.println("Boucles natives : ",rescon.lvm_tight_loops())
