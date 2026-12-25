@@ -1,0 +1,66 @@
+addm //Console, multitasks, rescon, time//
+#[Console, multitasks, rescon, time]#.init()
+var parent_text:(string)="abcdefgh"*131072
+var alias_text:(string)=parent_text
+function shared_reader(; return:(int)):{
+    assert(parent_text==alias_text)
+    return parent_text.len()
+}
+function bulk_string(; return:(int)):{
+    try:{
+        var s:(string)="abcdefgh"*400000
+        return s.len()
+    }except():{return -1}
+    return -2
+}
+function bulk_list(; return:(int)):{
+    list items=[]
+    for(var i:(int)=0,i<50000,i++):{items.append("item\f{i}")}
+    return items.len()
+}
+function simple(; return:(int)):{return 42}
+function long_wait(; return:(int)):{time.sleep(2.0) return 7}
+var shared:(int)=multitasks.thread(shared_reader,())
+multitasks.setMemoryLimit(shared,1500000)
+multitasks.start(shared)
+multitasks.join(shared)
+assert(multitasks.status(shared)=="DONE" AND multitasks.result(shared)==1048576)
+assert(multitasks.memoryPeak(shared)>=1048576 AND multitasks.memoryPeak(shared)<=1500000)
+var too_small:(int)=multitasks.thread(shared_reader,())
+multitasks.setMemoryLimit(too_small,300000)
+multitasks.start(too_small)
+multitasks.join(too_small)
+assert(multitasks.status(too_small)=="FAILED" AND multitasks.getError(too_small).contains("memory limit"))
+var huge:(int)=multitasks.thread(bulk_string,())
+multitasks.setMemoryLimit(huge,200000)
+multitasks.start(huge)
+multitasks.join(huge)
+assert(multitasks.status(huge)=="FAILED" AND multitasks.getError(huge).contains("memory limit"))
+var growing:(int)=multitasks.thread(bulk_list,())
+multitasks.setMemoryLimit(growing,250000)
+multitasks.start(growing)
+multitasks.join(growing)
+assert(multitasks.status(growing)=="FAILED" AND multitasks.getError(growing).contains("memory limit"))
+assert(parent_text.len()==1048576 AND alias_text==parent_text)
+var cancelled:(int)=multitasks.thread(long_wait,())
+multitasks.setMemoryLimit(cancelled,1500000)
+multitasks.start(cancelled)
+time.sleep(0.05)
+assert(multitasks.stop(cancelled))
+multitasks.join(cancelled)
+assert(multitasks.status(cancelled)=="CANCELLED")
+multitasks.release(cancelled)
+var unlimited:(int)=multitasks.thread(simple,())
+multitasks.setMemoryLimit(unlimited,0)
+multitasks.start(unlimited)
+multitasks.join(unlimited)
+assert(multitasks.result(unlimited)==42 AND multitasks.memoryUsage(unlimited)==0)
+var err:(int)=0
+try:{multitasks.setMemoryLimit(unlimited,1)}except():{err++}
+assert(err==1)
+multitasks.release(shared)
+multitasks.release(too_small)
+multitasks.release(huge)
+multitasks.release(growing)
+multitasks.release(unlimited)
+Console.println("WORKER_MEMORY_OK")

@@ -1,4 +1,5 @@
 #pragma once
+#include "task_control.hpp"
 #include <atomic>
 #include <condition_variable>
 #include <deque>
@@ -187,9 +188,14 @@ struct Task {
     std::condition_variable done;
     V result;
     string error;
+    double timeout_seconds=0;
+    task_control::Control control;
+    MemoryBudget memory;
     explicit Task(int64_t i,unique_ptr<Snapshot> s):id(i),input(std::move(s)){}
     void finish(State terminal){
         lock_guard<mutex> lock(completion);
+        auto reason=control.reason();
+        if(reason!=task_control::Reason::None){terminal=State::Cancelled;result.reset();error=task_control::message(reason);}
         state.store(terminal);
         done.notify_all();
     }
@@ -252,6 +258,12 @@ struct Pool {
         }
         available.notify_one();
     }
+    bool remove_queued(Task& task){
+        lock_guard<mutex> lock(mutex_);
+        auto i=find_if(jobs.begin(),jobs.end(),[&](const Job& j){return j.task==&task;});
+        if(i==jobs.end())return false;
+        jobs.erase(i);return true;
+    }
     size_t size(){lock_guard<mutex> lock(mutex_);return threads.size();}
     ~Pool(){
         {lock_guard<mutex> lock(mutex_);stopping=true;available.notify_all();}
@@ -279,14 +291,14 @@ struct Channel {
         {NoGC detached;DataCopy copy;snapshot=copy.copy(value);}
         unique_lock<mutex> lock(mutex_);
         auto ready=[this]{return closed||messages.size()<capacity;};
-        if(!ready()&&(timeout.count()==0||!changed.wait_for(lock,timeout,ready)))return false;
+        if(!task_control::wait(changed,lock,timeout,ready))return false;
         if(closed)return false;
         messages.push_back(std::move(snapshot));changed.notify_all();return true;
     }
     V receive(chrono::duration<double> timeout){
         unique_lock<mutex> lock(mutex_);
         auto ready=[this]{return closed||!messages.empty();};
-        if(!ready()&&(timeout.count()==0||!changed.wait_for(lock,timeout,ready)))
+        if(!task_control::wait(changed,lock,timeout,ready))
             return arr({make_lumino_bool(false),val()},"tuple");
         if(messages.empty())return arr({make_lumino_bool(false),val()},"tuple");
         // Copy before popping so a failed allocation does not remove a message.
@@ -338,7 +350,31 @@ struct Manager {
         if(next==INT64_MAX)throw Error("multitasks: id limit");
         auto id=next++;tasks.emplace(id,make_unique<Task>(id,std::move(input)));return id;
     }
-    void join_all(){for(auto& [id,t]:tasks)t->join();}
+    void refresh(Task& t){
+        if(t.state.load()==State::Running&&t.control.reason()==task_control::Reason::Timeout&&pool.remove_queued(t)){
+            t.input.reset();t.finish(State::Cancelled);
+        }
+    }
+    bool stop(Task& t){
+        {
+            lock_guard<mutex> lock(t.completion);
+            auto state=t.state.load();
+            if(state!=State::Running&&state!=State::Created)return false;
+            if(t.control.requested.exchange(true))return false;
+            if(state==State::Created){t.input.reset();t.error="task cancelled";t.state.store(State::Cancelled);t.done.notify_all();return true;}
+        }
+        if(pool.remove_queued(t)){t.input.reset();t.finish(State::Cancelled);}
+        return true;
+    }
+    void wait(Task& t){
+        if(t.control.deadline!=task_control::Clock::time_point::max()){
+            unique_lock<mutex> lock(t.completion);
+            t.done.wait_until(lock,t.control.deadline,[&]{return t.state.load()!=State::Running;});
+            lock.unlock();refresh(t);
+        }
+        t.join();
+    }
+    void join_all(){for(auto& [id,t]:tasks)wait(*t);}
     bool running()const{for(auto& [id,t]:tasks)if(t->state.load()==State::Running)return true;return false;}
     ~Manager(){join_all();} // Pool is joined before Channels and task table are destroyed.
 };

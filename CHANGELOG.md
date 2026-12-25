@@ -2,6 +2,10 @@
 
 ### Experimental COW branch updates
 
+- Cooperative worker cancellation and wall-time deadlines (including queue time), without forcible thread termination.
+- Optional per-worker managed-memory estimate and budget, not an OS RAM cap.
+- Reuse the isolated worker Runtime shell and audited immutable native function templates. Fresh task bindings, resource counters, RNG and GC each invocation.
+
 - Lazily reuse native worker threads in a bounded pool; add isolated bounded FIFO channels with finite waits.
 - Share immutable backing for eligible portable values, preserving independent interpreter wrappers and detaching on mutation.
 - Count UTF-8 characters in word-sized batches and preserve cached lengths across typed string concatenation.

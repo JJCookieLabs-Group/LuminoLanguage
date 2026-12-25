@@ -105,6 +105,7 @@ public:
         backing_.reset();escaped_=true;return s_;
     }
     void append(const string& suffix){
+        if(suffix.size()<=numeric_limits<size_t>::max()-sread().size())multitasks_impl::memory_preflight(sread().size()+suffix.size());
         if(frozen_){string value=*backing_;value.append(suffix);s_=std::move(value);frozen_=false;}
         else s_.append(suffix);
         backing_.reset();
@@ -184,6 +185,7 @@ struct CLVSFlatStorage {
     void reset(){backing.reset();frozen=false;}
     A& expose(A& items){
         if(frozen){
+            multitasks_impl::memory_preflight(backing->atoms.size(),sizeof(V));
             A local;local.reserve(backing->atoms.size());
             for(const auto& atom:backing->atoms)local.push_back(atom.thaw());
             items=std::move(local);
@@ -192,6 +194,7 @@ struct CLVSFlatStorage {
     }
     LVSDictEntries& expose(LVSDictEntries& entries){
         if(frozen){
+            multitasks_impl::memory_preflight(backing->atoms.size(),sizeof(V));
             LVSDictEntries local;local.reserve(backing->atoms.size()/2);
             for(size_t i=0;i<backing->atoms.size();i+=2)
                 local.emplace_back(backing->atoms[i].thaw(),backing->atoms[i+1].thaw());
@@ -255,6 +258,7 @@ struct CLVSIntBuffer {
     void expand(int64_t v,bool additional){
         const auto r=std::get<Run>(*data);const auto n=r.length;
         const size_t reserve=n+static_cast<size_t>(additional);
+        multitasks_impl::memory_preflight(reserve,sizeof(int32_t));
         if(!n||(fits(r.first)&&fits(static_cast<int64_t>(at(r,n-1)))&&fits(v))){
             Narrow next;next.reserve(reserve);for(size_t i=0;i<n;++i)next.push_back(static_cast<int32_t>(at(r,i)));*data=std::move(next);
         }else{
@@ -726,7 +730,7 @@ inline V integer(cpp_int i){
 }
 inline V num(double d){auto v=make_shared<LVSFloat>();v->d_=d;return v;}
 inline V make_lumino_bool(bool b){auto v=make_shared<LVSBool>();v->b_=b;return v;}
-inline V text(string s){return make_shared<LVSString>(std::move(s));}
+inline V text(string s){multitasks_impl::memory_preflight(s.size());return make_shared<LVSString>(std::move(s));}
 inline V arr(A a={},string k="lst"){if(k=="tuple")return gc_make<LVSFixedTuple>(std::move(a));auto v=val(k);v->a()=std::move(a);return v;}
 inline V native(LVSNativeFn f){auto v=make_shared<LVSNative>();v->fn_=std::move(f);return v;}
 inline V enum_value(string s,uint64_t i){auto v=make_shared<LVSEnumValue>();v->s_=std::move(s);v->value_=i;return v;}

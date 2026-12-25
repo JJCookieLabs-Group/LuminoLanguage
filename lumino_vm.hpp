@@ -1,3 +1,4 @@
+#include "task_control.hpp"
 #pragma once
 // LVM typed register compiler for eligible side-effect-free loops and conditional blocks.
 #include "native_lvs.hpp"
@@ -51,7 +52,7 @@ struct Plan {
         auto& index=string_indexes[id];index.build(strings[id].value);return index;
     }
     size_t string_length(size_t id){return string_indexes[id].size(strings[id].value);}
-    void string_written(size_t id,size_t known=string::npos){string_dirty[id]=1;string_indexes[id].reset(known);}
+    void string_written(size_t id,size_t known=string::npos){multitasks_impl::memory_preflight(strings[id].value.size());string_dirty[id]=1;string_indexes[id].reset(known);}
     void string_ascii_appended(size_t id,size_t old_bytes){
         auto length=string_indexes[id].ascii_append_length(old_bytes,strings[id].value.size());
         string_written(id,length);
@@ -886,6 +887,7 @@ struct Plan {
 #endif
         bool overflow=false;
         while(counter<bound){
+            if(task_control::current&&(counter&255)==0)task_control::poll();
             int64_t operand=SourceMode==1?counter:SourceMode==2?acc:source,result;
             if constexpr(O==Op::Add)overflow=__builtin_add_overflow(acc,operand,&result);
             else if constexpr(O==Op::Sub)overflow=__builtin_sub_overflow(acc,operand,&result);
@@ -912,6 +914,7 @@ struct Plan {
         auto counter=regs[inc.d].small.value;const auto initial=counter;
         double acc=floats[body.d].value,source=floats[body.b].value;
         while(counter<bound){
+            if(task_control::current&&(counter&255)==0)task_control::poll();
             double v=body.b==body.d?acc:source;
             if constexpr(O==Op::FloatAdd)acc+=v;
             else if constexpr(O==Op::FloatSub)acc-=v;
@@ -969,7 +972,7 @@ struct Plan {
         auto sync=[&](){for(size_t j=0;j<regs.size();++j){if(bindings[j]&&regs[j].small.value!=values[j])dirty[j]=1;regs[j].small.value=values[j];}};
         auto write=[&](size_t j,int64_t v){values[j]=v;};
         auto index=[&](int64_t j,size_t n,size_t& pos){if(j<0)j+=static_cast<int64_t>(n);if(j<0||static_cast<uint64_t>(j)>=n)return false;pos=static_cast<size_t>(j);return true;};
-        try{for(;;){size_t cur=pc;const auto& i=code[pc++];int64_t x,y,r;size_t pos;
+        try{for(;;){task_control::tick();size_t cur=pc;const auto& i=code[pc++];int64_t x,y,r;size_t pos;
             switch(i.op){
             case Op::Halt:sync();return true;
             case Op::Jump:pc=i.d;break;
@@ -1066,8 +1069,10 @@ struct Plan {
 #endif
     }
     LUMINO_HOT void execute(){
+        task_control::poll();
         size_t pc=0;if(try_tight_loop(pc))return;if(execute_small(pc))return;
         for(;;){
+            task_control::tick();
             const auto& ins=code[pc++];
             switch(ins.op){
             case Op::Move:

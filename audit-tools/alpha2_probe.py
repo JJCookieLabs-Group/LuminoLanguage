@@ -46,8 +46,8 @@ try:{multitasks.join(id)}except():{errs++}
 try:{multitasks.status(-1)}except():{errs++}
 multitasks.start(id)
 try:{multitasks.start(id)}except():{errs++}
-assert(NOT multitasks.stop(id))
 multitasks.join(id)
+assert(NOT multitasks.stop(id))
 multitasks.join(id)
 assert(multitasks.result(id)==7 AND multitasks.status(id)=="DONE")
 multitasks.release(id)

@@ -1,0 +1,81 @@
+addm //Console, multitasks, time//
+#[Console,multitasks,time]#.init()
+function sleeper(; return:(int)):{time.sleep(10) return 7}
+function infinite(; return:(int)):{
+    var n:(int)=0
+    while(TRUE):{n+=1}
+    return n
+}
+function tight(; return:(float)):{
+    var r:(float)=0.0
+    for(var i:(int)=0,i<10000000000,i++):{r+=1.0}
+    return r
+}
+function exception_trap(; return:(int)):{
+    try:{while(TRUE):{time.sleep(0.01)}}except():{return 11}finally:{return 12}
+    return 13
+}
+function waiting(id:(int); return:(int)):{multitasks.receive(id,10) return 19}
+function okay(; return:(int)):{return 42}
+var t:(int)=multitasks.thread(sleeper,())
+multitasks.start(t)
+time.sleep(0.03)
+assert(multitasks.stop(t))
+multitasks.join(t)
+assert(multitasks.status(t)=="CANCELLED" AND multitasks.getError(t).contains("cancelled"))
+assert(NOT multitasks.stop(t))
+multitasks.release(t)
+t=multitasks.thread(infinite,())
+multitasks.setTimeout(t,0.05)
+multitasks.start(t)
+multitasks.join(t)
+assert(multitasks.status(t)=="CANCELLED" AND multitasks.getError(t).contains("time limit"))
+multitasks.release(t)
+t=multitasks.thread(tight,())
+multitasks.setTimeout(t,0.05)
+multitasks.start(t)
+multitasks.join(t)
+assert(multitasks.status(t)=="CANCELLED")
+multitasks.release(t)
+t=multitasks.thread(exception_trap,())
+multitasks.setTimeout(t,0.05)
+multitasks.start(t)
+multitasks.join(t)
+assert(multitasks.status(t)=="CANCELLED")
+multitasks.release(t)
+var ch:(int)=multitasks.channel(1)
+t=multitasks.thread(waiting,(ch,))
+multitasks.start(t)
+time.sleep(0.03)
+assert(multitasks.stop(t))
+multitasks.join(t)
+assert(multitasks.status(t)=="CANCELLED")
+multitasks.release(t)
+multitasks.close(ch)
+multitasks.releaseChannel(ch)
+^ Pool limit 1, queue deadlines and explicit cancellation need not wait for occupying worker. ^
+assert(multitasks.poolLimit()==1)
+var occupied:(int)=multitasks.thread(sleeper,())
+multitasks.start(occupied)
+var queued:(int)=multitasks.thread(okay,())
+multitasks.setTimeout(queued,0.03)
+multitasks.start(queued)
+multitasks.join(queued)
+assert(multitasks.status(queued)=="CANCELLED" AND multitasks.getError(queued).contains("time limit"))
+multitasks.release(queued)
+queued=multitasks.thread(okay,())
+multitasks.start(queued)
+assert(multitasks.stop(queued))
+multitasks.join(queued)
+assert(multitasks.status(queued)=="CANCELLED")
+multitasks.release(queued)
+assert(multitasks.stop(occupied))
+multitasks.join(occupied)
+multitasks.release(occupied)
+t=multitasks.thread(okay,())
+multitasks.setTimeout(t,0)
+multitasks.start(t)
+multitasks.join(t)
+assert(multitasks.status(t)=="DONE" AND multitasks.result(t)==42)
+multitasks.release(t)
+Console.println("CANCELLATION_OK")

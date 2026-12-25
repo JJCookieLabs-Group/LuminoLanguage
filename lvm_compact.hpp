@@ -1,3 +1,4 @@
+#include "task_control.hpp"
 #pragma once
 // Compact speculative scalar loop execution. The public boxed CLVS remains
 // unchanged. Only operations on shadow scalar slots and fixed-size list cells
@@ -63,7 +64,7 @@ struct Plan {
     bool index(size_t c,const Value16& x,size_t& pos){if(x.type!=LVSId::SmallInt)return false;int64_t i=x.integer,n=static_cast<int64_t>(sequences[c].values.size());if(i<0)i+=n;if(i<0||i>=n)return false;pos=static_cast<size_t>(i);return true;}
     bool execute(){
 #if defined(__GNUC__) || defined(__clang__)
-        size_t pc=0,steps=0;while(pc<code.size()&&++steps<=10000000){const auto& i=code[pc++];size_t pos;
+        size_t pc=0,steps=0;while(pc<code.size()&&++steps<=10000000){task_control::tick();const auto& i=code[pc++];size_t pos;
             switch(i.op){
             case Op::Halt:return true;
             case Op::Jump:pc=i.d;break;

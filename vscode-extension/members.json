@@ -250,7 +250,11 @@
       "channelClosed",
       "releaseChannel",
       "poolSize",
-      "poolLimit"
+      "poolLimit",
+      "setTimeout",
+      "setMemoryLimit",
+      "memoryUsage",
+      "memoryPeak"
     ]
   },
   "docs": {
@@ -444,7 +448,7 @@
     "multitasks.thread": "thread(function, argumentTuple) → int; snapshot data and create task",
     "multitasks.start": "start(id) → VOID; start isolated worker",
     "multitasks.result": "result(id) → any; copy completed result",
-    "multitasks.stop": "stop(id) → bool; cancel CREATED task only",
+    "multitasks.stop": "stop(id) → bool; request cooperative cancellation of a created, queued or running task",
     "multitasks.release": "release(id) → VOID; release non-running task",
     "multitasks.channel": "channel(capacity) → int; create a bounded, isolated message channel",
     "multitasks.send": "send(id, value[, timeout]) → bool; send an isolated copy; nonblocking by default, finite timeout up to 10 seconds",
@@ -454,7 +458,11 @@
     "multitasks.channelClosed": "channelClosed(id) → bool; whether the channel is closed",
     "multitasks.releaseChannel": "releaseChannel(id) → VOID; release channel resources",
     "multitasks.poolSize": "poolSize() → int; number of reusable worker threads",
-    "multitasks.poolLimit": "poolLimit() → int; maximum number of reusable worker threads"
+    "multitasks.poolLimit": "poolLimit() → int; maximum number of reusable worker threads",
+    "multitasks.setTimeout": "setTimeout(id, seconds) → VOID; before start, 0 unlimited, up to 86400 seconds, includes time in the queue",
+    "multitasks.setMemoryLimit": "setMemoryLimit(id, bytes) → VOID; before start, 0 unlimited, estimated managed live bytes, not a physical RAM limit",
+    "multitasks.memoryUsage": "memoryUsage(id) → int; last sampled estimated managed bytes (0 if untracked)",
+    "multitasks.memoryPeak": "memoryPeak(id) → int; peak sampled estimated managed bytes (0 if untracked)"
   },
   "apiMethods": [
     "GetContent",

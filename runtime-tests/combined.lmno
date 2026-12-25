@@ -1,0 +1,57 @@
+addm //Console, multitasks, time, rescon, math//
+#[Console, multitasks, time, rescon, math]#.init()
+var channel_id:(int)=multitasks.channel(2)
+var preserved:(int)=7
+function runaway(; return:(VOID)):{
+    preserved=1000
+    var i:(int)=0
+    while(TRUE):{i++}
+}
+function long_math(; return:(int)):{return math.factorial(1000000000)}
+function heavy(; return:(int)):{
+    var s:(string)="abcdefgh"*1000000
+    return s.len()
+}
+function survivor(ch:(int); return:(int)):{
+    assert(preserved==7)
+    assert(multitasks.send(ch,42))
+    return preserved
+}
+var a:(int)=multitasks.thread(runaway,())
+multitasks.setTimeout(a,0.1)
+multitasks.start(a)
+multitasks.join(a)
+assert(multitasks.status(a)=="CANCELLED")
+assert(multitasks.getError(a).len()>0)
+multitasks.release(a)
+var b:(int)=multitasks.thread(heavy,())
+multitasks.setMemoryLimit(b,262144)
+multitasks.start(b)
+multitasks.join(b)
+assert(multitasks.status(b)=="FAILED")
+assert(multitasks.getError(b).len()>0)
+multitasks.release(b)
+var c:(int)=multitasks.thread(runaway,())
+multitasks.start(c)
+time.sleep(0.02)
+assert(multitasks.stop(c))
+multitasks.join(c)
+assert(multitasks.status(c)=="CANCELLED")
+multitasks.release(c)
+var m:(int)=multitasks.thread(long_math,())
+multitasks.setTimeout(m,0.05)
+multitasks.start(m)
+multitasks.join(m)
+assert(multitasks.status(m)=="CANCELLED")
+multitasks.release(m)
+var d:(int)=multitasks.thread(survivor,(channel_id,))
+multitasks.start(d)
+multitasks.join(d)
+assert(multitasks.status(d)=="DONE" AND multitasks.result(d)==7 AND preserved==7)
+var message:(tuple)=multitasks.receive(channel_id)
+assert(message[0] AND message[1]==42)
+assert(multitasks.poolSize()==1)
+multitasks.release(d)
+multitasks.close(channel_id)
+multitasks.releaseChannel(channel_id)
+Console.println("RUNTIME_CONTROL_COMBINED_OK")

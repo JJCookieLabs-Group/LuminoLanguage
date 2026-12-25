@@ -1,3 +1,4 @@
+#include "task_control.hpp"
 #include "native_values.hpp"
 #include "native_conversions.hpp"
 #include "smanip.hpp"
@@ -291,7 +292,36 @@ struct SlotCacheGuard {
     SlotCacheGuard(const SlotCacheGuard&)=delete;
     SlotCacheGuard& operator=(const SlotCacheGuard&)=delete;
 };
-struct Runtime{unique_ptr<multitasks_impl::Manager> tasks;rescon_impl::Controller resources;SlotCache* active_bindings=nullptr;uint64_t lvm_slot_hits=0,lvm_slot_misses=0,lvm_register_execs=0,lvm_register_calls=0,lvm_register_ops=0;bool vm_enabled;uint64_t vm_loops=0,lvm_instructions=0,lvm_generic_loops=0,lvm_fast_calls=0,lvm_tight_loops=0;map<string,shared_ptr<NativeModule>> extensions;S root;map<string,V> modules;set<string> loading;fs::path source,base;mt19937_64 rng{random_device{}()};int line=0;Runtime(fs::path s,fs::path b,bool typed=lumino_vm::enabled()):vm_enabled(typed),source(s),base(b){lvs_gc_enabled=!clvs_external_native;root=scope();builtins(root);}~Runtime(){tasks.reset();if(lvs_gc_enabled){root.reset();modules.clear();try{gc_collect();}catch(...){}}}void builtins(S s){for(string n:{"tuple","set","bytes","complex","byte","char"})declare(s,n,"any",native([n](A a){if(n=="byte"||n=="char"){if(a.size()!=1)throw Error("expected one argument");return check(a[0],n);}if(n=="complex"){if(a.size()>2)throw Error("expected at most two arguments");auto v=val("complex");v->z()={a.empty()?0:real(a[0]),a.size()<2?0:real(a[1])};return v;}if(a.size()>1)throw Error("expected at most one argument");A b=a.empty()?A{}:iterable(a[0]);if(n=="set"){auto r=val("set");for(auto&x:b)clvs_set_add(r,x);return r;}if(n=="bytes")for(auto&x:b)check(x,"byte");return arr(b,n);}));}
+struct Runtime{unique_ptr<multitasks_impl::Manager> tasks;rescon_impl::Controller resources;SlotCache* active_bindings=nullptr;uint64_t lvm_slot_hits=0,lvm_slot_misses=0,lvm_register_execs=0,lvm_register_calls=0,lvm_register_ops=0;bool vm_enabled;uint64_t vm_loops=0,lvm_instructions=0,lvm_generic_loops=0,lvm_fast_calls=0,lvm_tight_loops=0;map<string,shared_ptr<NativeModule>> extensions;S root;map<string,V> modules;set<string> loading;fs::path source,base;mt19937_64 rng{random_device{}()};int line=0;// A pooled worker shell retains only audited native function templates.
+    // Every task gets fresh root/module wrappers/scopes, a fresh RNG seed,
+    // a new resource epoch, and zeroed execution counters.
+    bool worker_shell=false;
+    map<string,Binding> worker_builtins;
+    map<string,map<string,Binding>> worker_module_templates;
+    struct WorkerTag{};
+    explicit Runtime(WorkerTag):vm_enabled(false),worker_shell(true){}
+    Runtime(fs::path s,fs::path b,bool typed=lumino_vm::enabled()):vm_enabled(typed),source(s),base(b){lvs_gc_enabled=!clvs_external_native;root=scope();builtins(root);}
+    ~Runtime(){tasks.reset();if(lvs_gc_enabled&&(root||!modules.empty())){root.reset();modules.clear();try{gc_collect();}catch(...){}}}
+    void begin_worker(const fs::path& s,const fs::path& b,bool typed){
+        vm_enabled=typed;source=s;base=b;resources=rescon_impl::Controller{};
+        active_bindings=nullptr;line=0;
+        lvm_slot_hits=lvm_slot_misses=lvm_register_execs=lvm_register_calls=lvm_register_ops=0;
+        vm_loops=lvm_instructions=lvm_generic_loops=lvm_fast_calls=lvm_tight_loops=0;
+        lvs_gc_enabled=!clvs_external_native;root=scope();builtins(root);
+    }
+    void end_worker() noexcept {
+        tasks.reset();root.reset();modules.clear();loading.clear();extensions.clear();
+        active_bindings=nullptr;source.clear();base.clear();line=0;
+        lvm_slot_hits=lvm_slot_misses=lvm_register_execs=lvm_register_calls=lvm_register_ops=0;
+        vm_loops=lvm_instructions=lvm_generic_loops=lvm_fast_calls=lvm_tight_loops=0;
+        if(lvs_gc_enabled)try{gc_collect();}catch(...){}
+        // Do not retain the last task's RNG state. Re-seeding once here
+        // prepares fresh independent entropy for the next task.
+    }
+    static bool cacheable_worker_module(const string& n){
+        return n=="math"||n=="Console"||n=="time"||n=="random";
+    }
+    void builtins(S s){if(worker_shell&&!worker_builtins.empty()&&s->data.empty()){s->data=worker_builtins;return;}for(string n:{"tuple","set","bytes","complex","byte","char"})declare(s,n,"any",native([n](A a){if(n=="byte"||n=="char"){if(a.size()!=1)throw Error("expected one argument");return check(a[0],n);}if(n=="complex"){if(a.size()>2)throw Error("expected at most two arguments");auto v=val("complex");v->z()={a.empty()?0:real(a[0]),a.size()<2?0:real(a[1])};return v;}if(a.size()>1)throw Error("expected at most one argument");A b=a.empty()?A{}:iterable(a[0]);if(n=="set"){auto r=val("set");for(auto&x:b)clvs_set_add(r,x);return r;}if(n=="bytes")for(auto&x:b)check(x,"byte");return arr(b,n);}));if(worker_shell)worker_builtins=s->data;}
 V functionv(const shared_ptr<lvm::Function>& f,S s){
     auto v=val(f->cls?"class":"function");v->s()=f->name;v->bytecode()=f;v->scope()=s;return v;
 }
@@ -304,6 +334,7 @@ S virtual_scope(V f,const A& args){
     }return s;
 }
 V call(V f,A a){
+    task_control::poll();
     DepthGuard guard(call_depth,512,"Recursion limit exceeded");
     if(f->k()=="native")return f->fn()(std::move(a));
     if(f->k()=="class"){
@@ -386,10 +417,20 @@ V pkg_export(const V& v){
     auto& data=v->scope()->data;if(auto it=data.find("_export");it!=data.end())return it->second.v;
     auto view=pkg_view(v->scope()->parent(),true,true);declare(v->scope(),"_export","any",view,true);return view;
 }
-V nativeModule(string n){auto v=val("module");v->s()=n;v->scope()=scope();auto add=[&](string k,V f){declare(v->scope(),k,"any",f);};if(n=="lumlan"){add("cprint",native([](A a){{lock_guard<mutex> lock(multitasks_impl::console_mutex);for(auto&x:a)cout<<show(x);cout.flush();}return val();}));add("function",native([this](A a){return call(root->get(stringval(a.at(0))),tupleargs(a.at(1)));}));}
-else if(n=="random"){add("random",native([this](A){return num(generate_canonical<double,53>(rng));}));add("randint",native([this](A a){auto x=asint(a.at(0)),y=asint(a.at(1));if(y<x)throw Error("empty random interval");cpp_int r=y-x;if(r==0)return integer(x);unsigned bits=boost::multiprecision::msb(r)+1;cpp_int z;do{z=0;for(unsigned i=0;i<bits;i+=64)z|=cpp_int(rng())<<i;z&=(cpp_int(1)<<bits)-1;}while(z>r);return integer(x+z);}));add("uniform",native([this](A a){double x=real(a.at(0)),y=real(a.at(1));return num(x+(y-x)*generate_canonical<double,53>(rng));}));add("seed",native([this](A a){rng.seed(static_cast<uint64_t>(small(a.at(0))));return val();}));add("choice",native([this](A a){auto r=iterable(a.at(0));if(r.empty())throw Error("empty choice");return r[uniform_int_distribution<size_t>(0,r.size()-1)(rng)];}));add("shuffle",native([this](A a){auto r=a.at(0);if(r->k()!="lst")throw Error("expected lst");shuffle(r->a().begin(),r->a().end(),rng);return val();}));for(string k:{"choices","sample"})add(k,native([this,k](A a){auto r=iterable(a.at(0));auto count=a.size()>1?small(a[1]):1;if(count<0||(k=="sample"&&size_t(count)>r.size())||(count&&r.empty()))throw Error("invalid sample size");A b;if(k=="sample"){shuffle(r.begin(),r.end(),rng);b.assign(r.begin(),r.begin()+count);}else for(long long j=0;j<count;j++)b.push_back(r[uniform_int_distribution<size_t>(0,r.size()-1)(rng)]);return arr(b);}));}
-else if(n=="time"){auto steady=[](){return chrono::duration<double>(chrono::steady_clock::now().time_since_epoch()).count();};add("time",native([](A){return num(chrono::duration<double>(chrono::system_clock::now().time_since_epoch()).count());}));add("start",native([steady](A){return num(steady());}));add("end",native([steady](A a){return num(steady()-real(a.at(0)));}));for(string k:{"wait","sleep"})add(k,native([](A a){double x=real(a.at(0));if(x<0||!isfinite(x))throw Error("invalid duration");this_thread::sleep_for(chrono::duration<double>(x));return val();}));for(string k:{"date","datetime"})add(k,native([k](A){lock_guard<mutex> lock(multitasks_impl::calendar_mutex);auto t=chrono::system_clock::to_time_t(chrono::system_clock::now());ostringstream s;s<<put_time(localtime(&t),k=="date"?"%Y-%m-%d":"%Y-%m-%dT%H:%M:%S");return text(s.str());}));}
-else if(n=="math"){double pi=acos(-1.0);add("pi",num(pi));add("e",num(exp(1.0)));add("tau",num(2*pi));add("inf",num(INFINITY));add("nan",num(NAN));map<string,double(*)(double)> f={{"sqrt",sqrt},{"cbrt",cbrt},{"sin",sin},{"cos",cos},{"tan",tan},{"asin",asin},{"acos",acos},{"atan",atan},{"sinh",sinh},{"cosh",cosh},{"tanh",tanh},{"asinh",asinh},{"acosh",acosh},{"atanh",atanh},{"log2",log2},{"log10",log10},{"log1p",log1p},{"exp",exp},{"exp2",exp2},{"expm1",expm1},{"fabs",fabs},{"gamma",tgamma},{"lgamma",lgamma},{"erf",erf},{"erfc",erfc}};for(auto&[k,fn]:f)add(k,native([fn](A a){return num(fn(real(a.at(0))));}));map<string,double(*)(double,double)> g={{"pow",pow},{"atan2",atan2},{"fmod",fmod},{"remainder",remainder},{"copysign",copysign},{"nextafter",nextafter}};for(auto&[k,fn]:g)add(k,native([fn](A a){return num(fn(real(a.at(0)),real(a.at(1))));}));for(string k:{"ceil","floor","trunc"})add(k,native([k](A a){double x=real(a.at(0));if(!isfinite(x))throw Error("nonfinite number");return integer(cpp_int(k=="ceil"?ceil(x):k=="floor"?floor(x):trunc(x)));}));add("log",native([](A a){double x=log(real(a.at(0)));return num(a.size()>1?x/log(real(a[1])):x);}));add("degrees",native([pi](A a){return num(real(a.at(0))*180/pi);}));add("radians",native([pi](A a){return num(real(a.at(0))*pi/180);}));add("factorial",native([](A a){auto n=asint(a.at(0));if(n<0)throw Error("negative factorial");cpp_int r=1;for(cpp_int i=2;i<=n;i++)r*=i;return integer(r);}));add("isqrt",native([](A a){auto n=asint(a.at(0));if(n<0)throw Error("negative isqrt");return integer(boost::multiprecision::sqrt(n));}));for(string k:{"gcd","lcm"})add(k,native([k](A a){cpp_int r=k=="gcd"?0:1;for(auto&v:a){cpp_int x=asint(v);if(x<0)x=-x;cpp_int p=r,q=x;while(q!=0){cpp_int t=p%q;p=q;q=t;}if(k=="gcd")r=p;else if(p==0)r=0;else r=r/p*x;}return integer(r);}));for(string k:{"comb","perm"})add(k,native([k](A a){cpp_int n=asint(a.at(0)),m=a.size()>1?asint(a[1]):n;if(n<0||m<0)throw Error("invalid count");if(m>n)return integer(0);cpp_int r=1;for(cpp_int j=0;j<m;j++){r*=n-j;if(k=="comb")r/=j+1;}return integer(r);}));for(string k:{"isfinite","isinf","isnan","isncv"})add(k,native([k](A a){auto v=a.at(0);if(k=="isncv")return make_lumino_bool(is_ncv(v));if(v->is_integer())return make_lumino_bool(k=="isfinite");double x=real(v);return make_lumino_bool(k=="isfinite"?isfinite(x):k=="isinf"?isinf(x):isnan(x));}));add("isclose",native([](A a){double x=real(a.at(0)),y=real(a.at(1));return make_lumino_bool(x==y||(isfinite(x)&&isfinite(y)&&abs(x-y)<=1e-9*max(abs(x),abs(y))));}));add("prod",native([](A a){V r=integer(1);for(auto&x:iterable(a.at(0)))r=op("*",r,x);return r;}));add("fsum",native([](A a){long double r=0;for(auto&x:iterable(a.at(0)))r+=real(x);return num(double(r));}));add("sumprod",native([](A a){auto x=iterable(a.at(0)),y=iterable(a.at(1));if(x.size()!=y.size())throw Error("length mismatch");V r=integer(0);for(size_t i=0;i<x.size();i++)r=op("+",r,op("*",x[i],y[i]));return r;}));add("fma",native([](A a){return num(fma(real(a.at(0)),real(a.at(1)),real(a.at(2))));}));add("hypot",native([](A a){double r=0;for(auto&v:a)r=hypot(r,real(v));return num(r);}));add("dist",native([](A a){auto x=iterable(a.at(0)),y=iterable(a.at(1));if(x.size()!=y.size())throw Error("length mismatch");double r=0;for(size_t i=0;i<x.size();i++)r=hypot(r,real(x[i])-real(y[i]));return num(r);}));add("frexp",native([](A a){int e;double x=frexp(real(a.at(0)),&e);return arr({num(x),integer(e)},"tuple");}));add("ldexp",native([](A a){return num(ldexp(real(a.at(0)),int(small(a.at(1)))));}));add("modf",native([](A a){double i;double r=modf(real(a.at(0)),&i);return arr({num(r),num(i)},"tuple");}));add("ulp",native([](A a){double x=abs(real(a.at(0)));return num(nextafter(x,INFINITY)-x);}));}
+V nativeModule(string n){auto v=val("module");v->s()=n;v->scope()=scope();
+if(worker_shell&&cacheable_worker_module(n)){
+    if(auto it=worker_module_templates.find(n);it!=worker_module_templates.end()){
+        for(auto& [key,b]:it->second){
+            auto item=b.v->type_id==LVSId::Native?b.v:b.v->clone();
+            declare(v->scope(),key,b.type,std::move(item),b.constant,b.tmp);
+        }
+        return v;
+    }
+}
+auto add=[&](string k,V f){declare(v->scope(),k,"any",f);};if(n=="lumlan"){add("cprint",native([](A a){{lock_guard<mutex> lock(multitasks_impl::console_mutex);for(auto&x:a)cout<<show(x);cout.flush();}return val();}));add("function",native([this](A a){return call(root->get(stringval(a.at(0))),tupleargs(a.at(1)));}));}
+else if(n=="random"){add("random",native([this](A){return num(generate_canonical<double,53>(rng));}));add("randint",native([this](A a){auto x=asint(a.at(0)),y=asint(a.at(1));if(y<x)throw Error("empty random interval");cpp_int r=y-x;if(r==0)return integer(x);unsigned bits=boost::multiprecision::msb(r)+1;cpp_int z;do{z=0;for(unsigned i=0;i<bits;i+=64)z|=cpp_int(rng())<<i;z&=(cpp_int(1)<<bits)-1;}while(z>r);return integer(x+z);}));add("uniform",native([this](A a){double x=real(a.at(0)),y=real(a.at(1));return num(x+(y-x)*generate_canonical<double,53>(rng));}));add("seed",native([this](A a){rng.seed(static_cast<uint64_t>(small(a.at(0))));return val();}));add("choice",native([this](A a){auto r=iterable(a.at(0));if(r.empty())throw Error("empty choice");return r[uniform_int_distribution<size_t>(0,r.size()-1)(rng)];}));add("shuffle",native([this](A a){auto r=a.at(0);if(r->k()!="lst")throw Error("expected lst");shuffle(r->a().begin(),r->a().end(),rng);return val();}));for(string k:{"choices","sample"})add(k,native([this,k](A a){auto r=iterable(a.at(0));auto count=a.size()>1?small(a[1]):1;if(count<0||(k=="sample"&&size_t(count)>r.size())||(count&&r.empty()))throw Error("invalid sample size");A b;if(k=="sample"){shuffle(r.begin(),r.end(),rng);b.assign(r.begin(),r.begin()+count);}else {multitasks_impl::memory_preflight(static_cast<size_t>(count),sizeof(V));for(long long j=0;j<count;j++){task_control::tick();b.push_back(r[uniform_int_distribution<size_t>(0,r.size()-1)(rng)]);}}return arr(b);}));}
+else if(n=="time"){auto steady=[](){return chrono::duration<double>(chrono::steady_clock::now().time_since_epoch()).count();};add("time",native([](A){return num(chrono::duration<double>(chrono::system_clock::now().time_since_epoch()).count());}));add("start",native([steady](A){return num(steady());}));add("end",native([steady](A a){return num(steady()-real(a.at(0)));}));for(string k:{"wait","sleep"})add(k,native([](A a){double x=real(a.at(0));if(x<0||!isfinite(x))throw Error("invalid duration");task_control::sleep(x);return val();}));for(string k:{"date","datetime"})add(k,native([k](A){lock_guard<mutex> lock(multitasks_impl::calendar_mutex);auto t=chrono::system_clock::to_time_t(chrono::system_clock::now());ostringstream s;s<<put_time(localtime(&t),k=="date"?"%Y-%m-%d":"%Y-%m-%dT%H:%M:%S");return text(s.str());}));}
+else if(n=="math"){double pi=acos(-1.0);add("pi",num(pi));add("e",num(exp(1.0)));add("tau",num(2*pi));add("inf",num(INFINITY));add("nan",num(NAN));map<string,double(*)(double)> f={{"sqrt",sqrt},{"cbrt",cbrt},{"sin",sin},{"cos",cos},{"tan",tan},{"asin",asin},{"acos",acos},{"atan",atan},{"sinh",sinh},{"cosh",cosh},{"tanh",tanh},{"asinh",asinh},{"acosh",acosh},{"atanh",atanh},{"log2",log2},{"log10",log10},{"log1p",log1p},{"exp",exp},{"exp2",exp2},{"expm1",expm1},{"fabs",fabs},{"gamma",tgamma},{"lgamma",lgamma},{"erf",erf},{"erfc",erfc}};for(auto&[k,fn]:f)add(k,native([fn](A a){return num(fn(real(a.at(0))));}));map<string,double(*)(double,double)> g={{"pow",pow},{"atan2",atan2},{"fmod",fmod},{"remainder",remainder},{"copysign",copysign},{"nextafter",nextafter}};for(auto&[k,fn]:g)add(k,native([fn](A a){return num(fn(real(a.at(0)),real(a.at(1))));}));for(string k:{"ceil","floor","trunc"})add(k,native([k](A a){double x=real(a.at(0));if(!isfinite(x))throw Error("nonfinite number");return integer(cpp_int(k=="ceil"?ceil(x):k=="floor"?floor(x):trunc(x)));}));add("log",native([](A a){double x=log(real(a.at(0)));return num(a.size()>1?x/log(real(a[1])):x);}));add("degrees",native([pi](A a){return num(real(a.at(0))*180/pi);}));add("radians",native([pi](A a){return num(real(a.at(0))*pi/180);}));add("factorial",native([](A a){auto n=asint(a.at(0));if(n<0)throw Error("negative factorial");cpp_int r=1;for(cpp_int i=2;i<=n;i++){task_control::tick();r*=i;if(multitasks_impl::active_memory_budget)multitasks_impl::memory_preflight((boost::multiprecision::msb(r)/8)+1);}return integer(r);}));add("isqrt",native([](A a){auto n=asint(a.at(0));if(n<0)throw Error("negative isqrt");return integer(boost::multiprecision::sqrt(n));}));for(string k:{"gcd","lcm"})add(k,native([k](A a){cpp_int r=k=="gcd"?0:1;for(auto&v:a){cpp_int x=asint(v);if(x<0)x=-x;cpp_int p=r,q=x;while(q!=0){task_control::tick();cpp_int t=p%q;p=q;q=t;}if(k=="gcd")r=p;else if(p==0)r=0;else r=r/p*x;}return integer(r);}));for(string k:{"comb","perm"})add(k,native([k](A a){cpp_int n=asint(a.at(0)),m=a.size()>1?asint(a[1]):n;if(n<0||m<0)throw Error("invalid count");if(m>n)return integer(0);cpp_int r=1;for(cpp_int j=0;j<m;j++){task_control::tick();r*=n-j;if(k=="comb")r/=j+1;if(multitasks_impl::active_memory_budget)multitasks_impl::memory_preflight((boost::multiprecision::msb(r)/8)+1);}return integer(r);}));for(string k:{"isfinite","isinf","isnan","isncv"})add(k,native([k](A a){auto v=a.at(0);if(k=="isncv")return make_lumino_bool(is_ncv(v));if(v->is_integer())return make_lumino_bool(k=="isfinite");double x=real(v);return make_lumino_bool(k=="isfinite"?isfinite(x):k=="isinf"?isinf(x):isnan(x));}));add("isclose",native([](A a){double x=real(a.at(0)),y=real(a.at(1));return make_lumino_bool(x==y||(isfinite(x)&&isfinite(y)&&abs(x-y)<=1e-9*max(abs(x),abs(y))));}));add("prod",native([](A a){V r=integer(1);for(auto&x:iterable(a.at(0)))r=op("*",r,x);return r;}));add("fsum",native([](A a){long double r=0;for(auto&x:iterable(a.at(0)))r+=real(x);return num(double(r));}));add("sumprod",native([](A a){auto x=iterable(a.at(0)),y=iterable(a.at(1));if(x.size()!=y.size())throw Error("length mismatch");V r=integer(0);for(size_t i=0;i<x.size();i++)r=op("+",r,op("*",x[i],y[i]));return r;}));add("fma",native([](A a){return num(fma(real(a.at(0)),real(a.at(1)),real(a.at(2))));}));add("hypot",native([](A a){double r=0;for(auto&v:a)r=hypot(r,real(v));return num(r);}));add("dist",native([](A a){auto x=iterable(a.at(0)),y=iterable(a.at(1));if(x.size()!=y.size())throw Error("length mismatch");double r=0;for(size_t i=0;i<x.size();i++)r=hypot(r,real(x[i])-real(y[i]));return num(r);}));add("frexp",native([](A a){int e;double x=frexp(real(a.at(0)),&e);return arr({num(x),integer(e)},"tuple");}));add("ldexp",native([](A a){return num(ldexp(real(a.at(0)),int(small(a.at(1)))));}));add("modf",native([](A a){double i;double r=modf(real(a.at(0)),&i);return arr({num(r),num(i)},"tuple");}));add("ulp",native([](A a){double x=abs(real(a.at(0)));return num(nextafter(x,INFINITY)-x);}));}
 else if(n=="OS"){for(auto& entry:os_functions())add(entry.first,entry.second);}
 else if(n=="filemgr"){for(auto& entry:filemgr_functions())add(entry.first,entry.second);}
 else if(n=="smanip"){}
@@ -417,6 +458,17 @@ else if(n=="rescon"){
     add("is_initialized",native([this](A a){rescon_impl::arity(a,1);auto i=modules.find(stringval(a[0]));return make_lumino_bool(i!=modules.end()&&i->second->ready());}));
 }
 else {throw Error("unknown native module "+n);}
+if(worker_shell&&cacheable_worker_module(n)){
+    map<string,Binding> prepared;
+    for(auto& [key,b]:v->scope()->data){
+        // Native wrappers are not mutable through the isolated Lumino API;
+        // mutable scalar constants must never be exposed from the template.
+        if(b.v->type_id==LVSId::Native)prepared.emplace(key,b);
+        else if(b.v->type_id==LVSId::Float){auto fresh=b;fresh.v=b.v->clone();prepared.emplace(key,std::move(fresh));}
+        else {prepared.clear();break;} // future unsupported member: no cache
+    }
+    if(!prepared.empty())worker_module_templates.emplace(n,std::move(prepared));
+}
 return v;}
 #if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
 #pragma GCC pop_options
@@ -747,6 +799,7 @@ void blockrun(const lvm::P& p,S parent){
     auto s=scope(parent);try{execute_statement(p,s);}catch(...){s->cleanup();throw;}s->cleanup();
 }
 string loop(const lvm::P& p,S s,const string& k,bool reuse=false){
+    task_control::tick();
     try{execute_statement(p,s);}catch(Jump& j){if(!reuse)s->cleanup();if((j.target.empty()||j.target==k)&&(j.k=="break"||j.k=="continue"))return j.k;throw;}catch(...){if(!reuse)s->cleanup();throw;}if(!reuse)s->cleanup();return "";
 }
 // A dynamic temporary retains the original boxed value when loaded, so
@@ -822,6 +875,7 @@ V register_execute(const lvm::P& p,const S& s,const V* locals,size_t count,bool 
     ++lvm_register_execs;
     size_t pc=0;
     while(pc<p->ins.size()){
+        task_control::tick();
         const auto& i=p->ins[pc++];++lvm_instructions;if(i.line)line=i.line;
         switch(i.op){
         case O::Const:stack.emplace_back(i.constant);break;
@@ -949,6 +1003,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
         }else stack.push_back(call(f,std::move(args)));
     };
     for(;;){
+        task_control::tick();
         if(pc>=p->ins.size()){
             if(active_fn){if(complete(val()))continue;return stack.back();}
             break;
@@ -1122,7 +1177,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
         case O::Try:{
             auto final=i.count?i.blocks.back():nullptr;
             try{try{blockrun(i.blocks[0],s);}catch(const exception& e){bool handled=false;for(size_t j=0;j<i.names.size();j++){auto& t=i.names[j];if(t.empty()||t=="LuminoError"||t=="Exception"||string(e.what()).rfind(t+":",0)==0){blockrun(i.blocks[j+1],s);handled=true;break;}}if(!handled)throw;}}
-            catch(...){if(final)blockrun(final,s);throw;}if(final)blockrun(final,s);break;
+            catch(const task_control::Cancelled&){throw;}catch(const multitasks_impl::MemoryLimitExceeded&){throw;}catch(...){if(final)blockrun(final,s);throw;}if(final)blockrun(final,s);break;
         }
         case O::WebBlock:{auto e=pop();if(!extensions.count("lumWebsite"))throw Error("component block requires lumWebsite");auto ext=extensions.at("lumWebsite");if(!ext->enter||!ext->leave)throw Error("component block unavailable");ext->enter(e);try{blockrun(i.blocks[0],s);}catch(...){ext->leave();throw;}ext->leave();break;}
         case O::Nop:break;
@@ -1132,6 +1187,31 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
 }
 // AST is accepted only at the compilation boundary.
 void run(N n,S s){auto p=lvm::Compiler().block(n);n.reset();execute_statement(p,s);gc_maybe();}
+};
+// The lease is scoped to a single task. On errors, including partial setup,
+ // it dismantles the task context before the pool publishes completion.
+struct WorkerRuntimeLease {
+    static unique_ptr<Runtime>& cache(){static thread_local unique_ptr<Runtime> holder;return holder;}
+    unique_ptr<Runtime> fresh;
+    Runtime* current=nullptr;
+    bool reused=false;
+    WorkerRuntimeLease(const fs::path& source,const fs::path& base,bool typed){
+        const char* mode=std::getenv("LUMINO_MULTITASKS_RUNTIME_REUSE");
+        if(mode&&string(mode)=="0"){fresh=make_unique<Runtime>(source,base,typed);current=fresh.get();return;}
+        auto& holder=cache();
+        if(!holder)holder=make_unique<Runtime>(Runtime::WorkerTag{});
+        reused=true;current=holder.get();
+        try{current->begin_worker(source,base,typed);}catch(...){current->end_worker();holder.reset();throw;}
+    }
+    WorkerRuntimeLease(const WorkerRuntimeLease&)=delete;
+    WorkerRuntimeLease& operator=(const WorkerRuntimeLease&)=delete;
+    Runtime& get(){return *current;}
+    ~WorkerRuntimeLease(){
+        if(!reused)return;
+        current->end_worker();
+        try{static thread_local random_device entropy;current->rng.seed(entropy());}
+        catch(...){cache().reset();} // discard shell if a fresh seed cannot be established
+    }
 };
 V Runtime::multitask_create(A a){
     using namespace multitasks_impl;
@@ -1176,14 +1256,18 @@ V Runtime::multitask_start(A a){
     auto& t=tasks->get(small(a[0]));
     if(t.state.load()!=State::Created)throw Error("multitasks: task already started or cancelled");
     (void)clvs_hash_enabled();(void)dict_snapshot_keys();
+    t.control.deadline=t.timeout_seconds>0?task_control::Clock::now()+chrono::duration_cast<task_control::Clock::duration>(chrono::duration<double>(t.timeout_seconds)):task_control::Clock::time_point::max();
     t.state.store(State::Running);
     try{
         tasks->pool.submit(t,[&t,src=source,bin=base,typed=vm_enabled,channels=&tasks->channels]{
             worker=true;current_id=t.id;worker_channels=channels;
+            active_memory_budget=t.memory.limit?&t.memory:nullptr;
             State terminal=State::Failed;
+            task_control::current=&t.control;task_control::ticks=0;
             try{
+                task_control::poll();
                 {
-                    Runtime r(src,bin,typed);
+                    WorkerRuntimeLease lease(src,bin,typed); Runtime& r=lease.get();
                     auto input=std::move(t.input);
                     DataCopy values;
                     for(auto& [name,b]:input->data)r.root->data[name]={values.copy(b.v),b.type,b.constant,b.tmp};
@@ -1193,13 +1277,20 @@ V Runtime::multitask_start(A a){
                     }
                     for(auto& f:input->functions)r.root->data[f.alias]={r.functionv(f.fn,r.root),"any",false,false};
                     A args;for(auto& x:input->args)args.push_back(values.copy(x));
+                    if(active_memory_budget)memory_checkpoint(true,arr(args,"tuple"));
                     auto result=r.call(r.root->get(input->name),std::move(args));
+                    task_control::poll();
+                    memory_checkpoint(true,result);
                     {NoGC detached;DataCopy output;t.result=output.copy(result);}
                 }
                 terminal=State::Done;
-            }catch(const Exit& e){t.error="multitasks: worker exit("+to_string(e.code)+")";}
+            }catch(const task_control::Cancelled& e){terminal=State::Cancelled;t.error=task_control::message(e.reason);t.input.reset();}
+            catch(const MemoryLimitExceeded&){t.result.reset();t.input.reset();t.error="multitasks: worker memory limit exceeded ("+to_string(t.memory.limit)+" bytes; estimated "+to_string(t.memory.usage.load())+")";}
+            catch(const Exit& e){t.error="multitasks: worker exit("+to_string(e.code)+")";}
             catch(const exception& e){t.error=e.what();}
             catch(...){t.error="multitasks: unknown worker error";}
+            active_memory_budget=nullptr;
+            task_control::current=nullptr;task_control::ticks=0;
             // Runtime teardown has collected its cycles. A pooled OS thread
             // must not carry a previous Runtime's weak GC registry, depth,
             // or current-task identity into its next scheduled job.
@@ -1217,18 +1308,27 @@ V Runtime::multitask_start(A a){
 }
 void Runtime::multitask_module(const function<void(string,V)>& add){
     using namespace multitasks_impl;
-    auto get=[this](const A& a)->Task&{rescon_impl::arity(a,1);if(worker||!tasks)throw Error("multitasks: no task table in this context");return tasks->get(small(a[0]));};
+    auto get=[this](const A& a)->Task&{rescon_impl::arity(a,1);if(worker||!tasks)throw Error("multitasks: no task table in this context");auto& t=tasks->get(small(a[0]));tasks->refresh(t);return t;};
+    add("setMemoryLimit",native([this](A a){rescon_impl::arity(a,2);if(worker||!tasks)throw Error("multitasks: memory limit is main-only");auto& t=tasks->get(small(a[0]));if(t.state.load()!=State::Created)throw Error("multitasks: memory limit must be set before start");auto n=asint(a[1]);if(n<0||n>numeric_limits<uint64_t>::max())throw Error("multitasks: invalid memory limit");t.memory.limit=n.convert_to<uint64_t>();return val();}));
+    add("memoryUsage",native([get](A a){return integer(cpp_int(get(a).memory.usage.load()));}));
+    add("memoryPeak",native([get](A a){return integer(cpp_int(get(a).memory.peak.load()));}));
     add("thread",native([this](A a){return multitask_create(std::move(a));}));
     add("start",native([this](A a){return multitask_start(std::move(a));}));
-    add("join",native([get](A a){auto& t=get(a);if(t.state.load()==State::Created)throw Error("multitasks: task not started");t.join();return val();}));
+    add("join",native([this,get](A a){auto& t=get(a);if(t.state.load()==State::Created)throw Error("multitasks: task not started");tasks->wait(t);return val();}));
     add("joinAll",native([this](A a){rescon_impl::arity(a,0);if(worker)throw Error("multitasks: nested tasks unavailable");if(tasks)tasks->join_all();return val();}));
     add("status",native([get](A a){return text(status(get(a).state.load()));}));
     add("isAlive",native([get](A a){return make_lumino_bool(get(a).state.load()==State::Running);}));
-    add("result",native([get](A a){auto& t=get(a);auto st=t.state.load();if(st==State::Failed)throw Error("multitasks: "+t.error);if(st!=State::Done)throw Error("multitasks: result unavailable");DataCopy c;return c.copy(t.result);}));
-    add("getError",native([get](A a){auto& t=get(a);return text(t.state.load()==State::Failed?t.error:"");}));
-    add("stop",native([get](A a){auto& t=get(a);if(t.state.load()!=State::Created)return make_lumino_bool(false);t.input.reset();t.state.store(State::Cancelled);return make_lumino_bool(true);}));
+    add("result",native([get](A a){auto& t=get(a);auto st=t.state.load();if(st==State::Failed||st==State::Cancelled)throw Error("multitasks: "+t.error);if(st!=State::Done)throw Error("multitasks: result unavailable");DataCopy c;return c.copy(t.result);}));
+    add("getError",native([get](A a){auto& t=get(a);auto st=t.state.load();return text((st==State::Failed||st==State::Cancelled)?t.error:"");}));
+    add("stop",native([this,get](A a){auto& t=get(a);return make_lumino_bool(tasks->stop(t));}));
+    add("setTimeout",native([this](A a){
+        rescon_impl::arity(a,2);if(worker||!tasks)throw Error("multitasks: task table unavailable");
+        auto& t=tasks->get(small(a[0]));if(t.state.load()!=State::Created)throw Error("multitasks: set timeout before start");
+        auto seconds=real(a[1]);if(!isfinite(seconds)||seconds<0||seconds>86400)throw Error("multitasks: timeout must be 0..86400 seconds");
+        t.timeout_seconds=seconds;return val();
+    }));
     add("release",native([this,get](A a){auto& t=get(a);if(t.state.load()==State::Running)throw Error("multitasks: task still running");t.join();tasks->tasks.erase(t.id);return val();}));
-    add("active",native([this](A a){rescon_impl::arity(a,0);A out;if(tasks)for(auto& [id,t]:tasks->tasks)if(t->state.load()==State::Running)out.push_back(integer(id));return arr(out);}));
+    add("active",native([this](A a){rescon_impl::arity(a,0);A out;if(tasks)for(auto& [id,t]:tasks->tasks){tasks->refresh(*t);if(t->state.load()==State::Running)out.push_back(integer(id));}return arr(out);}));
     add("current",native([](A a){rescon_impl::arity(a,0);return integer(current_id);}));
     add("cpu_count",native([](A a){rescon_impl::arity(a,0);return integer(max(1u,std::thread::hardware_concurrency()));}));
     add("yield",native([](A a){rescon_impl::arity(a,0);std::this_thread::yield();return val();}));
