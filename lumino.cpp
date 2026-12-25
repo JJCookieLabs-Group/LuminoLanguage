@@ -6,6 +6,8 @@
 #include "lumino_vm.hpp"
 #include "lce.hpp"
 #include "lvm_compact.hpp"
+#include <span>
+#include "lvm_local.hpp"
 #include "lvm_bytecode.hpp"
 #include "debugger.hpp"
 #include "multitasks.hpp"
@@ -293,7 +295,7 @@ struct SlotCacheGuard {
     SlotCacheGuard(const SlotCacheGuard&)=delete;
     SlotCacheGuard& operator=(const SlotCacheGuard&)=delete;
 };
-struct Runtime{unique_ptr<multitasks_impl::Manager> tasks;rescon_impl::Controller resources;SlotCache* active_bindings=nullptr;uint64_t lvm_slot_hits=0,lvm_slot_misses=0,lvm_register_execs=0,lvm_register_calls=0,lvm_register_ops=0;bool vm_enabled;uint64_t vm_loops=0,lvm_instructions=0,lvm_generic_loops=0,lvm_fast_calls=0,lvm_tight_loops=0;map<string,shared_ptr<NativeModule>> extensions;S root;map<string,V> modules;set<string> loading;fs::path source,base;mt19937_64 rng{random_device{}()};int line=0;// A pooled worker shell retains only audited native function templates.
+struct Runtime{unique_ptr<multitasks_impl::Manager> tasks;V local_builtin_set;uint64_t lvm_local_calls=0,lvm_local_ops=0,lvm_local_call_loops=0;bool lvm_local_enabled=true;rescon_impl::Controller resources;SlotCache* active_bindings=nullptr;uint64_t lvm_slot_hits=0,lvm_slot_misses=0,lvm_register_execs=0,lvm_register_calls=0,lvm_register_ops=0;bool vm_enabled;uint64_t vm_loops=0,lvm_instructions=0,lvm_generic_loops=0,lvm_fast_calls=0,lvm_tight_loops=0;map<string,shared_ptr<NativeModule>> extensions;S root;map<string,V> modules;set<string> loading;fs::path source,base;mt19937_64 rng{random_device{}()};int line=0;// A pooled worker shell retains only audited native function templates.
     // Every task gets fresh root/module wrappers/scopes, a fresh RNG seed,
     // a new resource epoch, and zeroed execution counters.
     bool worker_shell=false;
@@ -301,20 +303,20 @@ struct Runtime{unique_ptr<multitasks_impl::Manager> tasks;rescon_impl::Controlle
     map<string,map<string,Binding>> worker_module_templates;
     struct WorkerTag{};
     explicit Runtime(WorkerTag):vm_enabled(false),worker_shell(true){}
-    Runtime(fs::path s,fs::path b,bool typed=lumino_vm::enabled()):vm_enabled(typed),source(s),base(b){lvs_gc_enabled=!clvs_external_native;root=scope();builtins(root);}
+    Runtime(fs::path s,fs::path b,bool typed=lumino_vm::enabled()):vm_enabled(typed),source(s),base(b){const char* q=std::getenv("LUMINO_LVM_LOCAL");lvm_local_enabled=!q||string(q)!="0";lvs_gc_enabled=!clvs_external_native;root=scope();builtins(root);}
     ~Runtime(){tasks.reset();if(lvs_gc_enabled&&(root||!modules.empty())){root.reset();modules.clear();try{gc_collect();}catch(...){}}}
     void begin_worker(const fs::path& s,const fs::path& b,bool typed){
         vm_enabled=typed;source=s;base=b;resources=rescon_impl::Controller{};
         active_bindings=nullptr;line=0;
         lvm_slot_hits=lvm_slot_misses=lvm_register_execs=lvm_register_calls=lvm_register_ops=0;
-        vm_loops=lvm_instructions=lvm_generic_loops=lvm_fast_calls=lvm_tight_loops=0;
+        vm_loops=lvm_instructions=lvm_generic_loops=lvm_fast_calls=lvm_tight_loops=0;lvm_local_calls=lvm_local_ops=lvm_local_call_loops=0;
         lvs_gc_enabled=!clvs_external_native;root=scope();builtins(root);
     }
     void end_worker() noexcept {
         tasks.reset();root.reset();modules.clear();loading.clear();extensions.clear();
         active_bindings=nullptr;source.clear();base.clear();line=0;
         lvm_slot_hits=lvm_slot_misses=lvm_register_execs=lvm_register_calls=lvm_register_ops=0;
-        vm_loops=lvm_instructions=lvm_generic_loops=lvm_fast_calls=lvm_tight_loops=0;
+        vm_loops=lvm_instructions=lvm_generic_loops=lvm_fast_calls=lvm_tight_loops=0;lvm_local_calls=lvm_local_ops=lvm_local_call_loops=0;
         if(lvs_gc_enabled)try{gc_collect();}catch(...){}
         // Do not retain the last task's RNG state. Re-seeding once here
         // prepares fresh independent entropy for the next task.
@@ -351,7 +353,7 @@ struct Runtime{unique_ptr<multitasks_impl::Manager> tasks;rescon_impl::Controlle
             }
         }
         auto b=iterable(a[0]);for(auto&x:b)clvs_set_add(r,x);return r;
-    }A b=a.empty()?A{}:iterable(a[0]);if(n=="bytes")for(auto&x:b)check(x,"byte");return arr(b,n);}));if(worker_shell)worker_builtins=s->data;}
+    }A b=a.empty()?A{}:iterable(a[0]);if(n=="bytes")for(auto&x:b)check(x,"byte");return arr(b,n);}));local_builtin_set=s->data.at("set").v;if(worker_shell)worker_builtins=s->data;}
 V functionv(const shared_ptr<lvm::Function>& f,S s){
     auto v=val(f->cls?"class":"function");v->s()=f->name;v->bytecode()=f;v->scope()=s;return v;
 }
@@ -389,6 +391,10 @@ V call(V f,A a){
         if(def->compact_call->recursive){guarded=false;for(auto p=f->scope();p;p=p->parent()){
             auto it=p->data.find(def->name);if(it!=p->data.end()){guarded=it->second.v==f;break;}if(p->resolver)break;}}
         int64_t result;if(guarded&&lce::execute(*def->compact_call,a,result)){++lvm_fast_calls;return integer_small(result);}
+    }
+    if(vm_enabled&&lvm_local_enabled&&!clvs_external_native&&!task_control::current&&!lumino_debug::active()&&def->local_code&&a.size()==def->params.size()){
+        boost::container::small_vector<const Value*,16> seen;
+        if(local_guard(f,seen)){++lvm_local_calls;++lvm_fast_calls;return execute_local(f,std::span<const V>(a.data(),a.size()));}
     }
     if(!lumino_debug::active()&&def->virtual_body)return execute(def->virtual_body,virtual_scope(f,a),{},false,nullptr,def);
     if(!lumino_debug::active()&&can_register_call(f,a.size()))return register_call(f,a.data(),a.size());
@@ -482,6 +488,9 @@ else if(n=="rescon"){
     add("lvm_slot_hits",native([this](A a){rescon_impl::arity(a,0);return integer(lvm_slot_hits);}));
     add("lvm_slot_misses",native([this](A a){rescon_impl::arity(a,0);return integer(lvm_slot_misses);}));
     add("lvm_fast_calls",native([this](A a){rescon_impl::arity(a,0);return integer(lvm_fast_calls);}));
+    add("lvm_local_calls",native([this](A a){rescon_impl::arity(a,0);return integer(lvm_local_calls);}));
+    add("lvm_local_ops",native([this](A a){rescon_impl::arity(a,0);return integer(lvm_local_ops);}));
+    add("lvm_local_call_loops",native([this](A a){rescon_impl::arity(a,0);return integer(lvm_local_call_loops);}));
     add("lvm_register_execs",native([this](A a){rescon_impl::arity(a,0);return integer(lvm_register_execs);}));
     add("lvm_register_calls",native([this](A a){rescon_impl::arity(a,0);return integer(lvm_register_calls);}));
     add("lvm_register_ops",native([this](A a){rescon_impl::arity(a,0);return integer(lvm_register_ops);}));
@@ -769,6 +778,7 @@ static bool generic_truth(const V& v){
     default:return truth(v);
     }
 }
+#include "lvm_local_runtime.inc"
 void generic_compound(const lvm::Instruction& i,Binding& dst,const V& rhs){
     if(dst.v->type_id==LVSId::Unset)throw Error("uninitialized variable "+i.t);
     // Reuse a scalar's allocation only if it cannot be observed by any
@@ -1120,6 +1130,15 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
             if(i.u=="direct"&&f->type_id==LVSId::Function&&!f->bytecode()->module.empty())throw Error("use pkgExtension.method(name, tuple) for package methods");
             // Pass the argument range directly from the operand stack.
             // When the typed compiler is enabled keep its existing priority.
+            if(vm_enabled&&lvm_local_enabled&&!clvs_external_native&&!task_control::current&&!lumino_debug::active()&&f->type_id==LVSId::Function&&f->bytecode()->local_code&&f->bytecode()->params.size()==i.count){
+                boost::container::small_vector<const Value*,16> seen;
+                if(local_guard(f,seen)){
+                    DepthGuard guard(call_depth,512,"Recursion limit exceeded");
+                    auto base=stack.size()-i.count;++lvm_local_calls;++lvm_fast_calls;
+                    auto result=execute_local(f,std::span<const V>(i.count?stack.data()+base:nullptr,i.count));
+                    stack.resize(base);stack.push_back(std::move(result));break;
+                }
+            }
             if(!lumino_debug::active()&&can_register_call(f,i.count)&&(!vm_enabled||!f->bytecode()->compact_call)){
                 DepthGuard guard(call_depth,512,"Recursion limit exceeded");
                 auto base=stack.size()-i.count;
@@ -1169,6 +1188,9 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
         case O::Enum:{auto v=val("enum");v->scope()=scope();size_t j=0;for(auto& x:i.names)declare(v->scope(),x,"any",enum_value(i.t+"."+x,j++),true);declare(s,i.t,"any",v,true);break;}
         case O::IfBlock:for(size_t j=0;j<i.blocks.size();j+=2)if(!i.blocks[j]||condition(i.blocks[j],s)){blockrun(i.blocks[j+1],s);break;}break;
         case O::While:case O::For:{
+            if(i.op==O::For&&vm_enabled&&lvm_local_enabled&&!clvs_external_native&&!task_control::current&&!lumino_debug::active()&&try_local_call_loop(i,s)){
+                ++vm_loops;++lvm_tight_loops;++lvm_local_call_loops;break;
+            }
             // Typed compiler may decline; both paths execute bytecode only.
             V loop_return;
             if(vm_enabled&&!lumino_debug::active()&&i.typed_recipe&&lumino_vm::try_loop(i.typed_recipe,s,modules.count("smanip")&&modules.at("smanip")->ready(),[](const V& f)->shared_ptr<const lumino_vm::InlineFunction>{return f->bytecode()->inline_int;},&lvm_tight_loops,&loop_return)){

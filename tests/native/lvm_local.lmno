@@ -1,0 +1,220 @@
+addm //Console, math, rescon//
+#[Console, math, rescon]#.init()
+function unique(list items:(any);return:(lst)):{
+    var values:(set)=set(items)
+    list output
+    for (x:(any) in values):{output.append(x)}
+    return output
+}
+assert(unique([5,2,5,-4,2,1])==[5,2,-4,1])
+assert(unique(["a","é","a",2,2.0])==["a","é",2])
+assert(unique([])==[])
+list src=[5,3,5,4]
+var result:(lst)=unique(src)
+result.append(9)
+assert(src==[5,3,5,4])
+assert(result==[5,3,4,9])
+function copy_alias(list items:(any);return:(lst)):{
+    list original=items
+    for(x:(any) in original):{original.append(x)}
+    return original
+}
+assert(copy_alias([1,2])==[1,2,1,2])
+function choose(list items:(any);return:(any)):{
+    var values:(lst)=unique(items)
+    if(values.len()<2):{return VOID}
+    values.sort()
+    return values[values.len()-2]
+}
+assert(choose([8,1,8,2,9])==8)
+assert(choose([1,1])==VOID)
+assert(choose([])==VOID)
+assert(choose(["b","a","c"])=="b")
+assert(choose([1.5,2.0,3.0])==2.0)
+function middle(list items:(any);return:(any)):{
+    var values:(lst)=unique(items)
+    if(values.len()<3):{return VOID}
+    values.sort()
+    return values[values.len()-3]
+}
+assert(middle([5,2,7,3,7,9])==5)
+assert(middle([1,1,2])==VOID)
+assert(middle([1,2,3])==1)
+
+function strided(n:(int);return:(int)):{
+    var result:(int)=0
+    if(n%2==1):{n--}
+    for(var i:(int)=n,i>=0,i-=2):{result+=i}
+    return result
+}
+assert(strided(1000)==250500)
+assert(strided(3)==2)
+assert(strided(-2)==0)
+function wide_stride(n:(int);return:(int)):{
+    var result:(int)=9223372036854775807
+    for(var i:(int)=n,i>0,i--):{result+=i}
+    return result
+}
+assert(wide_stride(2)==9223372036854775810)
+function scan_value(n:(int);return:(int)):{
+    var bound:(int)=math.isqrt(n)
+    for(var i:(int)=3,i<=bound,i+=2):{
+        if(n%i==0):{return i}
+    }
+    return -1
+}
+assert(scan_value(15)==3)
+assert(scan_value(35)==5)
+assert(scan_value(104729)==-1)
+function scan_reverse(n:(int);return:(int)):{
+    var value:(int)=n
+    for(var j:(int)=n,j>=-4,j-=2):{
+        if(j%3==0):{return j}
+    }
+    return -999
+}
+assert(scan_reverse(7)==3)
+assert(scan_reverse(2)==0)
+assert(scan_reverse(-1)==-3)
+function scan_big(n:(int);return:(bool)):{
+    var stop:(int)=n
+    for(var i:(int)=9223372036854775806,i<=stop,i+=2):{
+        if(i==9223372036854775808):{return TRUE}
+    }
+    return FALSE
+}
+assert(scan_big(9223372036854775808)==TRUE)
+assert(scan_big(9223372036854775807)==FALSE)
+function chcount(s:(string);return:(int)):{
+    var chars:(set)=set("é中a😀")
+    var c:(int)=0
+    for(ch:(char) in s):{if(ch in chars):{c++}}
+    return c
+}
+assert(chcount("xéa😀中x")==4)
+assert(chcount("")==0)
+function chnot(s:(string);return:(int)):{
+    var chars:(string)="éa"
+    var c:(int)=0
+    for(ch:(char) in s):{if(ch NOT in chars):{c++}}
+    return c
+}
+assert(chnot("é😀a中")==2)
+function mixed_set_count(s:(string);return:(int)):{
+    var chars:(set)=set(["é",1,"a",TRUE])
+    var c:(int)=0
+    for(ch:(char) in s):{if(ch in chars):{c++}}
+    return c
+}
+assert(mixed_set_count("aé🐄1")==2)
+function loops(n:(int);return:(int)):{
+    var total:(int)=0
+    for(var i:(int)=0,i<n,i++):{
+        if(i%2==0):{continue:<"for">}
+        if(i>7):{break:<"for">}
+        total+=i
+    }
+    return total
+}
+assert(loops(20)==16)
+function helper(x:(int);return:(int)):{
+    var y:(int)=x+1
+    return y
+}
+function wrapper(x:(int);return:(int)):{
+    var sum:(int)=helper(x)
+    return sum+1
+}
+assert(wrapper(1)==3)
+var side:(int)=0
+function different(x:(int);return:(int)):{side+=1 ^call must fall back, not skip effects^
+    return x+10
+}
+helper=different
+assert(wrapper(1)==12)
+assert(side==1)
+function errorcopy(list items:(any),list into:(any);return:(lst)):{
+    var dummy:(int)=0
+    for(x:(any) in items):{into.append(x)}
+    return into
+}
+list target:(int)
+var caught:(bool)=FALSE
+try:{errorcopy([2,"bad",3],target)}except():{caught=TRUE}
+assert(caught)
+assert(target==[2])
+function inc_local(n:(int);return:(int)):{
+    var result:(int)=n+1
+    return result
+}
+var repeated:(int)=0
+for(var i:(int)=0,i<10,i++) :{repeated=inc_local(repeated)}
+assert(repeated==10)
+for(var i:(int)=8,i>=2,i-=2):{repeated=inc_local(i)}
+assert(repeated==3)
+for(var i:(int)=0,i<0,i++):{repeated=missing_function(i)}
+assert(repeated==3)
+list repeated_list=[1,2,1]
+dynamique copied=0
+for(var i:(int)=0,i<5,i++):{copied=unique(repeated_list)}
+assert(copied==[1,2])
+assert(repeated_list==[1,2,1])
+list old=[77,88]
+var old_alias:(lst)=old
+for(var i:(int)=0,i<5,i++):{old=unique(repeated_list)}
+assert(old==[1,2])
+assert(old_alias==[77,88])
+list same=[3,3,2]
+for(var i:(int)=0,i<3,i++):{same=unique(same)}
+assert(same==[3,2])
+var picked:(int)=100
+var picked_alias:(any)=picked
+list picked_input=[10,5,20,20,8]
+for(var i:(int)=0,i<6,i++):{picked=choose(picked_input)}
+assert(picked==10)
+assert(picked_alias==100)
+
+function mutate_local(list seq:(any);return:(VOID)):{var x:(int)=99;seq.append(x)}
+function native_alias(list items:(any);return:(lst)):{
+    var first:(lst)=unique(items)
+    var second:(lst)=first
+    second.append(0)
+    mutate_local(second)
+    first.sort()
+    return first
+}
+assert(native_alias([3,5,3,2])==[0,2,3,5,99])
+list cow_previous=[17,22,17,5]
+var cow_view:(lst)=cow_previous.copy()
+for(var i:(int)=0,i<5,i++):{cow_previous=unique(repeated_list)}
+assert(cow_previous==[1,2])
+assert(cow_view==[17,22,17,5])
+var unchanged:(int)=99
+list short_list=[1,1]
+var rejected:(bool)=FALSE
+try:{for(var i:(int)=0,i<4,i++):{unchanged=choose(short_list)}}except():{rejected=TRUE}
+assert(rejected)
+assert(unchanged==99)
+var global_result:(int)=0
+function captured_result(x:(int);return:(int)):{
+    var local:(int)=global_result+x
+    return local
+}
+for(var i:(int)=0,i<5,i++):{global_result=captured_result(1)}
+assert(global_result==5)
+function source_fun(x:(int);return:(int)):{
+    var y:(int)=x+1
+    return y
+}
+function call_source(x:(int);return:(int)):{
+    var result:(int)=source_fun(x)
+    return result
+}
+var rebound_error:(bool)=FALSE
+try:{for(var i:(int)=0,i<3,i++):{source_fun=call_source(i)}}except():{rebound_error=TRUE}
+assert(rebound_error)
+assert(source_fun==1)
+Console.println("LOCAL_CALL_LOOPS ",rescon.lvm_local_call_loops())
+Console.println("LOCAL_CALLS ",rescon.lvm_local_calls())
+Console.println("LOCAL_OPS ",rescon.lvm_local_ops())
+Console.println("LOCAL_REGRESSION_OK")

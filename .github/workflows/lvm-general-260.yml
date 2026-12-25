@@ -4,10 +4,15 @@ on:
     branches: [native-2.6.0-alpha2-cow]
     paths:
       - 'lumino_vm.hpp'
+      - 'lvm_local.hpp'
+      - 'lvm_local_runtime.inc'
       - 'lumino.cpp'
       - 'native_values.hpp'
       - 'native_lvs_values.hpp'
       - 'tests/native/lvm_general.lmno'
+      - 'tests/native/lvm_local.lmno'
+      - 'tests/test_lvm_local.py'
+      - 'lvm_bytecode.hpp'
       - 'tests/benchmarks/duel260.*'
       - 'tests/benchmarks/compare_duel260.py'
       - '.github/workflows/lvm-general-260.yml'
@@ -28,6 +33,10 @@ jobs:
         with:
           ref: 67025965ac2e0197553a1638e8db940b66bc74ff
           path: baseline
+      - uses: actions/checkout@v4
+        with:
+          ref: bc66221348f87cf2d3729012efb0b3dbc250d2a4
+          path: baseline-stage1
       - name: Linux dependencies
         if: runner.os == 'Linux'
         run: |
@@ -53,7 +62,9 @@ jobs:
           ctest --test-dir build --output-on-failure
           cmake -S baseline -B baseline/build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build baseline/build --target lumino --parallel 1
-          python3 tests/benchmarks/compare_duel260.py baseline/build/lumino build/lumino duel-results
+          cmake -S baseline-stage1 -B baseline-stage1/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build baseline-stage1/build --target lumino --parallel 1
+          python3 tests/benchmarks/compare_duel260.py baseline/build/lumino build/lumino duel-results --intermediate baseline-stage1/build/lumino
       - name: Windows tests and duel
         if: runner.os == 'Windows'
         shell: msys2 {0}
@@ -64,7 +75,9 @@ jobs:
           ctest --test-dir build --output-on-failure
           cmake -S baseline -B baseline/build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build baseline/build --target lumino --parallel 1
-          python tests/benchmarks/compare_duel260.py baseline/build/lumino.exe build/lumino.exe duel-results
+          cmake -S baseline-stage1 -B baseline-stage1/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build baseline-stage1/build --target lumino --parallel 1
+          python tests/benchmarks/compare_duel260.py baseline/build/lumino.exe build/lumino.exe duel-results --intermediate baseline-stage1/build/lumino.exe
           cmake --install build --prefix dist
       - uses: actions/upload-artifact@v4
         if: always()
