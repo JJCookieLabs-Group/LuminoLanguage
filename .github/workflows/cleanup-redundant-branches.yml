@@ -1,0 +1,71 @@
+name: Archive and remove redundant benchmark branches
+on:
+  push:
+    branches: [benchmark-general-2.5.11-32]
+    paths: ['.github/workflows/cleanup-redundant-branches.yml']
+permissions:
+  contents: write
+  pull-requests: read
+jobs:
+  cleanup:
+    if: github.repository == 'JJCookieLabs-Group/LuminoLanguage' && github.ref == 'refs/heads/benchmark-general-2.5.11-32'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Preserve history then remove exact verified branch heads
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          keep=benchmark-general-2.5.11-32
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          current=$(git rev-parse HEAD)
+          test "$current" = "$(git rev-parse "refs/remotes/origin/$keep")"
+          cat > /tmp/cleanup-branches.txt <<'REFS'
+          audit-2.5.5-extreme 10229004c72e5d5fd3c54b453b72e247606bedb3
+          audit-2.6.0-alpha2-cookie 373f006ac8e59846a90344905707f1a0befdce13
+          benchmark-collection-diagnosis 5752fcc9a2d8bae51c6f3199fa07ca4ab8419420
+          benchmark-full-2.5.12 ff0260813aa652b19189724ae6f7f4d9c3461ce5
+          benchmark-general-2.5.10-32 afeaedf1186748622c7678b55e668df3f1c60856
+          benchmark-general-2.5.6-32 6c5a84d05539567cf4d75263dcd9ea78d45f6743
+          benchmark-ram-2.5.6-31 8ca66b8c1519accc315b9ac47907f3ce81513294
+          benchmark-source-2455 a3b647255969198d478df20032331700602a99e7
+          edge-audit-2.5.2 06c9f7313fa32bc4a1aeef4f5359ca8a11a084e5
+          perf-audit-2.5.1 143cf6cad45fb5478c49560746c019e8563db92b
+          REFS
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq '.[] | .head.ref, .base.ref' > /tmp/open-pr-branches.txt
+          parents=(-p "$current")
+          leases=("--force-with-lease=refs/heads/$keep:$current")
+          deletes=()
+          while read -r branch expected; do
+            actual=$(git rev-parse "refs/remotes/origin/$branch")
+            test "$actual" = "$expected" || { echo "Ref moved: $branch"; exit 1; }
+            if grep -Fxq "$branch" /tmp/open-pr-branches.txt; then
+              echo "Open PR uses $branch; refusing cleanup"
+              exit 1
+            fi
+            parents+=(-p "$actual")
+            leases+=("--force-with-lease=refs/heads/$branch:$actual")
+            deletes+=(":refs/heads/$branch")
+            printf 'VERIFIED %s %s\n' "$branch" "$actual"
+          done < /tmp/cleanup-branches.txt
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          tree=$(git rev-parse 'HEAD^{tree}')
+          archive=$(git commit-tree "$tree" "${parents[@]}" -m 'Preserve the retired benchmark and audit branch histories')
+          while read -r branch expected; do
+            git merge-base --is-ancestor "$expected" "$archive"
+          done < /tmp/cleanup-branches.txt
+          # A single atomic receive either retains all histories and removes all exact
+          # old refs, or changes nothing. No force on unrelated refs.
+          git push --atomic "${leases[@]}" origin "$archive:refs/heads/$keep" "${deletes[@]}"
+          test "$archive" = "$(git ls-remote --heads origin "refs/heads/$keep" | cut -f1)"
+          while read -r branch expected; do
+            test -z "$(git ls-remote --heads origin "refs/heads/$branch")" || { echo "Still present: $branch"; exit 1; }
+            printf 'DELETED %s (archived %s)\n' "$branch" "$expected"
+          done < /tmp/cleanup-branches.txt
+          printf 'CLEANUP_COMPLETE archive=%s\n' "$archive"
