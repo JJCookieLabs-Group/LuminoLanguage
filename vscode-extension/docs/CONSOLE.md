@@ -1,4 +1,4 @@
-# Console (2.6 alpha2)
+# Console (2.6.0)
 
 Import `addm //Console//` and initialize `Console.init()`.
 

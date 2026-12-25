@@ -116,24 +116,32 @@ jobs:
         run: |
           python tests/test_console_alpha2.py dist/lumino.exe
           if ($LASTEXITCODE -ne 0) { throw 'Console tests failed' }
-      - name: Test VS Code single-file execution
+      - name: Test thin VS Code manifest
         shell: pwsh
         run: node scripts/test_vscode_single_file.js
+      - name: Test external-runtime debugger
+        shell: pwsh
+        run: node scripts/test_lumino_debug_adapter.js dist/lumino.exe
       - name: Test alpha2 source scaffolds and LPM
         shell: pwsh
         run: node scripts/test_alpha2_tools.js dist/lumino.exe dist/lpm.exe
-      - name: Package tested VS Code extension
-        shell: pwsh
-        run: |
-          python scripts/package_vsix.py dist lumino-syntax-2.6.0-alpha2.vsix
-          if ($LASTEXITCODE -ne 0) { throw 'VSIX packaging failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-VSIX-2.6.0-alpha2-windows-x64
-          path: lumino-syntax-2.6.0-alpha2.vsix
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Lumino-2.6.0-alpha2-windows-x64
+          name: Lumino-2.6.0-windows-x64
           path: dist/
 
+  vsix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check language manifest and debugger contract
+        run: |
+          node scripts/test_vscode_single_file.js
+          node scripts/test_lumino_debug_adapter.js
+      - name: Package platform-neutral extension (no engine build)
+        run: python3 scripts/package_vsix.py lumino-syntax-2.6.0.vsix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumino-VSIX-2.6.0
+          path: lumino-syntax-2.6.0.vsix
+          if-no-files-found: error

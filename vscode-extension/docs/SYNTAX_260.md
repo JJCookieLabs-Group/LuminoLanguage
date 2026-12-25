@@ -1,4 +1,4 @@
-# Lumino 2.6.0-alpha2 syntax preview
+# Lumino 2.6.0 syntax preview
 
 ```lumino
 addm //Console, pkgExtension//

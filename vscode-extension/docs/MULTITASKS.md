@@ -1,4 +1,4 @@
-# Lumino 2.6.0-alpha2 — multitasks
+# Lumino 2.6.0 — multitasks
 
 Experimental built-in native threads. Import and initialize with `addm //multitasks//` and `multitasks.init()`. No OS worker is created until start; an available pool thread is reused. The 2.5.13 engine remains the base.
 
@@ -95,7 +95,7 @@ still deadlock. Increase the pool limit for communicating worker groups
 or coordinate bounded/nonblocking exchanges. Nothing automatically
 cancels a running worker when a channel closes.
 
-## Extended copy-on-write snapshots (2.6.0 alpha2)
+## Extended copy-on-write snapshots (2.6.0)
 
 Long strings (at least 256 bytes) keep an immutable, reference-counted UTF-8 payload across snapshot and result copies. The source retains its ordinary buffer; transferred wrappers can read their shared immutable bytes. Internal in-place append and the legacy SDK mutable-reference accessor detach. Short strings remain cheap inline copies.
 

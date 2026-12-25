@@ -1,4 +1,4 @@
-## 2.6.0-alpha2
+## 2.6.0
 
 ### Experimental COW branch updates
 

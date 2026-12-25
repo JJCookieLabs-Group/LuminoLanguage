@@ -1,4 +1,4 @@
-# Lumino 2.6.0-alpha2
+# Lumino 2.6.0
 
 The preview syntax is described in [SYNTAX_260.md](SYNTAX_260.md) and [CONSOLE.md](CONSOLE.md). The following reference describes 2.5 syntax; legacy scripts require `LUMINO_LEGACY=1` until migrated.
 

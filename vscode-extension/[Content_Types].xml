@@ -5,10 +5,4 @@
   <Default Extension="js" ContentType="application/javascript" />
   <Default Extension="png" ContentType="image/png" />
   <Default Extension="md" ContentType="text/markdown" />
-  <Default Extension="py" ContentType="text/plain" />
-  <Default Extension="lmno" ContentType="text/plain" />
-  <Default Extension="exe" ContentType="application/octet-stream" />
-  <Default Extension="dll" ContentType="application/octet-stream" />
-  <Default Extension="hpp" ContentType="text/plain" />
-  <Default Extension="lmpkg" ContentType="application/json" />
 </Types>

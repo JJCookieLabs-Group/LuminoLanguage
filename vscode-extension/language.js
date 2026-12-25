@@ -7,7 +7,7 @@ function conversionItems(){return [{name:'smanip',kind:'member',doc:'Integrated 
 function isString(source,name){return [...source.matchAll(/\bvar\s+([A-Za-z_]\w*)\s*:\s*\((?:const\s+|tmp\s+|global\s+)*(?:string|str)\)/g)].some(m=>m[1]===name)||[...source.matchAll(/\bvar\s+([A-Za-z_]\w*)\s*=\s*["']/g)].some(m=>m[1]===name);}
 function candidates(source,prefix,local={}){
  const map=aliases(source),names=[...new Set([...Object.keys(modules).filter(x=>!x.includes('.')&&x!=='lumlan'),...Object.keys(local)])];
- const entry=(name,mod)=>({name,kind:'member',doc:docs[`${mod}.${name}`]||`${mod}.${name} — Lumino 2.6.0-alpha2`});
+ const entry=(name,mod)=>({name,kind:'member',doc:docs[`${mod}.${name}`]||`${mod}.${name} — Lumino 2.6.0`});
  if(/#\[\s*(?:[A-Za-z_]\w*\s*,\s*)*\w*$/.test(prefix))return Object.keys(map).map(name=>({name,kind:'module'}));
  if(/\baddm\s+\/\/\s*(?:[A-Za-z_]\w*\s*,\s*)*\w*$/.test(prefix)||/\bfrom\s+#\w*$/.test(prefix))return names.map(name=>({name,kind:'module'}));
  if(/\.smanip\.\w*$/.test(prefix))return stringMethods.map(n=>entry(n,'smanip'));
@@ -19,5 +19,5 @@ function candidates(source,prefix,local={}){
  const symbols=[...source.matchAll(/\b(?:var|dynamique)\s+([A-Za-z_]\w*)/g)].map(m=>m[1]);const funcs=[...source.matchAll(/\bfunction\s+([A-Za-z_]\w*)\s*\(/g),...source.matchAll(/\bdefin\s*\(\s*(?:name\s*:\s*\(string\)\s*=\s*)?"([A-Za-z_]\w*)"/g)].map(m=>m[1]);
  return [...new Set(keywords)].map(name=>({name,kind:'keyword'})).concat(Object.keys(map).map(name=>({name,kind:'module'})),[...new Set(symbols)].map(name=>({name,kind:'variable'})),[...new Set(funcs)].map(name=>({name,kind:'member'})));
 }
-function hover(source,word,prefix){if(/\.smanip\.$/.test(prefix))return docs[`smanip.${word}`];if(conversions[word]&&/['"]\.$/.test(prefix))return word+'() — '+conversions[word];if(/\b[A-Za-z_]\w*\.api\.$/.test(prefix))return docs[`api.${word}`];const a=aliases(source),p=prefix.match(/\b([A-Za-z_]\w*)\.path\.$/);if(p&&(a[p[1]]||p[1])==='OS')return docs[`OS.path.${word}`];const m=prefix.match(/\b([A-Za-z_]\w*)\.$/);if(!m)return;const mod=a[m[1]]||m[1];if(isString(source,m[1])&&conversions[word]&&!a[m[1]])return word+'() — '+conversions[word];return docs[`${mod}.${word}`]||((modules[mod]||[]).includes(word)?`${mod}.${word} — Lumino 2.6.0-alpha2`:undefined);}
+function hover(source,word,prefix){if(/\.smanip\.$/.test(prefix))return docs[`smanip.${word}`];if(conversions[word]&&/['"]\.$/.test(prefix))return word+'() — '+conversions[word];if(/\b[A-Za-z_]\w*\.api\.$/.test(prefix))return docs[`api.${word}`];const a=aliases(source),p=prefix.match(/\b([A-Za-z_]\w*)\.path\.$/);if(p&&(a[p[1]]||p[1])==='OS')return docs[`OS.path.${word}`];const m=prefix.match(/\b([A-Za-z_]\w*)\.$/);if(!m)return;const mod=a[m[1]]||m[1];if(isString(source,m[1])&&conversions[word]&&!a[m[1]])return word+'() — '+conversions[word];return docs[`${mod}.${word}`]||((modules[mod]||[]).includes(word)?`${mod}.${word} — Lumino 2.6.0`:undefined);}
 module.exports={aliases,candidates,hover};

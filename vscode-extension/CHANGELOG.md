@@ -1,3 +1,8 @@
+## 2.6.0 — thin language/debugger extension (preview)
+
+- Keep syntax highlighting and basic autocomplete; add source debugging via an external installed Lumino engine.
+- No bundled executables, LPM, SDK or runtime DLLs. Remove package management, PATH editing, build/run tasks and automatic diagnostics from the extension.
+
 ## 2.6.0-alpha2 (preview)
 
 - Native parser token positions with UTF-8 byte columns converted to editor UTF-16 ranges, including nested module lists and interpolations.
