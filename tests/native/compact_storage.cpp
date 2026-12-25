@@ -82,6 +82,7 @@ int main(){
     auto m3=clvs_flat_snapshot(mixed);require(m3&&clvs_frozen_flat(m3)!=clvs_frozen_flat(m1));
     require(indexv(m3,integer(0))->i()==100&&indexv(m2,integer(0))->i()==0);
     m1->a()[0]=integer(99);require(!clvs_frozen_flat(m1)&&indexv(m1,integer(0))->i()==99&&indexv(m2,integer(0))->i()==0);
+    auto shallow=m2->clone();require(!clvs_frozen_flat(m2)&&m2->a()[1]==shallow->a()[1]);
     auto shared_leaf=old_items[0];require(!clvs_flat_snapshot(mixed));shared_leaf.reset();
     auto dct=val("dct");
     for(int i=0;i<64;i++)dictput(dct,text("k"+to_string(i)),num(i+.5));

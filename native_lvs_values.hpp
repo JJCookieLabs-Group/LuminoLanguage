@@ -153,15 +153,16 @@ struct CLVSFlatAtom {
         }
         return out;
     }
+    static bool same_double(double a,double b){return a==b&&(a!=0.0||std::signbit(a)==std::signbit(b));}
     bool matches(const V& v) const{
         if(!v||v->type_id!=type)return false;
         switch(type){
         case LVSId::Void:case LVSId::Unset:return true;
         case LVSId::SmallInt:return get<int64_t>(payload)==v->small_value();
         case LVSId::BigInt:return get<cpp_int>(payload)==v->i();
-        case LVSId::Float:return get<double>(payload)==v->d();
+        case LVSId::Float:return same_double(get<double>(payload),v->d());
         case LVSId::Bool:return get<bool>(payload)==v->b();
-        case LVSId::Complex:return get<complex<double>>(payload)==v->z();
+        case LVSId::Complex:{auto a=get<complex<double>>(payload),b=v->z();return same_double(a.real(),b.real())&&same_double(a.imag(),b.imag());}
         case LVSId::String:
             if(auto p=get_if<shared_ptr<const string>>(&payload))return **p==v->sread();
             return get<string>(payload)==v->sread();
@@ -203,12 +204,18 @@ struct LVSList:LVSObject<LVSList,LVSId::List> {
     A a_={};
     CLVSFlatStorage flat;
     A& a() override {return flat.expose(a_);}
+    // The ordinary language/SDK shallow-copy operation shares local boxed
+    // children. DataCopy has its own flat snapshot fast path.
+    V clone() const override {
+        if(flat.frozen)const_cast<LVSList*>(this)->a();
+        auto r=gc_make<LVSList>(*this);r->flat.reset();return r;
+    }
 };
 // A constrained list extends the existing list layout, leaving existing LVS and plugin ABI intact.
 struct LVSTypedList:LVSList {
     const string element_type;
     explicit LVSTypedList(string t):element_type(std::move(t)){}
-    V clone() const override {return gc_make<LVSTypedList>(*this);}
+    V clone() const override {if(flat.frozen)const_cast<LVSTypedList*>(this)->a();auto r=gc_make<LVSTypedList>(*this);r->flat.reset();return r;}
 };
 inline V integer_small(int64_t i);
 // Exact signed integer storage with a compact common case. A snapshot shares
@@ -349,16 +356,17 @@ struct LVSSet:LVSObject<LVSSet,LVSId::Set> {
     A a_={};
     CLVSFlatStorage flat;
     A& a() override {return flat.expose(a_);}
+    V clone() const override {if(flat.frozen)const_cast<LVSSet*>(this)->a();auto r=gc_make<LVSSet>(*this);r->flat.reset();return r;}
 };
 struct LVSIndexedSet:LVSSet {
     CLVSHashIndex index;
     A& a() override {index.invalidate();return LVSSet::a();}
-    V clone() const override {auto r=gc_make<LVSIndexedSet>();r->a_=a_;r->flat=flat;return r;}
+    V clone() const override {if(flat.frozen)const_cast<LVSIndexedSet*>(this)->a();auto r=gc_make<LVSIndexedSet>();r->a_=a_;return r;}
 };
 struct LVSTypedSet:LVSIndexedSet {
     const string element_type;
     explicit LVSTypedSet(string t):element_type(std::move(t)){}
-    V clone() const override {auto r=gc_make<LVSTypedSet>(element_type);r->a_=a_;r->flat=flat;return r;}
+    V clone() const override {if(flat.frozen)const_cast<LVSTypedSet*>(this)->a();auto r=gc_make<LVSTypedSet>(element_type);r->a_=a_;return r;}
 };
 struct LVSTypedTuple:LVSTuple {
     const string element_type;
@@ -449,11 +457,12 @@ struct LVSDict:LVSObject<LVSDict,LVSId::Dict> {
     LVSDictEntries dict_={};
     CLVSFlatStorage flat;
     LVSDictEntries& dict() override {return flat.expose(dict_);}
+    V clone() const override {if(flat.frozen)const_cast<LVSDict*>(this)->dict();auto r=gc_make<LVSDict>(*this);r->flat.reset();return r;}
 };
 struct LVSIndexedDict:LVSDict {
     CLVSHashIndex index;
     LVSDictEntries& dict() override {index.invalidate();return LVSDict::dict();}
-    V clone() const override {auto r=gc_make<LVSIndexedDict>();r->dict_=dict_;r->flat=flat;return r;}
+    V clone() const override {if(flat.frozen)const_cast<LVSIndexedDict*>(this)->dict();auto r=gc_make<LVSIndexedDict>();r->dict_=dict_;return r;}
 };
 // Small-integer dictionary/set payloads remain unboxed until a generic
 // operation needs the legacy vector. The old SDK virtual interface survives.
