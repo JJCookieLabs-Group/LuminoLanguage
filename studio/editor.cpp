@@ -352,6 +352,9 @@ static LRESULT CALLBACK shellProc(HWND h,UINT m,WPARAM w,LPARAM l){
 static int selfTest(){
     testing=true;
     if(!shellWindow||GetParent(output)!=shellWindow||GetParent(editor)!=mainWindow)return 16;
+    HICON appIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));
+    HICON fileIcon=LoadIconW(instance,MAKEINTRESOURCEW(102));
+    if(!appIcon||!fileIcon||appIcon==fileIcon||GetClassLongPtrW(mainWindow,GCLP_HICON)!=reinterpret_cast<LONG_PTR>(appIcon)||GetClassLongPtrW(shellWindow,GCLP_HICON)!=reinterpret_cast<LONG_PTR>(appIcon)||!GetClassLongPtrW(mainWindow,GCLP_HICONSM))return 21;
     if(scan(L"var x:(int)=42 ^comment^ \"hello\" //math//").size()!=6)return 11;
     auto s=richText(editor);auto spans=scan(s);if(spans.empty()||spans[0].a!=0||spans[0].color!=keyword)return 12;
     CHARRANGE sel{0,4};SendMessageW(editor,EM_EXSETSEL,0,reinterpret_cast<LPARAM>(&sel));
@@ -421,7 +424,7 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,LPWSTR,int show){
     SetEnvironmentVariableW(L"LUMINO_HOME",home.c_str());DWORD size=GetEnvironmentVariableW(L"PATH",nullptr,0);wstring path(size,L'\0');if(size){GetEnvironmentVariableW(L"PATH",path.data(),size);path.resize(wcslen(path.c_str()));}path=home.wstring()+L";"+path;SetEnvironmentVariableW(L"PATH",path.c_str());
     rich=LoadLibraryW(L"Msftedit.dll");if(!rich){error(L"Windows RichEdit is unavailable.");return 1;}
     INITCOMMONCONTROLSEX cc{sizeof(cc),ICC_STANDARD_CLASSES|ICC_BAR_CLASSES};InitCommonControlsEx(&cc);
-    WNDCLASSEXW wc{};wc.cbSize=sizeof(wc);wc.lpfnWndProc=wnd;wc.hInstance=h;wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hIcon=LoadIconW(nullptr,IDI_APPLICATION);wc.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_BTNFACE+1);wc.lpszClassName=L"LuminoStudioWindow";
+    WNDCLASSEXW wc{};wc.cbSize=sizeof(wc);wc.lpfnWndProc=wnd;wc.hInstance=h;wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hIcon=LoadIconW(h,MAKEINTRESOURCEW(101));wc.hIconSm=static_cast<HICON>(LoadImageW(h,MAKEINTRESOURCEW(101),IMAGE_ICON,GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_SHARED));if(!wc.hIcon||!wc.hIconSm)return 1;wc.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_BTNFACE+1);wc.lpszClassName=L"LuminoStudioWindow";
     if(!RegisterClassExW(&wc))return 1;
     WNDCLASSEXW sc=wc;sc.lpfnWndProc=shellProc;sc.lpszClassName=L"LuminoStudioShell";if(!RegisterClassExW(&sc))return 1;
     findMessage=RegisterWindowMessageW(FINDMSGSTRINGW);

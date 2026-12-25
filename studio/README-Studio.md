@@ -17,6 +17,22 @@ Conserver les DLL, lumino.exe, lpm.exe et packages/int avec l'application.
 LUMINO_HOME et PATH sont réglés pour les processus lancés par l'éditeur.
 Les packages externes s'installent dans packages/ext de cette distribution.
 
+## Icônes LLE et fichiers .lmno
+
+L'exécutable et les fenêtres utilisent le logo LLE fourni.
+Pour enregistrer l'icône de fichier .lmno avec le choix « Ouvrir avec »
+de Lumino Studio, exécuter volontairement depuis `dist/` :
+
+```powershell
+.\Register-LuminoFile.ps1
+```
+
+Puis choisir Lumino Studio pour les fichiers .lmno via « Ouvrir avec ».
+L'icône de fichier dépend de l'application par défaut dans Windows. Le script
+n'impose pas de nouvelle application par défaut, ne modifie pas VS Code et
+ne nécessite pas de privilèges administrateur. Pour retirer l'enregistrement
+de cette copie, lancer `.\Register-LuminoFile.ps1 -Remove`.
+
 ## Raccourcis
 
 - Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S : fichiers.

@@ -54,18 +54,21 @@ install(TARGETS lumino lpm RUNTIME DESTINATION .)
 
 # LLE (Lumino Local Editor): Windows-native Lumino Studio 2.0.
 if(WIN32)
-  add_executable(LuminoStudio WIN32 studio/editor.cpp)
+  add_executable(LuminoStudio WIN32 studio/editor.cpp studio/lle.rc)
+  target_include_directories(LuminoStudio PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/studio")
+  set_property(SOURCE studio/lle.rc PROPERTY OBJECT_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/studio/lle.ico;${CMAKE_CURRENT_SOURCE_DIR}/studio/fichier-lmno.ico")
   set_target_properties(LuminoStudio PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
   target_link_libraries(LuminoStudio PRIVATE comctl32 comdlg32 gdi32 user32 shell32 ole32)
   if(MINGW)
-    target_compile_options(LuminoStudio PRIVATE -municode)
+    target_compile_options(LuminoStudio PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-municode>)
     target_link_options(LuminoStudio PRIVATE -municode)
   elseif(MSVC)
-    target_compile_options(LuminoStudio PRIVATE /utf-8)
+    target_compile_options(LuminoStudio PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/utf-8>)
   endif()
   install(TARGETS LuminoStudio RUNTIME DESTINATION .)
   install(FILES studio/Launch.bat studio/hello.lmno studio/runtime-version.txt
-    studio/README-Studio.md DESTINATION .)
+    studio/README-Studio.md studio/fichier-lmno.ico studio/Register-LuminoFile.ps1 DESTINATION .)
 endif()
 
 install(DIRECTORY packages/int DESTINATION packages)

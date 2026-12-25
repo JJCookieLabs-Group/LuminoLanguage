@@ -86,6 +86,37 @@ jobs:
           python scripts/package_website.py dist/lpm.exe dist/native-build/lumWebsite.dll external-artifacts
           Remove-Item -Recurse -Force dist/native-build
           if ((Get-ChildItem -Force dist/packages/ext | Measure-Object).Count -ne 0) { throw 'External directory must be empty' }
+      - name: Verify LLE file icon and optional Open With association
+        shell: pwsh
+        run: |
+          $expected = '7294222d2afb1d1e6a2e1e613c3850965c7ccd4b290534db39976547b43473d2'
+          if ((Get-FileHash dist/fichier-lmno.ico -Algorithm SHA256).Hash -ine $expected) { throw 'Incorrect file icon' }
+          $app = 'HKCU:\Software\Classes\.lmno'
+          $with = Join-Path $app 'OpenWithProgids'
+          if (!(Test-Path -LiteralPath $with)) { New-Item -Path $with -Force | Out-Null }
+          $key=Get-Item -LiteralPath $app
+          $before=$key.GetValue('')
+          $key.Close()
+          New-ItemProperty -LiteralPath $with -Name 'Lumino.Test.Unrelated' -Value 'preserve' -PropertyType String -Force | Out-Null
+          try {
+            & ./dist/Register-LuminoFile.ps1
+            $prog='HKCU:\Software\Classes\JJCookieLabs.LuminoStudio.LMNO'
+            $expectedIcon='"' + (Join-Path $PWD 'dist\fichier-lmno.ico') + '",0'
+            if ((Get-Item -LiteralPath (Join-Path $prog 'DefaultIcon')).GetValue('') -ine $expectedIcon) { throw 'Incorrect file icon association' }
+            if ((Get-Item -LiteralPath $app).GetValue('') -ne $before) { throw 'Default file association was changed' }
+            if ((Get-Item -LiteralPath $with).GetValue('Lumino.Test.Unrelated') -ne 'preserve') { throw 'Unrelated Open With registration was changed' }
+            & ./dist/Register-LuminoFile.ps1 -Remove
+            if (Test-Path -LiteralPath $prog) { throw 'LLE association was not removed' }
+            if ((Get-Item -LiteralPath $with).GetValue('Lumino.Test.Unrelated') -ne 'preserve') { throw 'Unrelated registration was removed' }
+          } finally {
+            & ./dist/Register-LuminoFile.ps1 -Remove
+            Remove-ItemProperty -LiteralPath $with -Name 'Lumino.Test.Unrelated' -ErrorAction SilentlyContinue
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LuminoStudio-2.0-LLE-windows-x64
+          path: dist/
+          if-no-files-found: error
       - name: Test VS Code single-file execution
         shell: pwsh
         run: node scripts/test_vscode_single_file.js

@@ -33,6 +33,10 @@ rem Reject redirected directories before deleting any generated files.
 "%PS_EXE%" -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; function Check-Tree($p) { if (Test-Path -LiteralPath $p) { $item=Get-Item -LiteralPath $p -Force; if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw ('Unsafe directory: ' + $p) }; foreach ($child in (Get-ChildItem -LiteralPath $p -Force)) { if ($child.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw ('Reparse point: ' + $child.FullName) }; if ($child.PSIsContainer) { Check-Tree $child.FullName } } } }; Check-Tree (Join-Path $env:LLE_UNINSTALL_ROOT 'dist'); Check-Tree (Join-Path $env:LLE_UNINSTALL_ROOT 'build-cxx23')"
 if errorlevel 1 goto failed
 
+rem Remove only this copy's optional Open With association.
+"%PS_EXE%" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%LLE_UNINSTALL_ROOT%studio\Register-LuminoFile.ps1" -Remove -InstallDirectory "%LLE_UNINSTALL_ROOT%dist"
+if errorlevel 1 goto failed
+
 pushd "%LLE_UNINSTALL_ROOT%"
 if errorlevel 1 goto failed
 if exist "dist\" rd /s /q "dist"
