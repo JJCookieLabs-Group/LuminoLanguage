@@ -56,6 +56,47 @@ int main(){
     np->native_values.push_back(INT64_MAX);
     require(cp2->native_values.size()==2&&np->native_values.size()==3);
     auto& materialized=narrow->a();require(materialized[2]->i()==INT64_MAX&&cp2->packed);
+    // Immutable string storage is shared; legacy references and internal
+    // appends detach, even if an old mutable reference is retained.
+    auto big=text(string(1024,'x'));
+    auto big1=big->clone(),big2=big1->clone();
+    auto& x=static_cast<LVSString&>(*big);
+    auto& x1=static_cast<LVSString&>(*big1);
+    auto& x2=static_cast<LVSString&>(*big2);
+    require(!x.frozen()&&x1.frozen()&&x2.frozen());
+    require(x.shared_payload()==x1.shared_payload()&&x1.shared_payload()==x2.shared_payload());
+    auto& held=big->s();held[0]='p';
+    auto newcopy=big->clone();held[1]='q';
+    require(newcopy->sread()[1]=='x'&&big->sread().substr(0,2)=="pq"&&big1->sread()[0]=='x');
+    clvs_append_string(big1,"!");require(big1->sread().size()==1025&&big2->sread().size()==1024);
+    big2->s()[1]='s';require(big1->sread()[1]=='x'&&big2->sread()[1]=='s');
+    // Flat scalar payloads share backing but never GC Value children. Read
+    // index/length/member lookup does not materialize; mutable APIs do.
+    auto mixed=val("lst");auto& old_items=mixed->a();
+    for(int i=0;i<64;i++){if(i%2)old_items.push_back(text("item"+to_string(i)));else old_items.push_back(integer(i));}
+    auto m1=clvs_flat_snapshot(mixed),m2=clvs_flat_snapshot(mixed);
+    require(m1&&m2&&clvs_frozen_flat(m1)==clvs_frozen_flat(m2));
+    require(clvs_collection_size(m1)==64&&indexv(m1,integer(1))->sread()=="item1"&&clvs_frozen_flat(m1));
+    // A once-exposed vector may be edited without another a() call.
+    old_items[0]=integer(100);
+    auto m3=clvs_flat_snapshot(mixed);require(m3&&clvs_frozen_flat(m3)!=clvs_frozen_flat(m1));
+    require(indexv(m3,integer(0))->i()==100&&indexv(m2,integer(0))->i()==0);
+    m1->a()[0]=integer(99);require(!clvs_frozen_flat(m1)&&indexv(m1,integer(0))->i()==99&&indexv(m2,integer(0))->i()==0);
+    auto shared_leaf=old_items[0];require(!clvs_flat_snapshot(mixed));shared_leaf.reset();
+    auto dct=val("dct");
+    for(int i=0;i<64;i++)dictput(dct,text("k"+to_string(i)),num(i+.5));
+    auto d1=clvs_flat_snapshot(dct),d2=clvs_flat_snapshot(dct);
+    require(d1&&d2&&clvs_frozen_flat(d1)==clvs_frozen_flat(d2));
+    require(clvs_collection_size(d1)==64&&contains(d1,text("k2"))&&indexv(d1,text("k2"))->d()==2.5&&clvs_frozen_flat(d1));
+    dictput(d1,text("k2"),num(99.5));require(!clvs_frozen_flat(d1)&&indexv(d2,text("k2"))->d()==2.5);
+    dictput(dct,text("k2"),num(42.5));auto d3=clvs_flat_snapshot(dct);
+    require(d3&&indexv(d3,text("k2"))->d()==42.5&&indexv(d2,text("k2"))->d()==2.5);
+    auto st=gc_make<LVSTypedSet>("string");
+    for(int i=0;i<64;i++)clvs_set_add(st,text("value"+to_string(i)));
+    auto st1=clvs_flat_snapshot(st),st2=clvs_flat_snapshot(st);
+    require(st1&&st2&&clvs_frozen_flat(st1)==clvs_frozen_flat(st2)&&dynamic_cast<LVSTypedSet*>(st1.get())->element_type=="string");
+    require(contains(st1,text("value5"))&&clvs_frozen_flat(st1));
+    clvs_set_add(st1,text("other"));require(!clvs_frozen_flat(st1)&&contains(st1,text("other"))&&!contains(st2,text("other")));
     // Native SDK exposure still materializes the canonical legacy storage.
     auto native=val("dct");dictput(native,integer(1),integer(2));clvs_external_native=true;
     auto& raw=native->dict();raw[0].second=integer(7);require(indexv(native,integer(1))->i()==7);

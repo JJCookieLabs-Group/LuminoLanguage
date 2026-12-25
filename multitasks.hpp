@@ -1,5 +1,7 @@
 #pragma once
 #include <atomic>
+#include <condition_variable>
+#include <deque>
 #include <cstdlib>
 #include <unordered_set>
 #include <mutex>
@@ -49,6 +51,7 @@ struct DataCopy {
         if(clvs_native_list(v)||clvs_native_tuple(v)||clvs_native_table(v)){
             auto r=v->clone();memo.emplace(v.get(),r);return r;
         }
+        if(auto flat=clvs_flat_snapshot(v)){memo.emplace(v.get(),flat);return flat;}
         auto r=v->clone();path.insert(v.get());memo.emplace(v.get(),r);
         if(v->type_id==LVSId::Dict){
             for(auto& p:r->dict()){p.first=copy(p.first,depth+1);p.second=copy(p.second,depth+1);}
@@ -173,20 +176,162 @@ enum class State {Created,Running,Done,Failed,Cancelled};
 inline const char* status(State s){
     switch(s){case State::Created:return "CREATED";case State::Running:return "RUNNING";case State::Done:return "DONE";case State::Failed:return "FAILED";case State::Cancelled:return "CANCELLED";}return "UNKNOWN";
 }
+// A task's terminal state publishes its result/error. Waiting and final
+// publication share a mutex so release() cannot destroy a task until the
+// worker has notified its final waiter and stopped accessing it.
 struct Task {
     int64_t id;
     unique_ptr<Snapshot> input;
-    std::thread thread;
     std::atomic<State> state{State::Created};
+    std::mutex completion;
+    std::condition_variable done;
     V result;
     string error;
     explicit Task(int64_t i,unique_ptr<Snapshot> s):id(i),input(std::move(s)){}
-    void join(){if(thread.joinable())thread.join();}
+    void finish(State terminal){
+        lock_guard<mutex> lock(completion);
+        state.store(terminal);
+        done.notify_all();
+    }
+    void join(){
+        unique_lock<mutex> lock(completion);
+        done.wait(lock,[this]{return state.load()!=State::Running;});
+    }
     ~Task(){join();}
 };
+inline size_t pool_limit(){
+    const char* configured=std::getenv("LUMINO_MULTITASKS_POOL_SIZE");
+    if(!configured)return 64;
+    string text(configured);size_t n=0;
+    for(char c:text){
+        if(c<'0'||c>'9'||n>1024)throw Error("multitasks: pool size must be 1..1024");
+        n=n*10+size_t(c-'0');
+    }
+    if(n==0||n>1024)throw Error("multitasks: pool size must be 1..1024");
+    return n;
+}
+// Grow lazily to the maximum outstanding work. Idle threads are reused by
+// subsequent tasks, with a fresh Runtime and no interpreter state retained.
+// Queued tasks count as RUNNING, and no new OS thread is allocated once the
+// configured bound is reached. Only the main interpreter submits jobs.
+struct Pool {
+    const size_t limit=pool_limit();
+    std::mutex mutex_;
+    std::condition_variable available;
+    vector<std::thread> threads;
+    struct Job {Task* task=nullptr;function<State()> run;};
+    std::deque<Job> jobs;
+    size_t busy=0;
+    bool stopping=false;
+    Pool(){threads.reserve(limit);}
+    void loop(){
+        for(;;){
+            Job job;
+            {
+                unique_lock<mutex> lock(mutex_);
+                available.wait(lock,[this]{return stopping||!jobs.empty();});
+                if(stopping&&jobs.empty())return;
+                job=std::move(jobs.front());jobs.pop_front();++busy;
+            }
+            auto terminal=job.run();
+            // Mark this worker available before publishing completion: the
+            // common join/start sequence can then reuse it without a race
+            // that creates needless additional OS threads.
+            job.run={};
+            {lock_guard<mutex> lock(mutex_);--busy;}
+            job.task->finish(terminal); // last access: release() may now destroy it
+        }
+    }
+    void submit(Task& task,function<State()> job){
+        lock_guard<mutex> lock(mutex_);
+        if(stopping)throw Error("multitasks: pool stopping");
+        jobs.push_back({&task,std::move(job)});
+        if(threads.size()<limit&&busy+jobs.size()>threads.size()){
+            try{threads.emplace_back([this]{loop();});}
+            catch(...){jobs.pop_back();throw;}
+        }
+        available.notify_one();
+    }
+    size_t size(){lock_guard<mutex> lock(mutex_);return threads.size();}
+    ~Pool(){
+        {lock_guard<mutex> lock(mutex_);stopping=true;available.notify_all();}
+        for(auto& thread:threads)if(thread.joinable())thread.join();
+    }
+};
+// Channels carry only detached, portable snapshots. Keep each queued Value
+// out of every interpreter's GC; a receiving interpreter obtains a new copy.
+// All blocking waits have a finite user-supplied timeout (default zero).
+inline chrono::duration<double> channel_timeout(const A& a,size_t required){
+    if(a.size()!=required&&a.size()!=required+1)throw Error("multitasks: incorrect number of channel arguments");
+    double sec=a.size()==required?0.0:real(a.back());
+    if(!std::isfinite(sec)||sec<0.0||sec>10.0)throw Error("multitasks: channel timeout must be 0..10 seconds");
+    return chrono::duration<double>(sec);
+}
+struct Channel {
+    const size_t capacity;
+    std::mutex mutex_;
+    std::condition_variable changed;
+    std::deque<V> messages;
+    bool closed=false;
+    explicit Channel(size_t n):capacity(n){}
+    bool send(const V& value,chrono::duration<double> timeout){
+        V snapshot;
+        {NoGC detached;DataCopy copy;snapshot=copy.copy(value);}
+        unique_lock<mutex> lock(mutex_);
+        auto ready=[this]{return closed||messages.size()<capacity;};
+        if(!ready()&&(timeout.count()==0||!changed.wait_for(lock,timeout,ready)))return false;
+        if(closed)return false;
+        messages.push_back(std::move(snapshot));changed.notify_all();return true;
+    }
+    V receive(chrono::duration<double> timeout){
+        unique_lock<mutex> lock(mutex_);
+        auto ready=[this]{return closed||!messages.empty();};
+        if(!ready()&&(timeout.count()==0||!changed.wait_for(lock,timeout,ready)))
+            return arr({make_lumino_bool(false),val()},"tuple");
+        if(messages.empty())return arr({make_lumino_bool(false),val()},"tuple");
+        // Copy before popping so a failed allocation does not remove a message.
+        DataCopy copy;auto result=arr({make_lumino_bool(true),copy.copy(messages.front())},"tuple");
+        messages.pop_front();changed.notify_all();return result;
+    }
+    bool close(){
+        lock_guard<mutex> lock(mutex_);
+        if(closed)return false;
+        closed=true;changed.notify_all();return true;
+    }
+    bool is_closed(){lock_guard<mutex> lock(mutex_);return closed;}
+    size_t size(){lock_guard<mutex> lock(mutex_);return messages.size();}
+};
+struct Channels {
+    std::mutex mutex_;
+    map<int64_t,shared_ptr<Channel>> table;
+    int64_t next=1;
+    int64_t create(int64_t capacity){
+        if(capacity<1||capacity>1024)throw Error("multitasks: channel capacity must be 1..1024");
+        lock_guard<mutex> lock(mutex_);
+        if(table.size()>=256)throw Error("multitasks: channel table full; release closed channels");
+        if(next==INT64_MAX)throw Error("multitasks: channel id limit");
+        auto id=next++;table.emplace(id,make_shared<Channel>(size_t(capacity)));return id;
+    }
+    shared_ptr<Channel> get(int64_t id){
+        lock_guard<mutex> lock(mutex_);
+        auto i=table.find(id);if(i==table.end())throw Error("multitasks: unknown channel");
+        return i->second;
+    }
+    void release(int64_t id){
+        lock_guard<mutex> lock(mutex_);
+        auto i=table.find(id);if(i==table.end())throw Error("multitasks: unknown channel");
+        auto channel=i->second;
+        {lock_guard<mutex> channel_lock(channel->mutex_);
+         if(!channel->closed||!channel->messages.empty())throw Error("multitasks: close and drain channel before release");}
+        table.erase(i);
+    }
+};
+inline thread_local Channels* worker_channels=nullptr;
 struct Manager {
     map<int64_t,unique_ptr<Task>> tasks;
     int64_t next=1;
+    Channels channels;
+    Pool pool;
     Task& get(int64_t id){auto it=tasks.find(id);if(it==tasks.end())throw Error("multitasks: unknown task");return *it->second;}
     int64_t create(unique_ptr<Snapshot> input){
         if(tasks.size()>=1024)throw Error("multitasks: task table full; release completed tasks");
@@ -195,6 +340,6 @@ struct Manager {
     }
     void join_all(){for(auto& [id,t]:tasks)t->join();}
     bool running()const{for(auto& [id,t]:tasks)if(t->state.load()==State::Running)return true;return false;}
-    ~Manager(){join_all();}
+    ~Manager(){join_all();} // Pool is joined before Channels and task table are destroyed.
 };
 }

@@ -1,5 +1,14 @@
 ## 2.6.0-alpha2
 
+### Experimental COW branch updates
+
+- Lazily reuse native worker threads in a bounded pool; add isolated bounded FIFO channels with finite waits.
+- Share immutable backing for eligible portable values, preserving independent interpreter wrappers and detaching on mutation.
+- Count UTF-8 characters in word-sized batches and preserve cached lengths across typed string concatenation.
+- Report native syntax token coordinates and expose Unicode-aware VS Code diagnostics, suggestions and quick fixes.
+- Rebuild native extensions with private SDK ABI revision 9; older native binaries are rejected.
+
+
 - Bound package namespaces, separate function and method definitions, explicit super dispatch, reserved identifiers, Unicode selective imports, function-reference callbacks.
 
 - Module-qualified package methods with exact Unicode names; legacy quoted member syntax disabled by default.

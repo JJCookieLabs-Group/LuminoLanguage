@@ -109,7 +109,7 @@ struct Plan {
         if(!n||n->k()!="call"||n->a().size()!=2)return nullptr;
         auto f=n->a()[0];if(f->k()!="attr"||f->a().size()!=1||f->a()[0]->k()!="name")return nullptr;
         auto name=f->a()[0]->t;if(slots.count(name))return nullptr;
-        auto b=lookup(name);if(!b||b->v->type_id!=LVSId::Module||b->v->s()!="math"||!b->v->ready())return nullptr;
+        auto b=lookup(name);if(!b||b->v->type_id!=LVSId::Module||b->v->sread()!="math"||!b->v->ready())return nullptr;
         auto s=b->v->scope();if(!s)return nullptr;auto i=s->data.find(f->t);
         if(i==s->data.end()||i->second.v->type_id!=LVSId::Native)return nullptr;
         return math_unary(f->t);
@@ -308,7 +308,7 @@ struct Plan {
             if(i!=s->data.end()){
                 auto& b=i->second;
                 if((b.type!="string"&&b.type!="str"&&b.type!="any")||b.v->k()!="string")return false;
-                id=strreg(b.v->s(),&b);string_slots.emplace(name,id);return true;
+                id=strreg(b.v->sread(),&b);string_slots.emplace(name,id);return true;
             }
             if(s->resolver)return false;
         }
@@ -720,7 +720,7 @@ struct Plan {
         auto b=lookup(name);if(!b)return false;
         size_t length=0;
         if(outer&&b->v->type_id==LVSId::String&&(d->names==vector<string>{"string"}||d->names==vector<string>{"str"})){
-            length=string_group_count(b->v->s());string_slots.emplace(snapshot,strreg(b->v->s()));
+            length=string_group_count(b->v->sread());string_slots.emplace(snapshot,strreg(b->v->sread()));
         }else{
             size_t c;if(!resolve_collection(name,c))return false;
             if(!outer)nested_snapshot_sources.push_back(c);
@@ -1124,7 +1124,7 @@ struct Plan {
             }
             case Op::StrMove:case Op::StrConcat:case Op::StrTrim:case Op::StrLTrim:case Op::StrRTrim:case Op::StrUpper:case Op::StrLower:case Op::StrCapitalize:case Op::StrSwapcase:case Op::StrReplace:case Op::StrEncode64:case Op::StrEncode64Url:case Op::StrEncodeHex:
                 execute_string(ins);break;
-            case Op::ListGetString:{auto a=clvs_sequence(collections[ins.a]);strings[ins.d].value=a[list_index(regs[ins.b],a.size())]->s();string_written(ins.d);break;}
+            case Op::ListGetString:{auto a=clvs_sequence(collections[ins.a]);strings[ins.d].value=a[list_index(regs[ins.b],a.size())]->sread();string_written(ins.d);break;}
             case Op::ListAppendString:collections[ins.d]->a().push_back(text(strings[ins.a].value));break;
             case Op::ListSetString:{auto& a=collections[ins.d]->a();a[list_index(regs[ins.a],a.size())]=text(strings[ins.b].value);break;}
             case Op::StrGetChar:{const auto& value=strings[ins.a].value;auto& dst=strings[ins.d].value;

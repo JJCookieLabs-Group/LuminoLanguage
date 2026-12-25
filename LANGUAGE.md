@@ -171,7 +171,7 @@ No-argument `lumino` opens the interactive console. On Windows the binary is `lu
 
 ## Known limitations
 
-Native DLL/SO packages require the matching **private ABI v6 (RC5 HPE identifier)** and toolchain. They run with the user's privileges, and neither the loader nor `rescon` provides a security sandbox. `lumWebsite` supports local development HTTP, not production hosting. Unicode semantics and some Python-era behaviors are incomplete. See [NATIVE.md](NATIVE.md), [WEBSITE.md](WEBSITE.md) and [NATIVE-SDK.md](NATIVE-SDK.md).
+Native DLL/SO packages require the matching **private ABI revision 9 on this experimental alpha2 branch** (see NATIVE-SDK.md) and toolchain. They run with the user's privileges, and neither the loader nor `rescon` provides a security sandbox. `lumWebsite` supports local development HTTP, not production hosting. Unicode semantics and some Python-era behaviors are incomplete. See [NATIVE.md](NATIVE.md), [WEBSITE.md](WEBSITE.md) and [NATIVE-SDK.md](NATIVE-SDK.md).
 
 **Beginner-friendly walkthrough:** [Guide-Lumino.md — French 2.5.0](Guide-Lumino.md). **Static code playground:** [playground/](playground/).
 

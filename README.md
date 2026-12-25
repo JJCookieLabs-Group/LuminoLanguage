@@ -1,5 +1,7 @@
 # Lumino — Native programming language
 
+> **Experimental 2.6.0-alpha2 COW branch:** see [new syntax](SYNTAX_260.md), [Console](CONSOLE.md) and [multitasks](MULTITASKS.md) for the current APIs. The 2.5 stable documentation below describes the historical engine and needs `LUMINO_LEGACY=1` for old syntax. Native modules require the matching alpha2 SDK.
+
 **Lumino 2.5.0 Stable** · Native C++23 runtime · LuminoVM (LVM) · Lumino Value System (LVS) · `.lmno` programs
 
 > Write. Run. Create.  

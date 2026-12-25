@@ -4,9 +4,9 @@ Lumino 2.6.0-alpha2 is an experimental native LVM runtime with Console, ordinary
 
 ## Usage
 
-Grouped module imports and initialization are supported: `addm //lumlan, math//` followed by `#[lumlan, math]#.init()`.
+Grouped module imports and initialization are supported: `addm //Console, math//` followed by `#[Console, math]#.init()`.
 
-Open a trusted folder and a `.lmno` file. Run with Ctrl+F5, check syntax with Ctrl+Shift+F5, or open the command palette with Ctrl+Shift+P and type `Lumino`. Run uses the native console; the syntax checker runs the native parser on a temporary copy (not the program). Diagnostics are line-level when the parser reports a line. No breakpoint debugger is included.
+Open a trusted folder and a `.lmno` file. Run with Ctrl+F5, check syntax with Ctrl+Shift+F5, or open the command palette with Ctrl+Shift+P and type `Lumino`. Run uses the native console; the syntax checker runs the native parser on a temporary copy (not the program). Diagnostics highlight the native parser token when byte-column and length are reported, even after Unicode characters. Older runtimes use a reported line or a uniquely identifiable token; errors without a position are explicitly labelled. Suggestions explain common alpha2 syntax changes; Ctrl+. offers safe type-name corrections for list/lst and long/int. Editing cancels pending checks and removes stale results; syntax checking is debounced by 600 ms and never executes the source program. No breakpoint debugger is included.
 
 ### Source modules
 

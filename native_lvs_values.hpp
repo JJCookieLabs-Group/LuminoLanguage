@@ -20,6 +20,9 @@ struct Value {
     virtual int64_t small_value() const {throw Error("expected small integer storage");}
     virtual string label() const {return "";}
     virtual string& s(){throw Error("invalid LVS field: s for "+k());}
+    // Internal const access never exposes a mutable buffer. The old SDK
+    // accessor is still available and detaches before returning a reference.
+    virtual const string& sread() const{return const_cast<Value*>(this)->s();}
     virtual double& d(){throw Error("invalid LVS field: d for "+k());}
     virtual bool& b(){throw Error("invalid LVS field: b for "+k());}
     virtual A& a(){throw Error("invalid LVS field: a for "+k());}
@@ -74,17 +77,132 @@ struct LVSFloat:LVSObject<LVSFloat,LVSId::Float> {
     double& d() override {return d_;}
 };
 struct LVSString:LVSObject<LVSString,LVSId::String> {
+private:
     string s_={};
-    string& s() override {return s_;}
-    string label() const override {return s_;}
+    // For ordinary strings the inline value remains authoritative; a snapshot
+    // may cache one immutable copy. Frozen wrappers read only the backing.
+    // Keep the source inline string intact (a C++ const reference may exist).
+    mutable shared_ptr<const string> backing_;
+    bool frozen_=false,escaped_=false;
+public:
+    LVSString()=default;
+    explicit LVSString(string value):s_(std::move(value)){}
+    explicit LVSString(shared_ptr<const string> backing):backing_(std::move(backing)),frozen_(true){}
+    const string& sread() const override{return frozen_?*backing_:s_;}
+    shared_ptr<const string> snapshot_payload() const{
+        if(frozen_)return backing_;
+        // A caller can retain string& indefinitely. Never trust a cached copy
+        // after the legacy accessor has exposed it.
+        if(escaped_)return make_shared<const string>(s_);
+        if(!backing_)backing_=make_shared<const string>(s_);
+        return backing_;
+    }
+    const void* shared_payload() const{return backing_.get();}
+    bool frozen() const{return frozen_;}
+    bool mutable_escaped() const{return escaped_;}
+    string& s() override {
+        if(frozen_){s_=*backing_;frozen_=false;}
+        backing_.reset();escaped_=true;return s_;
+    }
+    void append(const string& suffix){
+        if(frozen_){string value=*backing_;value.append(suffix);s_=std::move(value);frozen_=false;}
+        else s_.append(suffix);
+        backing_.reset();
+    }
+    V clone() const override{
+        // SSO-sized strings are cheaper to copy than to allocate a backing.
+        if(!frozen_&&s_.size()<256)return make_shared<LVSString>(s_);
+        return make_shared<LVSString>(snapshot_payload());
+    }
+    string label() const override {return sread();}
 };
+inline void clvs_append_string(const V& v,const string& suffix){
+    static_cast<LVSString&>(*v).append(suffix);
+}
 struct LVSBool:LVSObject<LVSBool,LVSId::Bool> {
     bool b_=false;
     bool& b() override {return b_;}
 };
+// A flat snapshot owns only immutable scalar data, never a Value pointer.
+// Nested containers and shared scalar wrappers stay on the graph-copy path.
+struct CLVSFlatAtom {
+    LVSId type=LVSId::Void;
+    variant<monostate,int64_t,cpp_int,double,bool,complex<double>,string,shared_ptr<const string>> payload;
+    static bool eligible(const V& v){
+        if(!v||v.use_count()!=1)return false;
+        switch(v->type_id){
+        case LVSId::Void:case LVSId::Unset:case LVSId::SmallInt:case LVSId::BigInt:
+        case LVSId::Float:case LVSId::String:case LVSId::Bool:case LVSId::Complex:return true;
+        default:return false;
+        }
+    }
+    static CLVSFlatAtom freeze(const V& v){
+        CLVSFlatAtom out;out.type=v->type_id;
+        switch(out.type){
+        case LVSId::Void:case LVSId::Unset:break;
+        case LVSId::SmallInt:out.payload=v->small_value();break;
+        case LVSId::BigInt:out.payload=v->i();break;
+        case LVSId::Float:out.payload=v->d();break;
+        case LVSId::Bool:out.payload=v->b();break;
+        case LVSId::Complex:out.payload=v->z();break;
+        case LVSId::String:
+            if(v->sread().size()<256)out.payload=v->sread();
+            else out.payload=static_cast<const LVSString&>(*v).snapshot_payload();
+            break;
+        default:throw Error("invalid flat COW atom");
+        }
+        return out;
+    }
+    bool matches(const V& v) const{
+        if(!v||v->type_id!=type)return false;
+        switch(type){
+        case LVSId::Void:case LVSId::Unset:return true;
+        case LVSId::SmallInt:return get<int64_t>(payload)==v->small_value();
+        case LVSId::BigInt:return get<cpp_int>(payload)==v->i();
+        case LVSId::Float:return get<double>(payload)==v->d();
+        case LVSId::Bool:return get<bool>(payload)==v->b();
+        case LVSId::Complex:return get<complex<double>>(payload)==v->z();
+        case LVSId::String:
+            if(auto p=get_if<shared_ptr<const string>>(&payload))return **p==v->sread();
+            return get<string>(payload)==v->sread();
+        default:return false;
+        }
+    }
+    V thaw() const;
+};
+struct CLVSFlatPayload {
+    vector<CLVSFlatAtom> atoms;
+    // Dictionary keys are at even offsets; set keys at each offset. The
+    // immutable index is constructed once with the normal Lumino key hash.
+    unordered_multimap<size_t,size_t> index;
+    bool indexed=false;
+};
+struct CLVSFlatStorage {
+    shared_ptr<const CLVSFlatPayload> backing;
+    bool frozen=false;
+    void reset(){backing.reset();frozen=false;}
+    A& expose(A& items){
+        if(frozen){
+            A local;local.reserve(backing->atoms.size());
+            for(const auto& atom:backing->atoms)local.push_back(atom.thaw());
+            items=std::move(local);
+        }
+        reset();return items;
+    }
+    LVSDictEntries& expose(LVSDictEntries& entries){
+        if(frozen){
+            LVSDictEntries local;local.reserve(backing->atoms.size()/2);
+            for(size_t i=0;i<backing->atoms.size();i+=2)
+                local.emplace_back(backing->atoms[i].thaw(),backing->atoms[i+1].thaw());
+            entries=std::move(local);
+        }
+        reset();return entries;
+    }
+};
 struct LVSList:LVSObject<LVSList,LVSId::List> {
     A a_={};
-    A& a() override {return a_;}
+    CLVSFlatStorage flat;
+    A& a() override {return flat.expose(a_);}
 };
 // A constrained list extends the existing list layout, leaving existing LVS and plugin ABI intact.
 struct LVSTypedList:LVSList {
@@ -194,12 +312,12 @@ struct CLVSNativeIntListStorage {
 };
 struct LVSCompactIntList:LVSList,CLVSNativeIntListStorage {
     explicit LVSCompactIntList(vector<int64_t> items={}):CLVSNativeIntListStorage(std::move(items)){}
-    A& a() override{return materialize(a_);}
+    A& a() override{materialize(a_);return LVSList::a();}
     V clone() const override{return gc_make<LVSCompactIntList>(*this);}
 };
 struct LVSCompactTypedIntList:LVSTypedList,CLVSNativeIntListStorage {
     explicit LVSCompactTypedIntList(vector<int64_t> items={}):LVSTypedList("int"),CLVSNativeIntListStorage(std::move(items)){}
-    A& a() override{return materialize(a_);}
+    A& a() override{materialize(a_);return LVSList::a();}
     V clone() const override{return gc_make<LVSCompactTypedIntList>(*this);}
 };
 struct LVSTuple:LVSObject<LVSTuple,LVSId::Tuple> {
@@ -229,17 +347,18 @@ struct CLVSHashIndex {
 };
 struct LVSSet:LVSObject<LVSSet,LVSId::Set> {
     A a_={};
-    A& a() override {return a_;}
+    CLVSFlatStorage flat;
+    A& a() override {return flat.expose(a_);}
 };
 struct LVSIndexedSet:LVSSet {
     CLVSHashIndex index;
-    A& a() override {index.invalidate();return a_;}
-    V clone() const override {auto r=gc_make<LVSIndexedSet>();r->a_=a_;return r;}
+    A& a() override {index.invalidate();return LVSSet::a();}
+    V clone() const override {auto r=gc_make<LVSIndexedSet>();r->a_=a_;r->flat=flat;return r;}
 };
 struct LVSTypedSet:LVSIndexedSet {
     const string element_type;
     explicit LVSTypedSet(string t):element_type(std::move(t)){}
-    V clone() const override {auto r=gc_make<LVSTypedSet>(element_type);r->a_=a_;return r;}
+    V clone() const override {auto r=gc_make<LVSTypedSet>(element_type);r->a_=a_;r->flat=flat;return r;}
 };
 struct LVSTypedTuple:LVSTuple {
     const string element_type;
@@ -328,12 +447,13 @@ struct LVSBytes:LVSObject<LVSBytes,LVSId::Bytes> {
 };
 struct LVSDict:LVSObject<LVSDict,LVSId::Dict> {
     LVSDictEntries dict_={};
-    LVSDictEntries& dict() override {return dict_;}
+    CLVSFlatStorage flat;
+    LVSDictEntries& dict() override {return flat.expose(dict_);}
 };
 struct LVSIndexedDict:LVSDict {
     CLVSHashIndex index;
-    LVSDictEntries& dict() override {index.invalidate();return dict_;}
-    V clone() const override {auto r=gc_make<LVSIndexedDict>();r->dict_=dict_;return r;}
+    LVSDictEntries& dict() override {index.invalidate();return LVSDict::dict();}
+    V clone() const override {auto r=gc_make<LVSIndexedDict>();r->dict_=dict_;r->flat=flat;return r;}
 };
 // Small-integer dictionary/set payloads remain unboxed until a generic
 // operation needs the legacy vector. The old SDK virtual interface survives.
@@ -431,18 +551,18 @@ public:
     void to_dict(LVSDictEntries& target){if(!packed)return;LVSDictEntries a;a.reserve(count());if(data->dense_mode){if(data->sequential){for(size_t k=0;k<data->dense_values.size();++k)a.emplace_back(integer_small(k),integer_small(data->dense_values[k]));}else for(auto k:data->order)a.emplace_back(integer_small(k),integer_small(data->dense_values[k]));}else{for(auto& item:data->native_items)a.emplace_back(integer_small(item.first),integer_small(item.second));}target=std::move(a);release();}
 };
 struct LVSCompactIntDict:LVSIndexedDict,CLVSPackedIntTable {
-    LVSDictEntries& legacy_entries(){if(packed){to_dict(dict_);index.invalidate();}return dict_;}
+    LVSDictEntries& legacy_entries(){if(packed){to_dict(dict_);index.invalidate();}return flat.expose(dict_);}
     LVSDictEntries& dict() override{index.invalidate();return legacy_entries();}
     V clone() const override{return gc_make<LVSCompactIntDict>(*this);}
 };
 struct LVSCompactIntSet:LVSIndexedSet,CLVSPackedIntTable {
-    A& legacy_entries(){if(packed){to_set(a_);index.invalidate();}return a_;}
+    A& legacy_entries(){if(packed){to_set(a_);index.invalidate();}return flat.expose(a_);}
     A& a() override{index.invalidate();return legacy_entries();}
     V clone() const override{return gc_make<LVSCompactIntSet>(*this);}
 };
 struct LVSCompactTypedIntSet:LVSTypedSet,CLVSPackedIntTable {
     LVSCompactTypedIntSet():LVSTypedSet("int"){}
-    A& legacy_entries(){if(packed){to_set(a_);index.invalidate();}return a_;}
+    A& legacy_entries(){if(packed){to_set(a_);index.invalidate();}return flat.expose(a_);}
     A& a() override{index.invalidate();return legacy_entries();}
     V clone() const override{return gc_make<LVSCompactTypedIntSet>(*this);}
 };
@@ -452,7 +572,17 @@ inline CLVSPackedIntTable* clvs_native_table(const V& v){
     if(auto p=dynamic_cast<LVSCompactTypedIntSet*>(v.get());p&&p->packed)return p;
     return nullptr;
 }
+inline CLVSFlatStorage* clvs_flat_storage(const V& v){
+    if(v->type_id==LVSId::List)return &static_cast<LVSList&>(*v).flat;
+    if(v->type_id==LVSId::Set)return &static_cast<LVSSet&>(*v).flat;
+    if(v->type_id==LVSId::Dict)return &static_cast<LVSDict&>(*v).flat;
+    return nullptr;
+}
+inline const CLVSFlatPayload* clvs_frozen_flat(const V& v){
+    auto p=clvs_flat_storage(v);return p&&p->frozen?p->backing.get():nullptr;
+}
 inline size_t clvs_collection_size(const V& v){
+    if(auto p=clvs_frozen_flat(v))return p->atoms.size()/(v->type_id==LVSId::Dict?2:1);
     if(v->type_id==LVSId::List)if(auto p=clvs_native_list(v))return p->native_values.size();
     if(v->type_id==LVSId::Tuple)if(auto p=clvs_native_tuple(v))return p->native_length;
     if(v->type_id==LVSId::Dict){if(auto p=dynamic_cast<LVSCompactIntDict*>(v.get());p&&p->packed)return p->count();return v->dict().size();}
@@ -587,9 +717,24 @@ inline V integer(cpp_int i){
 }
 inline V num(double d){auto v=make_shared<LVSFloat>();v->d_=d;return v;}
 inline V make_lumino_bool(bool b){auto v=make_shared<LVSBool>();v->b_=b;return v;}
-inline V text(string s){auto v=make_shared<LVSString>();v->s_=std::move(s);return v;}
+inline V text(string s){return make_shared<LVSString>(std::move(s));}
 inline V arr(A a={},string k="lst"){if(k=="tuple")return gc_make<LVSFixedTuple>(std::move(a));auto v=val(k);v->a()=std::move(a);return v;}
 inline V native(LVSNativeFn f){auto v=make_shared<LVSNative>();v->fn_=std::move(f);return v;}
 inline V enum_value(string s,uint64_t i){auto v=make_shared<LVSEnumValue>();v->s_=std::move(s);v->value_=i;return v;}
 
 
+inline V CLVSFlatAtom::thaw() const{
+    switch(type){
+    case LVSId::Void:return val();
+    case LVSId::Unset:return val("unset");
+    case LVSId::SmallInt:return integer_small(get<int64_t>(payload));
+    case LVSId::BigInt:return integer(get<cpp_int>(payload));
+    case LVSId::Float:return num(get<double>(payload));
+    case LVSId::Bool:return make_lumino_bool(get<bool>(payload));
+    case LVSId::Complex:{auto v=val("complex");v->z()=get<complex<double>>(payload);return v;}
+    case LVSId::String:
+        if(auto p=get_if<shared_ptr<const string>>(&payload))return make_shared<LVSString>(*p);
+        return text(get<string>(payload));
+    default:throw Error("invalid frozen scalar");
+    }
+}

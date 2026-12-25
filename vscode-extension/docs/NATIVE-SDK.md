@@ -1,4 +1,4 @@
-> Lumino 2.5.0 retains the RC5 HPE private ABI identifier; matching SDK, platform and compiler dependencies are required. The following historical SDK notes describe the native-module interface.
+> This experimental Lumino 2.6.0-alpha2 branch uses private ABI revision 9, `lumino-private-9-clvs-extended-cow-cxx23`. Rebuild native DLL/SO modules with the exact matching SDK and toolchain. The following notes describe the historical native-module interface.
 
 # Native modules — experimental SDK
 

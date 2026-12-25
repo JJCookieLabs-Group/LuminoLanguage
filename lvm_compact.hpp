@@ -28,7 +28,7 @@ struct Plan {
     bool unbox(const V& v,Value16& out){switch(v->type_id){
         case LVSId::SmallInt:out=Value16::integer_value(v->small_value());return true;
         case LVSId::Bool:out=Value16::boolean(v->b());return true;
-        case LVSId::String:out=Value16::string_value(intern(v->s()));return true;
+        case LVSId::String:out=Value16::string_value(intern(v->sread()));return true;
         case LVSId::Void:out=Value16();return true;
         default:return false;}}
     V box(const Value16& v){switch(v.type){case LVSId::SmallInt:return integer_small(v.integer);case LVSId::Bool:return make_lumino_bool(v.integer);case LVSId::String:return text(v.str->first);default:return val();}}

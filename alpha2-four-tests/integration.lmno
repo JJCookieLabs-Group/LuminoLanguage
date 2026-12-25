@@ -1,0 +1,51 @@
+addm //Console,multitasks,rescon//
+#[Console,multitasks,rescon]#.init()
+var input_id:(int)=multitasks.channel(8)
+var output_id:(int)=multitasks.channel(8)
+dict child
+child["text"]="initial"
+list mixed=[child,42,"é🙂"]
+list wrapper=[mixed,mixed]
+function process(inbox:(int),outbox:(int); return:(int)):{
+    var received:(tuple)=multitasks.receive(inbox,1.0)
+    assert(received[0])
+    var value:(lst)=received[1]
+    assert(value[0][0]["text"]=="initial" AND value[1][1]==42)
+    value[0][0]["text"]="worker"
+    assert(value[1][0]["text"]=="worker")
+    value[0].append("done")
+    assert(value[1].len()==4)
+    rescon.gc_collect()
+    assert(multitasks.send(outbox,value))
+    value[0][0]["text"]="after-send"
+    value[0].append(99)
+    return 17
+}
+list jobs:(int)=[]
+for(var i:(int)=0,i<5,i++):{
+    assert(multitasks.send(input_id,wrapper))
+    var id:(int)=multitasks.thread(process,(input_id,output_id))
+    jobs.append(id)
+}
+child["text"]="parent"
+mixed.append("parent-only")
+for(var i:(int)=0,i<5,i++):{multitasks.start(jobs[i])}
+multitasks.joinAll()
+for(var i:(int)=0,i<5,i++):{
+    assert(multitasks.result(jobs[i])==17)
+    var msg:(tuple)=multitasks.receive(output_id)
+    assert(msg[0])
+    var got:(lst)=msg[1]
+    assert(got[0][0]["text"]=="worker" AND got[1].len()==4)
+    got[0][0]["text"]="parent-response"
+    assert(got[1][0]["text"]=="parent-response")
+    multitasks.release(jobs[i])
+}
+assert(child["text"]=="parent" AND mixed.len()==4)
+assert(multitasks.channelSize(input_id)==0 AND multitasks.channelSize(output_id)==0)
+assert(multitasks.poolSize()<=multitasks.poolLimit())
+multitasks.close(input_id)
+multitasks.close(output_id)
+multitasks.releaseChannel(input_id)
+multitasks.releaseChannel(output_id)
+Console.println("FOUR_FEATURE_INTEGRATION_OK")

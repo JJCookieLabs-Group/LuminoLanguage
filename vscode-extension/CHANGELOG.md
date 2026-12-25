@@ -1,3 +1,10 @@
+## 2.6.0-alpha2 (preview)
+
+- Native parser token positions with UTF-8 byte columns converted to editor UTF-16 ranges, including nested module lists and interpolations.
+- Contextual syntax and migration suggestions, safe type-alias quick fixes, and explicit handling of positionless errors.
+- Cancel pending and running checks on edits, close or configuration changes; debounce checks while typing and suppress stale results.
+- Autocomplete the new multitasks pool and channel APIs.
+
 ## 2.5.13
 
 - Compact two-bit UTF-8 indexing in both LVM execution modes.

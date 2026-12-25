@@ -241,7 +241,16 @@
       "active",
       "cpu_count",
       "current",
-      "yield"
+      "yield",
+      "channel",
+      "send",
+      "receive",
+      "close",
+      "channelSize",
+      "channelClosed",
+      "releaseChannel",
+      "poolSize",
+      "poolLimit"
     ]
   },
   "docs": {
@@ -436,7 +445,16 @@
     "multitasks.start": "start(id) → VOID; start isolated worker",
     "multitasks.result": "result(id) → any; copy completed result",
     "multitasks.stop": "stop(id) → bool; cancel CREATED task only",
-    "multitasks.release": "release(id) → VOID; release non-running task"
+    "multitasks.release": "release(id) → VOID; release non-running task",
+    "multitasks.channel": "channel(capacity) → int; create a bounded, isolated message channel",
+    "multitasks.send": "send(id, value[, timeout]) → bool; send an isolated copy; nonblocking by default, finite timeout up to 10 seconds",
+    "multitasks.receive": "receive(id[, timeout]) → tuple; (ok, value), no shared mutable Value; nonblocking by default",
+    "multitasks.close": "close(id) → VOID; close the channel and wake waiters",
+    "multitasks.channelSize": "channelSize(id) → int; number of queued messages",
+    "multitasks.channelClosed": "channelClosed(id) → bool; whether the channel is closed",
+    "multitasks.releaseChannel": "releaseChannel(id) → VOID; release channel resources",
+    "multitasks.poolSize": "poolSize() → int; number of reusable worker threads",
+    "multitasks.poolLimit": "poolLimit() → int; maximum number of reusable worker threads"
   },
   "apiMethods": [
     "GetContent",
