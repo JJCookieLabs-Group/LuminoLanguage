@@ -12,6 +12,8 @@ inline bool supported_module(const string& n){
 }
 // Detached data never enters the creating thread's GC registry. Its acyclic
 // graph is exclusively owned by the task until copied into the worker GC.
+// Packed integer buffers alone may share immutable, reference-counted storage;
+// each interpreter owns its Value wrapper and mutating operations detach.
 struct NoGC {
     bool old=lvs_gc_enabled;
     NoGC(){lvs_gc_enabled=false;}
@@ -33,8 +35,18 @@ struct DataCopy {
         case LVSId::List:case LVSId::Tuple:case LVSId::Set:case LVSId::Bytes:case LVSId::Dict:break;
         default:throw Error("multitasks: unsupported transferable value "+v->k());
         }
-        // Packed representations are materialized only on their clone, not
+        // Other representations are materialized only on their clone, not
         // on the source. Recursively detach every mutable child.
+        // A packed integer list or tuple contains no interpreter-local Value
+        // children. Its clone has a distinct wrapper and shares only the
+        // existing CLVSIntBuffer (Run/Narrow/Wide) with copy-on-write writes.
+        // Do not call a() on this path: it would materialize every integer
+        // and turn an inexpensive snapshot into hundreds of thousands of
+        // heap allocations. Memoization still preserves aliases inside the
+        // snapshot while its local GC registry never sees a foreign wrapper.
+        if(clvs_native_list(v)||clvs_native_tuple(v)){
+            auto r=v->clone();memo.emplace(v.get(),r);return r;
+        }
         auto r=v->clone();path.insert(v.get());memo.emplace(v.get(),r);
         if(v->type_id==LVSId::Dict){
             for(auto& p:r->dict()){p.first=copy(p.first,depth+1);p.second=copy(p.second,depth+1);}
