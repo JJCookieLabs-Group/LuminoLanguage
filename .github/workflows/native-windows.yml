@@ -22,6 +22,7 @@ on:
       - 'os_module.hpp'
       - 'website_plugin.cpp'
       - 'scripts/**'
+      - 'install-runtime.ps1'
       - 'vscode-extension/**'
       - 'website.hpp'
       - 'website_api.hpp'
@@ -125,6 +126,13 @@ jobs:
       - name: Test alpha2 source scaffolds and LPM
         shell: pwsh
         run: node scripts/test_alpha2_tools.js dist/lumino.exe dist/lpm.exe
+      - name: Test runtime-only installer without modifying runner PATH
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'lumino-runtime-windows-x64.zip'
+          python scripts/package_runtime.py dist $zip
+          if ($LASTEXITCODE -ne 0) { throw 'Runtime archive creation failed' }
+          ./scripts/test_runtime_installer.ps1 -Zip $zip
       - uses: actions/upload-artifact@v4
         with:
           name: Lumino-2.6.0-windows-x64
@@ -145,3 +153,38 @@ jobs:
           name: Lumino-VSIX-2.6.0
           path: lumino-syntax-2.6.0.vsix
           if-no-files-found: error
+  publish-runtime:
+    # Publish only tested runtime downloads on the explicitly requested branch.
+    if: github.ref == 'refs/heads/vsix'
+    needs: [windows-x64, vsix]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumino-2.6.0-windows-x64
+          path: runtime-dist
+      - name: Publish runtime archive and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          remote_head=$(git ls-remote origin refs/heads/vsix | awk '{print $1}')
+          if [[ "$remote_head" != "$GITHUB_SHA" ]]; then
+            echo "Branch has advanced; skipping publication for this older run."
+            exit 0
+          fi
+          python3 scripts/package_runtime.py runtime-dist downloads/lumino-runtime-windows-x64.zip
+          git add -- downloads/lumino-runtime-windows-x64.zip downloads/lumino-runtime-windows-x64.zip.sha256
+          if git diff --cached --quiet; then
+            echo "Runtime downloads already match."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Publish tested Lumino 2.6.0 Windows runtime downloads"
+          # Non-forced push rejects a newer remote commit even if it races the check.
+          git push origin HEAD:refs/heads/vsix
