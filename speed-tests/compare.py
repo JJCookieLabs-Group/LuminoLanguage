@@ -43,15 +43,19 @@ with tempfile.TemporaryDirectory() as d:
   for mode in (1,0):
    # Baseline generic append of large strings is intentionally measured
    # at the same size, with a bounded subprocess timeout.
-   count=5 if mode else 3
+   count=7 if mode else 11
    source=setup+'\nvar started:(float)=time.start()\n'+body+'\nvar spent:(float)=time.end(started)\n'+check+'\nConsole.println("SPEED ",spent," ",rescon.vm_loops()," ",rescon.lvm_generic_loops())\n'
    samples={"baseline":[],"candidate":[]}
+   # Warm each executable separately and balance execution order across more pairs.
+   run(baseline,path,source,mode)
+   run(candidate,path,source,mode)
    for i in range(count):
     order=[("baseline",baseline),("candidate",candidate)]
     if i%2:order.reverse()
     for key,exe in order:samples[key].append(run(exe,path,source,mode))
    median={k:statistics.median(v["seconds"] for v in group) for k,group in samples.items()}
    item=dict(case=name,vm=mode,median_s=median,speedup=median["baseline"]/median["candidate"],samples=samples)
+   item["paired_speedups"]=[a["seconds"]/b["seconds"] for a,b in zip(samples["baseline"],samples["candidate"])]
    rows.append(item);print("SPEED_SUMMARY",json.dumps(item),flush=True)
    (output/"speed_results.json").write_text(json.dumps(rows,indent=2))
 print("SPEED_COMPLETE",len(rows),flush=True)
