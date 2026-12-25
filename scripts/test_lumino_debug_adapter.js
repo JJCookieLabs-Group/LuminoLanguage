@@ -72,6 +72,7 @@ function activationTests(){
  const Module=require('node:module'),original=Module._load,registered={};const disposable=()=>({dispose(){}});
  const mock={workspace:{isTrusted:true,getConfiguration:()=>({get:()=>''}),textDocuments:[]},
   window:{activeTextEditor:{document:{languageId:'lumino',uri:{scheme:'file',fsPath:program}}},showWarningMessage(){},showErrorMessage(){}},
+  commands:{registerCommand:()=>disposable()},
   languages:{registerCompletionItemProvider(selector,p){registered.completion=p;return disposable();}},
   debug:{registerDebugConfigurationProvider(type,p){registered.config=p;return disposable();},
    registerDebugAdapterDescriptorFactory(type,p){registered.factory=p;return disposable();}},

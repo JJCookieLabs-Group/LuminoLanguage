@@ -25,10 +25,15 @@ if(process.platform!=='win32'){
  const r=cp.spawnSync(command.shellPath,command.shellArgs,{cwd:command.cwd,input:'\n',encoding:'utf8'});
  assert.equal(r.status,7);assert.match(r.stdout,/a & b ' 中文/);assert.match(r.stdout,/Exit code: 7/);
 }
-// The thin extension exposes no editor commands or task providers.
+// The thin extension exposes only the Run command, not task providers.
 const meta=require('../vscode-extension/package.json');
 assert.deepEqual(Object.keys(meta.contributes.configuration.properties),['lumino.executablePath']);
-for(const obsolete of ['commands','menus','keybindings','snippets'])assert.equal(meta.contributes[obsolete],undefined);
+for(const obsolete of ['keybindings','snippets'])assert.equal(meta.contributes[obsolete],undefined);
+assert.equal(meta.contributes.commands.length,1);
+assert.equal(meta.contributes.commands[0].command,'lumino.runFile');
+assert.equal(meta.contributes.commands[0].icon,'$(play)');
+assert.equal(meta.contributes.menus['editor/title'][0].command,'lumino.runFile');
+assert.match(meta.contributes.menus['editor/title'][0].when,/isWorkspaceTrusted/);
 assert.deepEqual(meta.contributes.breakpoints,[{language:'lumino'}]);
 assert.deepEqual(meta.contributes.languages[0].icon,{light:'./images/logo.png',dark:'./images/logo.png'});
 assert.equal(meta.contributes.iconThemes[0].id,'lumino-files');
@@ -41,3 +46,40 @@ assert.equal(debug.type,'lumino');
 assert.equal(debug.initialConfigurations[0].program,'${file}');
 assert.equal(meta.luminoRuntimeVersion,undefined);
 console.log('Thin VS Code language/debugger manifest and repository-only standalone helpers passed.');
+
+// Drive the registered command exactly as the editor button does.
+(async()=>{
+ const fs=require('node:fs'),os=require('node:os');
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'lumino-run-'));
+ let handler,terminals=[],messages=[],saves=0,shows=0,configured='';
+ const p=path.join(tmp,"a & b ' 中文.LMNO");
+ fs.writeFileSync(p,'from #Console# use {println(42)}');
+ const doc={languageId:'lumino',uri:{scheme:'file',fsPath:p},isDirty:true,save:async()=>{saves++;return true;}};
+ const v={workspace:{isTrusted:true,getConfiguration:()=>({get:()=>configured})},
+  window:{activeTextEditor:{document:doc},showWarningMessage:m=>messages.push(m),showErrorMessage:m=>messages.push(m),
+   createTerminal:o=>{terminals.push(o);return{show:()=>shows++};}},
+  commands:{registerCommand:(id,h)=>{assert.equal(id,'lumino.runFile');handler=h;return{};}},
+  languages:{registerCompletionItemProvider:()=>({})},
+  debug:{registerDebugConfigurationProvider:()=>({}),registerDebugAdapterDescriptorFactory:()=>({})}};
+ const load=Module._load;
+ Module._load=function(id,...args){return id==='vscode'?v:load.call(this,id,...args);};
+ try{require('../vscode-extension/extension').activate({subscriptions:[]});}finally{Module._load=load;}
+ try{
+  await handler();assert.equal(saves,1);assert.equal(shows,1);assert.equal(terminals[0].cwd,tmp);
+  configured=process.execPath;doc.isDirty=false;await handler();
+  assert.equal(saves,1);assert.equal(shows,2);
+  assert.deepEqual(terminals[1],S.options('Run '+path.basename(p),configured,[p],tmp));
+  v.workspace.isTrusted=false;await handler();assert.equal(shows,2);assert.match(messages.pop(),/Trust/);
+  v.workspace.isTrusted=true;doc.isDirty=true;doc.save=async()=>false;await handler();assert.equal(shows,2);
+  doc.isDirty=false;doc.uri.scheme='untitled';await handler();assert.equal(shows,2);assert.match(messages.pop(),/saved/);
+  doc.uri.scheme='file';doc.languageId='plaintext';await handler();assert.equal(shows,2);assert.match(messages.pop(),/saved/);
+  // Real shell execution, with Unicode and metacharacters, stdin, exit status.
+  const probe=path.join(tmp,'probe.js');
+  fs.writeFileSync(probe,'const fs=require("fs");if(!fs.existsSync(process.argv[2]))process.exit(8);const b=Buffer.alloc(1);if(fs.readSync(0,b,0,1,null)!==1||b[0]!==88)process.exit(9);console.log("RUN_PROBE_OK");process.exit(7)');
+  const opts=S.options('Run',process.execPath,[probe,p],tmp);
+  const r=cp.spawnSync(opts.shellPath,opts.shellArgs,{cwd:opts.cwd,input:'X\n\n',encoding:'utf8',timeout:15000});
+  assert.equal(r.status,7,r.stdout+'\n'+r.stderr);
+  assert.match(r.stdout,/RUN_PROBE_OK/);assert.match(r.stdout,/Exit code: 7/);
+  console.log('RUN_BUTTON_OK trust, save, single-file, custom runtime, arguments, stdin, exit status.');
+ }finally{fs.rmSync(tmp,{recursive:true,force:true});}
+})().catch(error=>{console.error(error);process.exitCode=1;});

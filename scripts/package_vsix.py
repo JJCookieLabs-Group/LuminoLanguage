@@ -1,4 +1,4 @@
-"""Package the thin, platform-neutral Lumino language/debugger extension."""
+"""Package the thin, platform-neutral Lumino language/run/debugger extension."""
 from pathlib import Path
 import json, sys, zipfile, re, xml.etree.ElementTree as ET
 
@@ -7,7 +7,7 @@ EXT=ROOT/'vscode-extension'
 MANIFESTS=('extension.vsixmanifest','[Content_Types].xml')
 # Explicit allowlist: repository-side legacy helpers remain available to engine
 # regression tests, but are never included in the extension.
-FILES=('package.json','extension.js','debug-adapter.js','language.js','members.json',
+FILES=('package.json','extension.js','standalone.js','debug-adapter.js','language.js','members.json',
        'language-configuration.json','syntaxes/lumino.tmLanguage.json',
        'images/logo.png','images/logo.ico','images/file-lmno.png','images/file-lmno.ico','images/lumino-icon-theme.json','images/generic-file.svg','images/generic-folder.svg','README.md','CHANGELOG.md')
 EXPECTED=set(MANIFESTS)|{'extension/'+p for p in FILES}
@@ -24,10 +24,12 @@ def validate(out):
         assert identity.attrib['Publisher']==meta['publisher']
         assert re.fullmatch(r'\d+\.\d+\.\d+',meta['version'])
         assert meta.get('main')=='./extension.js' and meta.get('preview') is True
-        assert set(meta['activationEvents'])=={'onLanguage:lumino','onDebugResolve:lumino','onDebug:lumino'}
+        assert set(meta['activationEvents'])=={'onLanguage:lumino','onDebugResolve:lumino','onDebug:lumino','onCommand:lumino.runFile'}
         assert 'luminoRuntimeVersion' not in meta
         c=meta['contributes']
-        assert set(c)=={'languages','grammars','configuration','breakpoints','debuggers','iconThemes'}
+        assert set(c)=={'languages','grammars','configuration','breakpoints','debuggers','iconThemes','commands','menus'}
+        assert c['commands']==[{'command':'lumino.runFile','title':'Run Lumino File','category':'Lumino','icon':'$(play)','enablement':'isWorkspaceTrusted && editorLangId == lumino && resourceScheme == file'}]
+        assert c['menus']['editor/title']==[{'command':'lumino.runFile','when':'resourceLangId == lumino && resourceScheme == file && isWorkspaceTrusted','group':'navigation@1'}]
         assert c['languages'][0]['extensions']==['.lmno']
         assert c['languages'][0]['configuration']=='./language-configuration.json'
         assert meta['icon']=='images/logo.png'

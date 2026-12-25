@@ -1,7 +1,7 @@
 {
   "name": "lumino-syntax",
   "displayName": "Lumino Language",
-  "description": "Lumino syntax highlighting, basic completion and debugging with an installed Lumino 2.6.0 engine.",
+  "description": "Lumino syntax highlighting, basic completion, Run and debugging with an installed Lumino 2.6.0 engine.",
   "version": "2.6.0",
   "publisher": "jjcookielabs",
   "engines": {
@@ -108,7 +108,25 @@
         "label": "Lumino Files (.lmno)",
         "path": "./images/lumino-icon-theme.json"
       }
-    ]
+    ],
+    "commands": [
+      {
+        "command": "lumino.runFile",
+        "title": "Run Lumino File",
+        "category": "Lumino",
+        "icon": "$(play)",
+        "enablement": "isWorkspaceTrusted && editorLangId == lumino && resourceScheme == file"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "lumino.runFile",
+          "when": "resourceLangId == lumino && resourceScheme == file && isWorkspaceTrusted",
+          "group": "navigation@1"
+        }
+      ]
+    }
   },
   "icon": "images/logo.png",
   "categories": [
@@ -119,7 +137,8 @@
   "activationEvents": [
     "onLanguage:lumino",
     "onDebugResolve:lumino",
-    "onDebug:lumino"
+    "onDebug:lumino",
+    "onCommand:lumino.runFile"
   ],
   "keywords": [
     "lumino",
@@ -141,7 +160,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "Syntax coloring and completion are available. Debugging requires a trusted workspace.",
+      "description": "Syntax coloring and completion are available. Running and debugging require a trusted workspace.",
       "restrictedConfigurations": [
         "lumino.executablePath"
       ]

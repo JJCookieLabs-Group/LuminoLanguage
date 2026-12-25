@@ -1,7 +1,8 @@
 'use strict';
 const vscode=require('vscode');
 const path=require('node:path');
-const {LuminoDebugAdapter}=require('./debug-adapter');
+const {LuminoDebugAdapter,runtimePath}=require('./debug-adapter');
+const {options:runTerminalOptions}=require('./standalone');
 const {aliases}=require('./language');
 const {modules}=require('./members.json');
 const keywords='addm as from use load var dynamique function class extends self super return if else for while in break continue pass try except finally default switch case raise assert exit enum lambda AND OR NOT TRUE FALSE VOID NULL tmp global const BAND BOR XOR BNOT LSHIFT RSHIFT'.split(' ');
@@ -29,6 +30,21 @@ function activate(context){
  const selector={language:'lumino',scheme:'file'};
  const config=()=>vscode.workspace.getConfiguration('lumino');
  context.subscriptions.push(
+  vscode.commands.registerCommand('lumino.runFile',async ()=>{
+   if(!vscode.workspace.isTrusted){vscode.window.showWarningMessage('Trust this workspace before running Lumino.');return;}
+   const doc=vscode.window.activeTextEditor?.document;
+   if(!doc||doc.languageId!=='lumino'||doc.uri.scheme!=='file'||path.extname(doc.uri.fsPath).toLowerCase()!=='.lmno'){
+    vscode.window.showErrorMessage('Open a saved .lmno file to run Lumino.');return;
+   }
+   try{
+    if(doc.isDirty&&!await doc.save())return;
+    if(!vscode.workspace.isTrusted)return;
+    const program=doc.uri.fsPath;
+    const executable=runtimePath(config().get('executablePath',''));
+    const terminal=vscode.window.createTerminal(runTerminalOptions('Run '+path.basename(program),executable,[program],path.dirname(program)));
+    terminal.show(false);
+   }catch(error){vscode.window.showErrorMessage('Could not run Lumino: '+error.message);}
+  }),
   vscode.languages.registerCompletionItemProvider(selector,{provideCompletionItems(doc,pos){
    return simpleCandidates(doc.getText(),doc.lineAt(pos.line).text.slice(0,pos.character)).map(x=>new vscode.CompletionItem(x.name,vscode.CompletionItemKind[x.kind]));
   }},'.','/'),

@@ -3,7 +3,7 @@
   <Metadata>
     <Identity Language="en-US" Id="lumino-syntax" Version="2.6.0" Publisher="jjcookielabs" />
     <DisplayName>Lumino Language</DisplayName>
-    <Description xml:space="preserve">Lumino syntax highlighting, basic completion and debugging with an independently installed Lumino engine</Description>
+    <Description xml:space="preserve">Lumino syntax highlighting, basic completion, Run and debugging with an independently installed Lumino engine</Description>
     <Tags>lumino,lmno,language,syntax,debugger</Tags>
     <Categories>Programming Languages,Debuggers</Categories>
     <GalleryFlags>Public</GalleryFlags>

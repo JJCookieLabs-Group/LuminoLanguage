@@ -1,7 +1,9 @@
-## 2.6.0 — thin language/debugger extension (preview)
+## 2.6.0 — thin language/run/debugger extension (preview)
+
+- Add the ▶ Run Lumino File button and interactive terminal for saved .lmno files.
 
 - Keep syntax highlighting and basic autocomplete; add source debugging via an external installed Lumino engine.
-- No bundled executables, LPM, SDK or runtime DLLs. Remove package management, PATH editing, build/run tasks and automatic diagnostics from the extension.
+- No bundled executables, LPM, SDK or runtime DLLs. Remove package management, PATH editing, build tasks and automatic diagnostics from the extension.
 
 ## 2.6.0-alpha2 (preview)
 
