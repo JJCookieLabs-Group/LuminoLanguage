@@ -322,7 +322,36 @@ struct Runtime{unique_ptr<multitasks_impl::Manager> tasks;rescon_impl::Controlle
     static bool cacheable_worker_module(const string& n){
         return n=="math"||n=="Console"||n=="time"||n=="random";
     }
-    void builtins(S s){if(worker_shell&&!worker_builtins.empty()&&s->data.empty()){s->data=worker_builtins;return;}for(string n:{"tuple","set","bytes","complex","byte","char"})declare(s,n,"any",native([n](A a){if(n=="byte"||n=="char"){if(a.size()!=1)throw Error("expected one argument");return check(a[0],n);}if(n=="complex"){if(a.size()>2)throw Error("expected at most two arguments");auto v=val("complex");v->z()={a.empty()?0:real(a[0]),a.size()<2?0:real(a[1])};return v;}if(a.size()>1)throw Error("expected at most one argument");A b=a.empty()?A{}:iterable(a[0]);if(n=="set"){auto r=val("set");for(auto&x:b)clvs_set_add(r,x);return r;}if(n=="bytes")for(auto&x:b)check(x,"byte");return arr(b,n);}));if(worker_shell)worker_builtins=s->data;}
+    void builtins(S s){if(worker_shell&&!worker_builtins.empty()&&s->data.empty()){s->data=worker_builtins;return;}for(string n:{"tuple","set","bytes","complex","byte","char"})declare(s,n,"any",native([n](A a){if(n=="byte"||n=="char"){if(a.size()!=1)throw Error("expected one argument");return check(a[0],n);}if(n=="complex"){if(a.size()>2)throw Error("expected at most two arguments");auto v=val("complex");v->z()={a.empty()?0:real(a[0]),a.size()<2?0:real(a[1])};return v;}if(a.size()>1)throw Error("expected at most one argument");if(n=="set"){
+        auto r=val("set");
+        if(a.empty())return r;
+        if(clvs_hash_enabled()){
+            auto dst=clvs_packed_set(r);auto src=a[0];
+            const CLVSIntBuffer* buffer=nullptr;
+            if(src->type_id==LVSId::List){if(auto p=clvs_native_list(src))buffer=&p->native_values;}
+            if(src->type_id==LVSId::Tuple){if(auto p=clvs_native_tuple(src))buffer=&p->native_values;}
+            if(buffer&&dst){
+                // Small integer sets are best built with a tiny ordered
+                // vector. The hash index is constructed on first lookup;
+                // avoid repeated dense-table capacity expansion for sparse keys.
+                if(buffer->size()<=32){
+                    auto& data=*dst->data;data.dense_mode=false;
+                    auto& items=data.native_items;items.reserve(buffer->size());
+                    for(size_t j=0;j<buffer->size();++j){
+                        task_control::tick();auto key=buffer->get(j);
+                        if(none_of(items.begin(),items.end(),[&](const auto& pair){return pair.first==key;}))items.emplace_back(key,0);
+                    }
+                    return r;
+                }
+                for(size_t j=0;j<buffer->size();++j){task_control::tick();dst->put(buffer->get(j),0);}return r;
+            }
+            if(src->type_id==LVSId::Set)if(auto p=clvs_packed_set(src);p&&dst){
+                // Fresh untyped set, identical insertion order, independent on mutation.
+                dst->data=p->data;return r;
+            }
+        }
+        auto b=iterable(a[0]);for(auto&x:b)clvs_set_add(r,x);return r;
+    }A b=a.empty()?A{}:iterable(a[0]);if(n=="bytes")for(auto&x:b)check(x,"byte");return arr(b,n);}));if(worker_shell)worker_builtins=s->data;}
 V functionv(const shared_ptr<lvm::Function>& f,S s){
     auto v=val(f->cls?"class":"function");v->s()=f->name;v->bytecode()=f;v->scope()=s;return v;
 }
@@ -649,7 +678,17 @@ V invoke_site(const lvm::CallSite& c,S s){
     if(n=="del"&&!c.receiver_name.empty()&&c.args.empty()&&obj->k()!="lst"&&obj->k()!="dct"){
         auto owner=s->owner(c.receiver_name);auto& b=owner->data.at(c.receiver_name);if(b.constant)throw Error("Cannot delete constant "+c.receiver_name);owner->data.erase(c.receiver_name);return val();
     }
-    if(!clvs_external_native&&n=="len"&&c.args.empty()&&!c.direct_attr&&obj->type_id==LVSId::String){DepthGuard guard(call_depth,512,"Recursion limit exceeded");return integer(clvs_string_length(obj));}
+    if(!clvs_external_native&&n=="len"&&c.args.empty()&&!c.direct_attr){
+        if(obj->type_id==LVSId::String){DepthGuard guard(call_depth,512,"Recursion limit exceeded");return integer(clvs_string_length(obj));}
+        if(obj->type_id==LVSId::List||obj->type_id==LVSId::Tuple||obj->type_id==LVSId::Set||obj->type_id==LVSId::Dict||obj->type_id==LVSId::Bytes){
+            task_control::poll();DepthGuard guard(call_depth,512,"Recursion limit exceeded");return integer(clvs_collection_size(obj));
+        }
+    }
+    if(!clvs_external_native&&n=="sort"&&c.args.empty()&&!c.direct_attr&&obj->type_id==LVSId::List){
+        task_control::poll();DepthGuard guard(call_depth,512,"Recursion limit exceeded");
+        if(clvs_hash_enabled())if(auto packed=clvs_native_list(obj)){packed->native_values.sort();return val();}
+        auto& items=obj->a();stable_sort(items.begin(),items.end(),lessv);return val();
+    }
     if(obj->k()=="lst"&&n=="append"&&c.args.size()==1&&!c.args[0].named){auto value=execute(c.args[0].code,s);auto checked=list_element(obj,value);if(clvs_hash_enabled()&&checked->type_id==LVSId::SmallInt)if(auto p=clvs_native_list(obj)){p->native_values.push_back(checked->small_value());return val();}obj->a().push_back(checked);return val();}
     if(obj->k()=="smanip_view"){
         if(!smanip_impl::supported(n))throw Error("smanip: unknown method "+n);
@@ -1131,8 +1170,13 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
         case O::IfBlock:for(size_t j=0;j<i.blocks.size();j+=2)if(!i.blocks[j]||condition(i.blocks[j],s)){blockrun(i.blocks[j+1],s);break;}break;
         case O::While:case O::For:{
             // Typed compiler may decline; both paths execute bytecode only.
-            if(vm_enabled&&i.typed_recipe&&lumino_vm::try_loop(i.typed_recipe,s,modules.count("smanip")&&modules.at("smanip")->ready(),[](const V& f)->shared_ptr<const lumino_vm::InlineFunction>{return f->bytecode()->inline_int;},&lvm_tight_loops)){++vm_loops;break;}
-            if(vm_enabled&&i.typed_recipe&&clvs_compact::try_loop(i.typed_recipe,s)){++vm_loops;break;}
+            V loop_return;
+            if(vm_enabled&&!lumino_debug::active()&&i.typed_recipe&&lumino_vm::try_loop(i.typed_recipe,s,modules.count("smanip")&&modules.at("smanip")->ready(),[](const V& f)->shared_ptr<const lumino_vm::InlineFunction>{return f->bytecode()->inline_int;},&lvm_tight_loops,&loop_return)){
+                ++vm_loops;
+                if(loop_return){if(active_fn){if(!complete(std::move(loop_return)))return stack.back();}else throw Jump{"return","",std::move(loop_return)};}
+                break;
+            }
+            if(vm_enabled&&!lumino_debug::active()&&i.typed_recipe&&clvs_compact::try_loop(i.typed_recipe,s)){++vm_loops;break;}
             ++lvm_generic_loops;
             if(i.op==O::While){
                 bool reuse=lvm::scope_free(i.blocks[1]);
@@ -1149,7 +1193,62 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
             break;
         }
         case O::Each:{
-            if(vm_enabled&&i.typed_recipe&&lumino_vm::try_loop(i.typed_recipe,s,modules.count("smanip")&&modules.at("smanip")->ready(),[](const V& f)->shared_ptr<const lumino_vm::InlineFunction>{return f->bytecode()->inline_int;},&lvm_tight_loops)){++vm_loops;break;}
+            // General fusion: for (item in source) : { target.append(item) }.
+            // Both names are ordinary lexical bindings; no callbacks or lazy
+            // resolvers are bypassed. Snapshot before writes, including when
+            // target and source alias, and retain every element-type check.
+            if(vm_enabled&&!lumino_debug::active()&&!clvs_external_native&&i.blocks[0]->ins.size()==1&&
+                i.blocks[0]->ins[0].op==O::Load&&i.blocks[1]->ins.size()==2&&
+                i.blocks[1]->ins[0].op==O::Call&&i.blocks[1]->ins[1].op==O::Pop){
+                const auto& site=*i.blocks[1]->ins[0].site;
+                if(site.kind==lvm::CallSite::Member&&!site.direct_attr&&site.name=="append"&&site.receiver&&
+                    site.receiver->ins.size()==1&&site.receiver->ins[0].op==O::Load&&site.receiver->ins[0].t!=i.t&&
+                    site.args.size()==1&&!site.args[0].named&&site.args[0].code&&site.args[0].code->ins.size()==1&&
+                    site.args[0].code->ins[0].op==O::Load&&site.args[0].code->ins[0].t==i.t){
+                    auto lexical=[&](const string& name)->V{
+                        for(auto q=s;q;q=q->parent()){
+                            if(q->resolver)return {};
+                            auto it=q->data.find(name);if(it!=q->data.end())return it->second.v;
+                        }return {};
+                    };
+                    auto src=lexical(i.blocks[0]->ins[0].t),dst=lexical(site.receiver->ins[0].t);
+                    if(src&&dst&&dst->type_id==LVSId::List&&
+                        (src->type_id==LVSId::List||src->type_id==LVSId::Tuple||src->type_id==LVSId::Set||
+                         src->type_id==LVSId::Bytes||src->type_id==LVSId::String||src->type_id==LVSId::Dict)){
+                        const auto type=dtype(i.names);
+                        if(clvs_hash_enabled()&&(type=="int"||type=="any")){
+                            if(auto packed=clvs_native_list(dst)){
+                                if(auto typed=dynamic_cast<const LVSTypedList*>(dst.get());!typed||typed->element_type=="int"||typed->element_type=="any"){
+                                    if(auto table=clvs_packed_set(src)){
+                                        auto keys=table->copy_keys();for(auto key:keys){task_control::tick();packed->native_values.push_back(key);}
+                                        ++vm_loops;break;
+                                    }
+                                    const CLVSIntBuffer* source_buffer=nullptr;
+                                    if(src->type_id==LVSId::List){if(auto p=clvs_native_list(src))source_buffer=&p->native_values;}
+                                    if(src->type_id==LVSId::Tuple){if(auto p=clvs_native_tuple(src))source_buffer=&p->native_values;}
+                                    if(source_buffer){CLVSIntBuffer snapshot=*source_buffer;for(size_t j=0;j<snapshot.size();++j){task_control::tick();packed->native_values.push_back(snapshot.get(j));}++vm_loops;break;}
+                                }
+                            }
+                        }
+                        auto snapshot=iterable(src);
+                        for(auto& value:snapshot){
+                            task_control::tick();
+                            auto checked=list_element(dst,check(value,type));
+                            if(clvs_hash_enabled()&&checked->type_id==LVSId::SmallInt){
+                                if(auto packed=clvs_native_list(dst)){packed->native_values.push_back(checked->small_value());continue;}
+                            }
+                            dst->a().push_back(checked);
+                        }
+                        ++vm_loops;break;
+                    }
+                }
+            }
+            V loop_return;
+            if(vm_enabled&&!lumino_debug::active()&&i.typed_recipe&&lumino_vm::try_loop(i.typed_recipe,s,modules.count("smanip")&&modules.at("smanip")->ready(),[](const V& f)->shared_ptr<const lumino_vm::InlineFunction>{return f->bytecode()->inline_int;},&lvm_tight_loops,&loop_return)){
+                ++vm_loops;
+                if(loop_return){if(active_fn){if(!complete(std::move(loop_return)))return stack.back();}else throw Jump{"return","",std::move(loop_return)};}
+                break;
+            }
             ++lvm_generic_loops;
             auto source=execute(i.blocks[0],s);
             auto type=dtype(i.names);

@@ -559,6 +559,15 @@ public:
         pos=data->native_items.size();data->native_items.emplace_back(key,value);
         try{data->native_index.append(hash<int64_t>{}(key),pos);}catch(...){data->native_items.pop_back();data->native_index.invalidate();throw;}
     }
+    // Ordered snapshot without materializing boxed values or detaching COW.
+    vector<int64_t> copy_keys() const{
+        vector<int64_t> keys;keys.reserve(count());
+        if(data->dense_mode){
+            if(data->sequential){for(size_t k=0;k<data->dense_values.size();++k)keys.push_back(static_cast<int64_t>(k));}
+            else for(auto k:data->order)keys.push_back(k);
+        }else for(const auto& item:data->native_items)keys.push_back(item.first);
+        return keys;
+    }
     void release(){data.reset();packed=false;}
     void to_set(A& target){if(!packed)return;A a;a.reserve(count());if(data->dense_mode){if(data->sequential){for(size_t k=0;k<data->dense_values.size();++k)a.push_back(integer_small(k));}else for(auto k:data->order)a.push_back(integer_small(k));}else{for(auto& item:data->native_items)a.push_back(integer_small(item.first));}target=std::move(a);release();}
     void to_dict(LVSDictEntries& target){if(!packed)return;LVSDictEntries a;a.reserve(count());if(data->dense_mode){if(data->sequential){for(size_t k=0;k<data->dense_values.size();++k)a.emplace_back(integer_small(k),integer_small(data->dense_values[k]));}else for(auto k:data->order)a.emplace_back(integer_small(k),integer_small(data->dense_values[k]));}else{for(auto& item:data->native_items)a.emplace_back(integer_small(item.first),integer_small(item.second));}target=std::move(a);release();}
