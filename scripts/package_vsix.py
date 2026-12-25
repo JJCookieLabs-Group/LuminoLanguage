@@ -9,7 +9,7 @@ MANIFESTS=('extension.vsixmanifest','[Content_Types].xml')
 # regression tests, but are never included in the extension.
 FILES=('package.json','extension.js','debug-adapter.js','language.js','members.json',
        'language-configuration.json','syntaxes/lumino.tmLanguage.json',
-       'images/logo.png','README.md','CHANGELOG.md')
+       'images/logo.png','images/logo.ico','images/file-lmno.png','images/file-lmno.ico','README.md','CHANGELOG.md')
 EXPECTED=set(MANIFESTS)|{'extension/'+p for p in FILES}
 
 def validate(out):
@@ -30,6 +30,11 @@ def validate(out):
         assert set(c)=={'languages','grammars','configuration','breakpoints','debuggers'}
         assert c['languages'][0]['extensions']==['.lmno']
         assert c['languages'][0]['configuration']=='./language-configuration.json'
+        assert meta['icon']=='images/logo.png'
+        assert c['languages'][0]['icon']=={'light':'./images/file-lmno.png','dark':'./images/file-lmno.png'}
+        for name in ('logo','file-lmno'):
+            assert z.read('extension/images/'+name+'.png').startswith(b'\x89PNG\r\n\x1a\n')
+            assert z.read('extension/images/'+name+'.ico').startswith(b'\x00\x00\x01\x00')
         assert c['grammars'][0]['path']=='./syntaxes/lumino.tmLanguage.json'
         assert c['breakpoints']==[{'language':'lumino'}]
         assert set(c['configuration']['properties'])=={'lumino.executablePath'}
