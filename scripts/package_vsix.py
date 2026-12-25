@@ -9,7 +9,7 @@ MANIFESTS=('extension.vsixmanifest','[Content_Types].xml')
 # regression tests, but are never included in the extension.
 FILES=('package.json','extension.js','debug-adapter.js','language.js','members.json',
        'language-configuration.json','syntaxes/lumino.tmLanguage.json',
-       'images/logo.png','images/logo.ico','images/file-lmno.png','images/file-lmno.ico','README.md','CHANGELOG.md')
+       'images/logo.png','images/logo.ico','images/file-lmno.png','images/file-lmno.ico','images/lumino-icon-theme.json','images/generic-file.svg','images/generic-folder.svg','README.md','CHANGELOG.md')
 EXPECTED=set(MANIFESTS)|{'extension/'+p for p in FILES}
 
 def validate(out):
@@ -27,11 +27,18 @@ def validate(out):
         assert set(meta['activationEvents'])=={'onLanguage:lumino','onDebugResolve:lumino','onDebug:lumino'}
         assert 'luminoRuntimeVersion' not in meta
         c=meta['contributes']
-        assert set(c)=={'languages','grammars','configuration','breakpoints','debuggers'}
+        assert set(c)=={'languages','grammars','configuration','breakpoints','debuggers','iconThemes'}
         assert c['languages'][0]['extensions']==['.lmno']
         assert c['languages'][0]['configuration']=='./language-configuration.json'
         assert meta['icon']=='images/logo.png'
-        assert c['languages'][0]['icon']=={'light':'./images/file-lmno.png','dark':'./images/file-lmno.png'}
+        assert c['languages'][0]['icon']=={'light':'./images/logo.png','dark':'./images/logo.png'}
+        assert c['iconThemes']==[{'id':'lumino-files','label':'Lumino Files (.lmno)','path':'./images/lumino-icon-theme.json'}]
+        theme=json.loads(z.read('extension/images/lumino-icon-theme.json'))
+        assert theme['fileExtensions']=={'lmno':'_lmno'} and 'languageIds' not in theme
+        assert theme['showLanguageModeIcons'] is True
+        assert theme['iconDefinitions']['_lmno']['iconPath']=='./file-lmno.png'
+        for definition in theme['iconDefinitions'].values():
+            assert 'extension/images/'+definition['iconPath'].removeprefix('./') in EXPECTED
         for name in ('logo','file-lmno'):
             assert z.read('extension/images/'+name+'.png').startswith(b'\x89PNG\r\n\x1a\n')
             assert z.read('extension/images/'+name+'.ico').startswith(b'\x00\x00\x01\x00')
