@@ -1369,7 +1369,19 @@ int main(int argc,char**argv){
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8); SetConsoleCP(CP_UTF8);
 #endif
-    fs::path base=executable_dir(argv[0]);lpm_paths::installation_root()=base;try{vector<string>a(argv+1,argv+argc);if(!a.empty()&&a[0]=="--debug"){
+    fs::path base=executable_dir(argv[0]);lpm_paths::installation_root()=base;try{
+    vector<string>a;
+#ifdef _WIN32
+    // MinGW narrow argv uses the active ANSI code page, not UTF-8. Recover
+    // the original Unicode command line so paths such as 中文.lmno survive.
+    int nwide=0;LPWSTR* wide=CommandLineToArgvW(GetCommandLineW(),&nwide);
+    if(!wide)throw Error("cannot decode Windows command line");
+    struct OwnedArgv {LPWSTR* p;~OwnedArgv(){LocalFree(p);}} owned{wide};
+    for(int i=1;i<nwide;++i)a.push_back(lpm_paths::utf8(fs::path(wide[i])));
+#else
+    a.assign(argv+1,argv+argc);
+#endif
+if(!a.empty()&&a[0]=="--debug"){
     int code=0;
     try{
         if(a.size()!=2)throw Error("--debug requires FILE.lmno");

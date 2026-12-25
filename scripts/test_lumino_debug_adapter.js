@@ -103,7 +103,7 @@ async function nativeTests(exe){
   while(Date.now()<limit){const found=messages.find(predicate);if(found)return found;if(closed)break;await new Promise(r=>setTimeout(r,10));}
   throw Error('DAP response timed out: '+JSON.stringify(messages)+'\n'+stderr.join(''));
  }
- async function request(command,args={}){const id=send(command,args);const r=await wait(m=>m.type==='response'&&m.request_seq===id);assert(r.success,r.message);return r.body;}
+ async function request(command,args={}){const id=send(command,args);const r=await wait(m=>m.type==='response'&&m.request_seq===id);assert(r.success,r.message+'\n'+JSON.stringify(messages)+'\n'+stderr.join(''));return r.body;}
  function event(name,after=0){return wait(m=>m.type==='event'&&m.event===name&&m.seq>after);}
  try{
   await request('initialize');
