@@ -8,7 +8,7 @@ V local_lookup(const S& scope,const string& name){
 }
 bool local_guard(const V& f,boost::container::small_vector<const Value*,16>& seen){
     if(f->type_id!=LVSId::Function||!f->bytecode()->local_code||!f->bytecode()->module.empty())return false;
-    if(find(seen.begin(),seen.end(),f.get())!=seen.end())return true;
+    if(std::find(seen.begin(),seen.end(),f.get())!=seen.end())return true;
     if(seen.size()>=16)return false;
     seen.push_back(f.get());auto& code=*f->bytecode()->local_code;
     for(const auto& name:code.externals){auto v=local_lookup(f->scope(),name);if(!v||v->type_id==LVSId::Unset)return false;}
@@ -105,7 +105,7 @@ size_t local_count_each(const V& src,const V& target,bool positive){
             for(size_t i=0;i<text_value.size();){
                 size_t j=i+1;while(j<text_value.size()&&(static_cast<unsigned char>(text_value[j])&0xc0)==0x80)++j;
                 bool found=j==i+1?ascii[static_cast<unsigned char>(text_value[i])]!=0:
-                    find(multi.begin(),multi.end(),std::string_view(text_value).substr(i,j-i))!=multi.end();
+                    std::find(multi.begin(),multi.end(),std::string_view(text_value).substr(i,j-i))!=multi.end();
                 count+=(found==positive);i=j;
             }return count;
         }
@@ -150,7 +150,7 @@ V local_unique_list(const V& src,lvm_local::Type type){
             DepthGuard guard(call_depth,512,"Recursion limit exceeded");
             vector<int64_t> out;out.reserve(buffer->size());
             if(buffer->size()<=32){
-                for(size_t j=0;j<buffer->size();++j){auto value=buffer->get(j);if(find(out.begin(),out.end(),value)==out.end())out.push_back(value);}
+                for(size_t j=0;j<buffer->size();++j){auto value=buffer->get(j);if(std::find(out.begin(),out.end(),value)==out.end())out.push_back(value);}
             }else{
                 unordered_set<int64_t> seen;seen.reserve(buffer->size());
                 for(size_t j=0;j<buffer->size();++j){auto value=buffer->get(j);if(seen.insert(value).second)out.push_back(value);}
@@ -176,7 +176,7 @@ static bool local_unique_temp(const lvm_local::Cell& source,lvm_local::Type type
     auto n=span?span->size():buffer->size();
     auto at=[&](size_t j){return span?(*span)[j]:buffer->get(j);};
     out.values.reserve(n);
-    if(n<=32){for(size_t j=0;j<n;++j){auto value=at(j);if(find(out.values.begin(),out.values.end(),value)==out.values.end())out.values.push_back(value);}}
+    if(n<=32){for(size_t j=0;j<n;++j){auto value=at(j);if(std::find(out.values.begin(),out.values.end(),value)==out.values.end())out.values.push_back(value);}}
     else{unordered_set<int64_t> seen;seen.reserve(n);for(size_t j=0;j<n;++j){auto value=at(j);if(seen.insert(value).second)out.values.push_back(value);}}
     return true;
 }
@@ -372,7 +372,7 @@ V execute_local(const V& f,std::span<const V> args){
             for(size_t j=0;j<input.size();){size_t k=j+1;
                 while(k<input.size()&&(static_cast<unsigned char>(input[k])&0xc0)==0x80)++k;
                 bool found=k==j+1?table.ascii[static_cast<unsigned char>(input[j])]!=0:
-                    (!table.multi.empty()&&find(table.multi.begin(),table.multi.end(),std::string_view(input).substr(j,k-j))!=table.multi.end());
+                    (!table.multi.empty()&&std::find(table.multi.begin(),table.multi.end(),std::string_view(input).substr(j,k-j))!=table.multi.end());
                 count+=found==positive;j=k;
             }
             C delta;delta.put(integer(count));local_binary(r[i.d],B::Add,r[i.d],delta);++local_loops;break;}
@@ -438,7 +438,7 @@ bool try_local_call_loop(const lvm::Instruction& inst,const S& scope){
     // used anywhere in the guarded call graph (including the set builtin).
     for(auto raw:seen){
         const auto& dep=*const_cast<Value*>(raw)->bytecode()->local_code;
-        if(find(dep.externals.begin(),dep.externals.end(),destination)!=dep.externals.end())return false;
+        if(std::find(dep.externals.begin(),dep.externals.end(),destination)!=dep.externals.end())return false;
         for(const auto& site:dep.sites)if((!site.member&&site.name==destination)||site.math_receiver==destination)return false;
     }
     enum class Arg:uint8_t{Fixed,Counter,Destination};
@@ -488,7 +488,7 @@ bool try_local_call_loop(const lvm::Instruction& inst,const S& scope){
                 while(more()){
                     scratch.clear();
                     if(buffer->size()<=32){
-                        for(size_t j=0;j<buffer->size();++j){auto value=buffer->get(j);if(find(scratch.begin(),scratch.end(),value)==scratch.end())scratch.push_back(value);}
+                        for(size_t j=0;j<buffer->size();++j){auto value=buffer->get(j);if(std::find(scratch.begin(),scratch.end(),value)==scratch.end())scratch.push_back(value);}
                     }else{
                         seen.clear();for(size_t j=0;j<buffer->size();++j){auto value=buffer->get(j);if(seen.insert(value).second)scratch.push_back(value);}
                     }
