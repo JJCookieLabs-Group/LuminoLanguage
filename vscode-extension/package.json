@@ -20,8 +20,8 @@
         ],
         "configuration": "./language-configuration.json",
         "icon": {
-          "light": "./images/logo.png",
-          "dark": "./images/logo.png"
+          "light": "./images/file-lmno.png",
+          "dark": "./images/file-lmno.png"
         }
       }
     ],

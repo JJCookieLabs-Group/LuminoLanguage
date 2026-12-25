@@ -4,6 +4,8 @@ on:
   push:
     paths:
       - 'lumino.cpp'
+      - 'lumino.rc'
+      - 'lumino.ico'
       - 'filemgr.hpp'
       - 'native*.hpp'
       - 'clvs_string_index.hpp'
@@ -125,6 +127,9 @@ jobs:
       - name: Test alpha2 source scaffolds and LPM
         shell: pwsh
         run: node scripts/test_alpha2_tools.js dist/lumino.exe dist/lpm.exe
+      - name: Verify the embedded runtime Play icon
+        shell: pwsh
+        run: python scripts/test_windows_icon.py dist/lumino.exe lumino.ico
       - uses: actions/upload-artifact@v4
         with:
           name: Lumino-2.6.0-windows-x64

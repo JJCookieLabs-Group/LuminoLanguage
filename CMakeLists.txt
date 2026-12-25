@@ -22,6 +22,7 @@ endif()
 if(WIN32)
   enable_language(RC)
   target_sources(lumino PRIVATE lumino.rc)
+  set_source_files_properties(lumino.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/lumino.ico")
   target_link_libraries(lumino PRIVATE bcrypt ws2_32 psapi shell32)
 
 endif()
