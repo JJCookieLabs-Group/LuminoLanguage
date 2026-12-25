@@ -1,6 +1,7 @@
 #pragma once
 #include <atomic>
 #include <cstdlib>
+#include <unordered_set>
 #include <mutex>
 #include <thread>
 
@@ -96,8 +97,8 @@ struct SnapshotPlan {
     const S& root;
     bool full=false;
     set<string> names;
-    unordered_set<const lvm::Function*> functions;
-    unordered_set<const lvm::Code*> programs;
+    std::unordered_set<const lvm::Function*> functions;
+    std::unordered_set<const lvm::Code*> programs;
     explicit SnapshotPlan(const S& r):root(r){}
     void name(const string& n){
         if(full||n.empty()||!names.insert(n).second)return;
