@@ -3,6 +3,10 @@ on:
   push:
     branches: [native-2.6.0-alpha2-cow]
     paths:
+      - '.github/workflows/alpha2-cow.yml'
+      - 'lvm_local.hpp'
+      - 'lvm_local_runtime.inc'
+      - 'lvm_bytecode.hpp'
       - 'multitasks.hpp'
       - 'cow-tests/**'
       - 'smart-tests/**'
