@@ -51,7 +51,11 @@ struct Plan {
         auto& index=string_indexes[id];index.build(strings[id].value);return index;
     }
     size_t string_length(size_t id){return string_indexes[id].size(strings[id].value);}
-    void string_written(size_t id){string_dirty[id]=1;string_indexes[id].reset();}
+    void string_written(size_t id,size_t known=string::npos){string_dirty[id]=1;string_indexes[id].reset(known);}
+    void string_ascii_appended(size_t id,size_t old_bytes){
+        auto length=string_indexes[id].ascii_append_length(old_bytes,strings[id].value.size());
+        string_written(id,length);
+    }
     map<string,size_t> string_slots;
     vector<lumino_lvs::Float> floats;
     vector<Binding*> float_bindings;
@@ -392,7 +396,17 @@ struct Plan {
     bool string_statement(R n,size_t dst){
         if(string_bindings[dst]&&string_bindings[dst]->constant)return false;
         if(n->t!="="&&n->t!="+=")return false;
-        size_t src;if(!string_expression(n->a()[1],src))return false;
+        const auto& rhs=n->a()[1];
+        // x = x + suffix can use the same in-place append as x += suffix.
+        // The entire suffix is evaluated into its register first. Do not
+        // rewrite arbitrary destinations or expressions with side effects.
+        if(n->t=="="&&rhs->k()=="bin"&&rhs->t=="+"&&rhs->a().size()==2&&
+           rhs->a()[0]->k()=="name"&&rhs->a()[0]->t==n->a()[0]->t){
+            size_t left,right;
+            if(!resolve_string(rhs->a()[0]->t,left)||left!=dst||!string_expression(rhs->a()[1],right))return false;
+            code.push_back({Op::StrConcat,dst,dst,right});return true;
+        }
+        size_t src;if(!string_expression(rhs,src))return false;
         code.push_back({n->t=="="?Op::StrMove:Op::StrConcat,dst,n->t=="="?src:dst,src});
         return true;
     }
@@ -795,16 +809,21 @@ struct Plan {
         auto& dst=strings[ins.d].value;
         const auto& src=strings[ins.a].value;
         switch(ins.op){
-        case Op::StrMove:if(ins.d==ins.a||dst==src)return;dst=src;break;
+        case Op::StrMove:
+            if(ins.d==ins.a||dst==src)return;
+            dst=src;string_written(ins.d,string_indexes[ins.a].length);return;
         case Op::StrEncode64:case Op::StrEncode64Url:
             smanip_impl::encode_base64_text(src,dst,ins.op==Op::StrEncode64Url);break;
         case Op::StrEncodeHex:smanip_impl::encode_hex_text(src,dst);break;
         case Op::StrConcat:{
             const auto& rhs=strings[ins.b].value;
+            // Cache the count before changing the strings: dst may alias
+            // either input (including self-concatenation).
+            const auto length=string_indexes[ins.a].concat_length(src,rhs,string_indexes[ins.b]);
             if(ins.d==ins.a)dst.append(rhs);
             else if(ins.d==ins.b){auto temp=src+rhs;dst=std::move(temp);}
             else {dst.assign(src);dst.append(rhs);}
-            break;
+            string_written(ins.d,length);return;
         }
         case Op::StrTrim:case Op::StrLTrim:case Op::StrRTrim:{
             size_t p=ins.op==Op::StrRTrim?0:src.find_first_not_of(" \t\r\n");
@@ -1011,10 +1030,10 @@ struct Plan {
             case Op::BoolMove:case Op::BoolNot:bools[i.d].value=i.op==Op::BoolMove?bools[i.a].value:!bools[i.a].value;bool_dirty[i.d]=1;break;
             case Op::BoolFalseJump:if(!bools[i.a].value)pc=i.d;break;case Op::BoolTrueJump:if(bools[i.a].value)pc=i.d;break;
             case Op::StrMove:case Op::StrConcat:execute_string(i);break;
-            case Op::StrClear:strings[i.d].value.clear();string_written(i.d);break;
-            case Op::StrAppendInt:append_small_int(strings[i.d].value,values[i.a]);string_written(i.d);break;
-            case Op::StrAppendFloat:strings[i.d].value+=float_text(floats[i.a].value);string_written(i.d);break;
-            case Op::StrAppendBool:strings[i.d].value+=bools[i.a].value?"TRUE":"FALSE";string_written(i.d);break;
+            case Op::StrClear:strings[i.d].value.clear();string_written(i.d,0);break;
+            case Op::StrAppendInt:{auto old=strings[i.d].value.size();append_small_int(strings[i.d].value,values[i.a]);string_ascii_appended(i.d,old);break;}
+            case Op::StrAppendFloat:{auto old=strings[i.d].value.size();strings[i.d].value+=float_text(floats[i.a].value);string_ascii_appended(i.d,old);break;}
+            case Op::StrAppendBool:{auto old=strings[i.d].value.size();strings[i.d].value+=bools[i.a].value?"TRUE":"FALSE";string_ascii_appended(i.d,old);break;}
             case Op::StrLen:write(i.d,static_cast<int64_t>(string_length(i.a)));break;
             case Op::StrEq:if(strings[i.a].value!=strings[i.b].value)pc=i.d;break;
             case Op::StrNe:if(strings[i.a].value==strings[i.b].value)pc=i.d;break;
@@ -1113,15 +1132,15 @@ struct Plan {
                 if(index.kind==1){auto j=list_index(regs[ins.b],value.size());char ch=value[j];dst.assign(1,ch);}
                 else {auto j=list_index(regs[ins.b],index.length);auto start=index.byte_offset(j,value.size()),width=index.byte_width(j,value.size());dst.assign(value,start,width);}
                 string_written(ins.d);break;}
-            case Op::StrClear:strings[ins.d].value.clear();string_written(ins.d);break;
+            case Op::StrClear:strings[ins.d].value.clear();string_written(ins.d,0);break;
             case Op::StrAppendInt:{
-                auto& dest=strings[ins.d].value;const auto& value=regs[ins.a];
+                auto& dest=strings[ins.d].value;const auto& value=regs[ins.a];auto old=dest.size();
                 if(value.wide())dest+=value.value().str();
                 else append_small_int(dest,value.small.value);
-                string_written(ins.d);break;
+                string_ascii_appended(ins.d,old);break;
             }
-            case Op::StrAppendFloat:strings[ins.d].value+=float_text(floats[ins.a].value);string_written(ins.d);break;
-            case Op::StrAppendBool:strings[ins.d].value+=bools[ins.a].value?"TRUE":"FALSE";string_written(ins.d);break;
+            case Op::StrAppendFloat:{auto old=strings[ins.d].value.size();strings[ins.d].value+=float_text(floats[ins.a].value);string_ascii_appended(ins.d,old);break;}
+            case Op::StrAppendBool:{auto old=strings[ins.d].value.size();strings[ins.d].value+=bools[ins.a].value?"TRUE":"FALSE";string_ascii_appended(ins.d,old);break;}
             case Op::StrLen:{regs[ins.d].set(static_cast<int64_t>(string_length(ins.a)));dirty[ins.d]=1;break;}
             case Op::StrFind:case Op::StrRFind:{
                 const auto& s=strings[ins.a].value;const auto& p=strings[ins.b].value;

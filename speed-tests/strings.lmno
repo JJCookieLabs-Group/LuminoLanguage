@@ -1,0 +1,37 @@
+addm //Console, rescon//
+#[Console,rescon]#.init()
+var s:(string)=""
+var sum:(int)=0
+for(var i:(int)=0,i<1000,i++):{
+    s+="é🙂"
+    sum+=s.len()
+}
+assert(s.len()==2000 AND sum==1001000 AND s[0]=="é" AND s[-1]=="🙂")
+var x:(string)="a"
+for(var i:(int)=0,i<6,i++):{
+    x=x+x
+    assert(x.len()==2**(i+1))
+}
+assert(x.len()==64)
+var a:(string)="base"
+var b:(string)=a
+for(var i:(int)=0,i<8,i++):{
+    a=a+"é"
+}
+assert(a.len()==12 AND b=="base")
+var old:(string)=""
+var output:(string)=""
+for(var i:(int)=0,i<3,i++):{
+    old=output
+    output="é\f{i}🙂\f{TRUE}\f{1.25}"
+    sum+=output.len()
+}
+assert(old=="é1🙂TRUE1.25" AND output=="é2🙂TRUE1.25" AND output.len()==11)
+var replaced:(string)="Abé"
+for(var i:(int)=0,i<5,i++):{
+    replaced=replaced.lower()
+    replaced+="!"
+    sum+=replaced.len()
+}
+assert(replaced=="abé!!!!!" AND replaced.len()==8)
+Console.println("SPEED_STRING_PARITY_OK")

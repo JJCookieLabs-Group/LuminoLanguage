@@ -1,5 +1,7 @@
 #pragma once
 #include <cstdint>
+#include <cstring>
+#include <string_view>
 #include <limits>
 #include <memory>
 #include <string>
@@ -19,14 +21,34 @@ struct CLVSStringIndex {
     std::unique_ptr<Data> data;
 
     static bool continuation(char c){return (static_cast<unsigned char>(c)&0xc0)==0x80;}
-    static size_t count(const std::string& s){
+    static size_t count(std::string_view s){
         if(s.empty())return 0;
-        size_t n=1;
-        for(size_t j=1;j<s.size();++j)n+=!continuation(s[j]);
-        return n;
+        // Count continuation bytes eight at a time (SWAR) without alignment
+        // or architecture assumptions; the first byte always starts a group.
+        constexpr uint64_t high=UINT64_C(0x8080808080808080);
+        constexpr uint64_t sum=UINT64_C(0x0101010101010101);
+        size_t continuations=0,j=0;
+        for(;s.size()-j>=8;j+=8){
+            uint64_t word;std::memcpy(&word,s.data()+j,sizeof(word));
+            uint64_t flags=(word&~(word<<1)&high)>>7;
+            continuations+=(flags*sum)>>56;
+        }
+        for(;j<s.size();++j)continuations+=continuation(s[j]);
+        return s.size()-continuations+continuation(s.front());
     }
-    void reset(){kind=0;length=std::string::npos;data.reset();}
+    void reset(size_t known=std::string::npos){kind=0;length=known;data.reset();}
     size_t size(const std::string& s){if(length==std::string::npos)length=count(s);return length;}
+    // A cached length can survive concatenation. A leading continuation
+    // byte joins the last group of a nonempty prefix (including malformed UTF-8).
+    size_t concat_length(const std::string& left,const std::string& right,CLVSStringIndex& right_index) const{
+        if(length==std::string::npos)return std::string::npos;
+        if(right.empty())return length;
+        return length+right_index.size(right)-(!left.empty()&&continuation(right.front()));
+    }
+    size_t ascii_append_length(size_t old_bytes,size_t new_bytes)const{
+        if(old_bytes==0)return new_bytes;
+        return length==std::string::npos?length:length+(new_bytes-old_bytes);
+    }
     void build(const std::string& s){
         if(kind)return;
         size(s);
