@@ -12,7 +12,7 @@ target_link_libraries(lumino PRIVATE Threads::Threads)
 if(WIN32)
   enable_language(RC)
   target_sources(lumino PRIVATE lumino.rc)
-  target_link_libraries(lumino PRIVATE bcrypt ws2_32 psapi)
+  target_link_libraries(lumino PRIVATE bcrypt ws2_32 psapi shell32)
 
 endif()
 add_executable(lpm lpm.cpp)

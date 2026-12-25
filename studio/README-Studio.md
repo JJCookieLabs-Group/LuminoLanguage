@@ -56,10 +56,10 @@ le dossier portable ; par exemple, taper `lpm list --int`.
 
 ## Détails
 
-Fichiers UTF-8, sauvegarde LF, confirmation avant de perdre les changements,
+Fichiers UTF-8 (y compris les chemins Unicode), extensions `.lmno` sans distinction de casse, sauvegarde LF par fichier temporaire puis remplacement, confirmation avant de perdre les changements,
 coloration lexicale (pas un débogueur), un seul document à la fois. La
 coloration s'interrompt au-delà de 180 000 unités UTF-16 ou 20 000 spans,
-et la taille du fichier est limitée à 2 Mio. Sortie capturée jusqu'à 2 Mio.
+et la taille du fichier UTF-8 est limitée à 2 Mio en lecture et en écriture. Sortie capturée jusqu'à 2 Mio ; le code de sortie reste visible après dépassement.
 Les programmes et les packages Lumino s'exécutent avec vos droits : ne lancer
 que du code de confiance. Pas de dépendance à Python, LGUI ni un navigateur.
 
@@ -69,7 +69,7 @@ Le build CMake compile l'éditeur C++17 avec le runtime C++23 sous Windows.
 Depuis PowerShell à la racine du dépôt : `cmd /c compile.bat`.
  `LuminoStudio.exe --self-test`
 vérifie les deux fenêtres, la coloration, la sauvegarde, la vérification
-syntaxique, l'exécution et l'entrée du REPL.
+syntaxique, l'exécution et l'entrée du REPL. Il couvre également les chemins Unicode et `.LmNo`, les échecs de sauvegarde sans écrasement, le plafond de sortie, F6 et EOF.
 
 Les SDK et références de la version 2.4.56 ont été retirés afin de ne pas
 les confondre avec ceux de la nouvelle version.

@@ -24,6 +24,7 @@
 #include <stdexcept>
 #include <cwctype>
 #include <iterator>
+#include <climits>
 #include <memory>
 namespace fs=std::filesystem;
 using std::wstring;using std::string;
@@ -37,16 +38,17 @@ static HINSTANCE instance;
 static HMODULE rich;
 static HANDLE inputThread=nullptr;
 static bool testing=false;
+static wstring testError;
 static fs::path home,document;
 static wstring runtimeLabel=L"Lumino";
 static bool dirty=false,painting=false,highlightPending=false;
 static int fontSize=16;
 static HANDLE child=nullptr,pipeRead=nullptr,pipeInput=nullptr,childJob=nullptr;
-static string captured;
+static string captured,exitNote;
 static bool outputTruncated=false;
 static const size_t maxOutput=2*1024*1024,maxFile=2*1024*1024;
 static const COLORREF normal=RGB(30,34,41),keyword=RGB(143,43,119),typeColor=RGB(19,87,163),comment=RGB(133,105,73),literal=RGB(0,127,70),moduleColor=RGB(40,102,152),numberColor=RGB(168,76,15);
-static void error(const wstring& s){MessageBoxW(mainWindow,s.c_str(),L"Lumino Studio",MB_OK|MB_ICONERROR);}
+static void error(const wstring& s){if(testing){testError=s;return;}MessageBoxW(mainWindow,s.c_str(),L"Lumino Studio",MB_OK|MB_ICONERROR);}
 static wstring decode(const string& s,bool strict=false){
     if(s.empty())return {};
     DWORD flag=strict?MB_ERR_INVALID_CHARS:0;
@@ -88,7 +90,7 @@ static void statusText(const wstring& message=L""){
 static bool ident(wchar_t c){return iswalnum(c)||c==L'_';}
 struct Span{LONG a,b;COLORREF color;};
 static std::vector<Span> scan(const wstring& s){
-    const static std::set<wstring> words={L"var",L"const",L"tmp",L"global",L"list",L"dict",L"tuple",L"set",L"if",L"else",L"while",L"for",L"in",L"break",L"continue",L"return",L"try",L"except",L"finally",L"raise",L"assert",L"switch",L"case",L"default",L"enum",L"pass",L"addm",L"as",L"from",L"use",L"defin",L"class",L"defclass",L"extends",L"lambda",L"function",L"self",L"AND",L"OR",L"NOT",L"BAND",L"BOR",L"BNOT",L"XOR",L"LSHIFT",L"RSHIFT"};
+    const static std::set<wstring> words={L"var",L"const",L"tmp",L"global",L"list",L"dict",L"tuple",L"set",L"if",L"else",L"while",L"for",L"in",L"break",L"continue",L"return",L"try",L"except",L"finally",L"raise",L"assert",L"switch",L"case",L"default",L"enum",L"pass",L"addm",L"as",L"from",L"use",L"load",L"defin",L"class",L"defclass",L"extends",L"lambda",L"function",L"self",L"AND",L"OR",L"NOT",L"BAND",L"BOR",L"BNOT",L"XOR",L"LSHIFT",L"RSHIFT"};
     const static std::set<wstring> types={L"int",L"float",L"bool",L"string",L"str",L"char",L"byte",L"bytes",L"lst",L"dct",L"complex",L"any",L"VOID",L"void",L"TRUE",L"FALSE",L"NULL"};
     std::vector<Span> spans;
     auto put=[&](size_t a,size_t b,COLORREF c){spans.push_back({LONG(a),LONG(b),c});};
@@ -110,8 +112,8 @@ static void colorRange(LONG a,LONG b,COLORREF color){
 static void highlight(){
     if(painting||!editor)return;painting=true;highlightPending=false;
     try{
-        auto s=richText(editor);auto spans=scan(s);
-        if(s.size()>180000||spans.size()>20000){painting=false;return;}
+        auto s=richText(editor);if(s.size()>180000){painting=false;return;}auto spans=scan(s);
+        if(spans.size()>20000){painting=false;return;}
         CHARRANGE selection{};SendMessageW(editor,EM_EXGETSEL,0,reinterpret_cast<LPARAM>(&selection));
         POINT scroll{};SendMessageW(editor,EM_GETSCROLLPOS,0,reinterpret_cast<LPARAM>(&scroll));
         auto modified=SendMessageW(editor,EM_GETMODIFY,0,0);
@@ -120,7 +122,7 @@ static void highlight(){
         static const GUID iid={0x8cc497c0,0xa1df,0x11ce,{0x80,0x98,0x00,0xaa,0x00,0x47,0xbe,0x5d}};
         if(SendMessageW(editor,EM_GETOLEINTERFACE,0,reinterpret_cast<LPARAM>(&ole))&&ole){ole->QueryInterface(iid,reinterpret_cast<void**>(&tom));ole->Release();}
         if(!tom){painting=false;return;} // do not damage undo history if TOM is unavailable
-        tom->Undo(tomSuspend,nullptr);
+        if(FAILED(tom->Undo(tomSuspend,nullptr))){tom->Release();painting=false;return;}
         SendMessageW(editor,WM_SETREDRAW,FALSE,0);SendMessageW(editor,EM_SETEVENTMASK,0,0);
         colorRange(0,LONG(s.size()),normal);for(auto& x:spans)colorRange(x.a,x.b,x.color);
         SendMessageW(editor,EM_EXSETSEL,0,reinterpret_cast<LPARAM>(&selection));SendMessageW(editor,EM_SETSCROLLPOS,0,reinterpret_cast<LPARAM>(&scroll));
@@ -139,13 +141,49 @@ static fs::path dialog(bool save){
     o.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|(save?OFN_OVERWRITEPROMPT:OFN_FILEMUSTEXIST);
     if(save?GetSaveFileNameW(&o):GetOpenFileNameW(&o))return fs::path(buffer);return {};
 }
+static bool lmnoPath(const fs::path& path){
+    auto ext=path.extension().wstring();
+    std::transform(ext.begin(),ext.end(),ext.begin(),[](wchar_t c){return static_cast<wchar_t>(towlower(c));});
+    return ext==L".lmno";
+}
+static void saveBytesAtomic(const fs::path& path,const string& bytes){
+    if(bytes.size()>maxFile||bytes.find('\0')!=string::npos)throw std::runtime_error("File exceeds UTF-8 limit or contains NUL");
+    DWORD attr=GetFileAttributesW(path.c_str());
+    if(attr!=INVALID_FILE_ATTRIBUTES&&(attr&(FILE_ATTRIBUTE_READONLY|FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)))throw std::runtime_error("File cannot be safely replaced");
+    fs::path temp;HANDLE file=INVALID_HANDLE_VALUE;
+    static unsigned serial=0;
+    for(int attempt=0;attempt<32;++attempt){
+        temp=path.parent_path()/(L".lumino-save-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(++serial)+L".tmp");
+        file=CreateFileW(temp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+        if(file!=INVALID_HANDLE_VALUE)break;
+        if(GetLastError()!=ERROR_FILE_EXISTS&&GetLastError()!=ERROR_ALREADY_EXISTS)throw std::runtime_error("Cannot create staged file");
+    }
+    if(file==INVALID_HANDLE_VALUE)throw std::runtime_error("Cannot create staged file");
+    try{
+        DWORD written=0;
+        if(!bytes.empty()&&(!WriteFile(file,bytes.data(),DWORD(bytes.size()),&written,nullptr)||written!=bytes.size()))throw std::runtime_error("Write failed");
+        if(!FlushFileBuffers(file))throw std::runtime_error("Flush failed");
+        CloseHandle(file);file=INVALID_HANDLE_VALUE;
+        if(!MoveFileExW(temp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))throw std::runtime_error("Cannot replace original file");
+    }catch(...){if(file!=INVALID_HANDLE_VALUE)CloseHandle(file);DeleteFileW(temp.c_str());throw;}
+}
+static string readDocumentBytes(const fs::path& path){
+    std::ifstream f(path,std::ios::binary);if(!f)throw std::runtime_error("Cannot open");
+    string bytes(maxFile+1,'\0');f.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));
+    if(f.bad()||f.gcount()>static_cast<std::streamsize>(maxFile))throw std::runtime_error("Cannot read or file too large");
+    bytes.resize(static_cast<size_t>(f.gcount()));
+    if(bytes.compare(0,3,"\xef\xbb\xbf")==0)bytes.erase(0,3);
+    if(bytes.find('\0')!=string::npos)throw std::runtime_error("Binary file");
+    return bytes;
+}
 static bool saveFile(bool as=false){
     auto path=(as||document.empty())?dialog(true):document;if(path.empty())return false;
     try{
+        path=fs::absolute(path).lexically_normal();
         auto bytes=encode(lf(richText(editor)));
-        std::ofstream f(path,std::ios::binary|std::ios::trunc);if(!f)throw std::runtime_error("Cannot open file");f.write(bytes.data(),bytes.size());f.close();if(!f)throw std::runtime_error("Write failed");
+        saveBytesAtomic(path,bytes);
         document=path;dirty=false;title();statusText(L"Saved");return true;
-    }catch(...){error(L"Unable to save the file.");return false;}
+    }catch(...){error(L"Unable to save the file. Check permissions, available space and the 2 MB UTF-8 limit. The previous file is unchanged.");return false;}
 }
 static bool confirmSave(){
     if(!dirty)return true;int r=MessageBoxW(mainWindow,L"Save changes to the current file?",L"Lumino Studio",MB_YESNOCANCEL|MB_ICONQUESTION);
@@ -154,11 +192,8 @@ static bool confirmSave(){
 static void openFile(fs::path p={}){
     if(!confirmSave())return;if(p.empty())p=dialog(false);if(p.empty())return;
     try{
-        if(fs::file_size(p)>maxFile)throw std::runtime_error("File too large");
-        std::ifstream f(p,std::ios::binary);if(!f)throw std::runtime_error("Cannot open");
-        string s((std::istreambuf_iterator<char>(f)),{});if(s.compare(0,3,"\xef\xbb\xbf")==0)s.erase(0,3);
-        if(s.find('\0')!=string::npos)throw std::runtime_error("Binary file");
-        setDocument(decode(s,true),p);
+        p=fs::absolute(p).lexically_normal();
+        setDocument(decode(readDocumentBytes(p),true),p);
     }catch(...){error(L"Unable to open file. It must be UTF-8 text, at most 2 MB.");}
 }
 static wstring quote(const wstring& s){
@@ -172,12 +207,17 @@ static void showShell(){
 }
 static void shellState(const wchar_t* message){
     if(shellStatus)SendMessageW(shellStatus,SB_SETTEXTW,0,reinterpret_cast<LPARAM>(message));
-    if(shellInput)EnableWindow(shellInput,child&&pipeInput);
+    if(shellInput)EnableWindow(shellInput,child&&pipeInput&&!inputThread);
 }
 static void showOutput(){
-    try{auto w=crlf(decode(captured));if(outputTruncated)w+=L"\r\n[Output limit reached; remaining output discarded.]";SetWindowTextW(output,w.c_str());auto end=GetWindowTextLengthW(output);SendMessageW(output,EM_SETSEL,end,end);SendMessageW(output,EM_SCROLLCARET,0,0);}catch(...){}
+    try{auto w=crlf(decode(captured));if(outputTruncated)w+=L"\r\n[Output limit reached; remaining output discarded.]";w+=crlf(decode(exitNote));std::replace(w.begin(),w.end(),L'\0',L'\u2400');SetWindowTextW(output,w.c_str());SendMessageW(output,EM_SETSEL,LONG_MAX,LONG_MAX);SendMessageW(output,EM_SCROLLCARET,0,0);}catch(...){}
 }
-static void appendLog(const string& s){if(captured.size()<maxOutput)captured.append(s,0,std::min(s.size(),maxOutput-captured.size()));if(captured.size()>=maxOutput)outputTruncated=true;}
+static bool appendLog(const string& s){
+    auto count=std::min(s.size(),maxOutput-captured.size());bool changed=count!=0;
+    if(count)captured.append(s,0,count);
+    if(count<s.size()&&!outputTruncated){outputTruncated=true;changed=true;}
+    return changed;
+}
 static void drain(){
     if(inputThread&&WaitForSingleObject(inputThread,0)==WAIT_OBJECT_0){
         DWORD result=0;GetExitCodeThread(inputThread,&result);closeHandle(inputThread);
@@ -185,21 +225,25 @@ static void drain(){
         shellState(!child?L"Ready":result?L"Input unavailable":L"Running");
     }
     if(!child)return;bool changed=false;
-    for(int round=0;round<32&&pipeRead;++round){DWORD avail=0;if(!PeekNamedPipe(pipeRead,nullptr,0,nullptr,&avail,nullptr)||!avail)break;char buf[8192];DWORD n=0;if(!ReadFile(pipeRead,buf,std::min<DWORD>(avail,sizeof(buf)),&n,nullptr)||!n)break;appendLog(string(buf,n));changed=true;}
-    if(WaitForSingleObject(child,0)==WAIT_OBJECT_0){
-        DWORD avail=0;if(pipeRead&&PeekNamedPipe(pipeRead,nullptr,0,nullptr,&avail,nullptr)&&avail){if(changed)showOutput();return;}
-        DWORD code=0;GetExitCodeProcess(child,&code);appendLog("\n[Process exited: "+std::to_string(code)+"]\n");
-        closeHandle(pipeRead);closeHandle(pipeInput);closeHandle(child);closeHandle(childJob);changed=true;statusText(L"Process finished");shellState(L"Ready");
+    // Closing a kill-on-close job when its main process exits stops descendants
+    // before draining their remaining output; do not wait indefinitely for EOF.
+    bool finished=WaitForSingleObject(child,0)==WAIT_OBJECT_0;
+    if(finished)closeHandle(childJob);
+    for(int round=0;round<32&&pipeRead;++round){DWORD avail=0;if(!PeekNamedPipe(pipeRead,nullptr,0,nullptr,&avail,nullptr)||!avail)break;char buf[8192];DWORD n=0;if(!ReadFile(pipeRead,buf,std::min<DWORD>(avail,sizeof(buf)),&n,nullptr)||!n)break;changed=appendLog(string(buf,n))||changed;}
+    if(finished){
+        DWORD code=0;if(GetExitCodeProcess(child,&code))exitNote="\n[Process exited: "+std::to_string(code)+"]\n";else exitNote="\n[Process exited; exit code unavailable]\n";
+        if(inputThread)CancelSynchronousIo(inputThread);
+        closeHandle(pipeRead);closeHandle(pipeInput);closeHandle(child);changed=true;statusText(L"Process finished");shellState(L"Ready");
     }
     if(changed)showOutput();
 }
 static void stopChild(){
-    if(child){if(childJob)TerminateJobObject(childJob,1);else TerminateProcess(child,1);closeHandle(pipeInput);statusText(L"Stopping...");shellState(L"Stopping...");}
+    if(child){if(!childJob||!TerminateJobObject(childJob,1))TerminateProcess(child,1);if(inputThread)CancelSynchronousIo(inputThread);closeHandle(pipeInput);statusText(L"Stopping...");shellState(L"Stopping...");}
 }
 static void launch(bool check,bool repl=false){
     if(child||inputThread){showShell();error(L"A process is already running. Stop it first (F6).");return;}
     if(!repl&&(dirty||document.empty())&&!saveFile())return;
-    if(!repl&&document.extension()!=L".lmno"&&document.extension()!=L".LMNO"){error(L"Save as a .lmno file before running.");return;}
+    if(!repl&&!lmnoPath(document)){error(L"Save as a .lmno file before running.");return;}
     fs::path exe=home/L"lumino.exe";if(!fs::exists(exe)){error(L"lumino.exe is missing from this distribution.");return;}
     SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE};HANDLE write=nullptr,readIn=nullptr;
     if(!CreatePipe(&pipeRead,&write,&sa,0)||!CreatePipe(&readIn,&pipeInput,&sa,0)){
@@ -214,8 +258,11 @@ static void launch(bool check,bool repl=false){
     if(!ok){closeHandle(pipeRead);closeHandle(pipeInput);error(L"Cannot start lumino.exe.");return;}
     child=pi.hProcess;childJob=CreateJobObjectW(nullptr,nullptr);
     if(childJob){JOBOBJECT_EXTENDED_LIMIT_INFORMATION lim{};lim.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;if(!SetInformationJobObject(childJob,JobObjectExtendedLimitInformation,&lim,sizeof(lim))||!AssignProcessToJobObject(childJob,child))closeHandle(childJob);}
-    ResumeThread(pi.hThread);CloseHandle(pi.hThread);
-    if(outputTruncated){captured.clear();outputTruncated=false;}
+    if(ResumeThread(pi.hThread)==DWORD(-1)){
+        TerminateProcess(child,1);CloseHandle(pi.hThread);closeHandle(pipeRead);closeHandle(pipeInput);closeHandle(childJob);closeHandle(child);error(L"Cannot resume lumino.exe.");return;
+    }CloseHandle(pi.hThread);
+    if(!exitNote.empty()){appendLog(exitNote);exitNote.clear();}
+    if(outputTruncated||captured.size()>=maxOutput){captured.clear();outputTruncated=false;}
     if(!captured.empty())appendLog("\n");
     appendLog(repl?"Lumino interactive session\n":(check?"--- Check: ":"--- Run: ")+encode(document.wstring())+" ---\n");
     if(check)closeHandle(pipeInput);
@@ -312,7 +359,7 @@ static void shellLayout(){
     MoveWindow(shellStatus,0,h-foot,w,foot,TRUE);
 }
 static LRESULT CALLBACK inputProc(HWND h,UINT m,WPARAM w,LPARAM l,UINT_PTR,DWORD_PTR){
-    if(m==WM_CHAR&&w==L'\r'){sendInput();return 0;}
+    if(m==WM_CHAR&&w==L'\r'){try{sendInput();}catch(...){error(L"Cannot send input.");}return 0;}
     return DefSubclassProc(h,m,w,l);
 }
 static LRESULT CALLBACK shellProc(HWND h,UINT m,WPARAM w,LPARAM l){
@@ -327,7 +374,7 @@ static LRESULT CALLBACK shellProc(HWND h,UINT m,WPARAM w,LPARAM l){
             if(!output||!shellInput||!shellStatus||!shellLabel)return -1;
             SendMessageW(shellInput,EM_SETLIMITTEXT,4096,0);SetWindowSubclass(shellInput,inputProc,1,0);
             SendMessageW(shellLabel,WM_SETFONT,reinterpret_cast<WPARAM>(uiFont),TRUE);
-            SendMessageW(output,EM_EXLIMITTEXT,0,maxOutput*2);SendMessageW(output,EM_SETBKGNDCOLOR,0,RGB(255,255,255));
+            SendMessageW(output,EM_EXLIMITTEXT,0,maxOutput*2+1024);SendMessageW(output,EM_SETBKGNDCOLOR,0,RGB(255,255,255));
             SendMessageW(output,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(dpFor(h,6),dpFor(h,6)));
             shellState(L"Ready");return 0;
         case WM_SIZE:shellLayout();return 0;
@@ -359,19 +406,67 @@ static int selfTest(){
     auto s=richText(editor);auto spans=scan(s);if(spans.empty()||spans[0].a!=0||spans[0].color!=keyword)return 12;
     CHARRANGE sel{0,4};SendMessageW(editor,EM_EXSETSEL,0,reinterpret_cast<LPARAM>(&sel));
     CHARFORMAT2W f{};f.cbSize=sizeof(f);SendMessageW(editor,EM_GETCHARFORMAT,SCF_SELECTION,reinterpret_cast<LPARAM>(&f));if(!(f.dwMask&CFM_COLOR)||f.crTextColor!=keyword)return 13;
-    fs::path test=home/(L"studio-test-"+std::to_wstring(GetCurrentProcessId())+L".lmno");
-    setDocument(L"addm //lumlan//\nlumlan.init()\nlumlan.cprint(\"Studio OK\\n\")\n",test);
-    dirty=true;if(!saveFile())return 14;
-    auto runTest=[&](bool check,const string& needle){captured.clear();launch(check);if(!child)return false;for(int i=0;i<200&&child;++i){Sleep(50);drain();}if(child){stopChild();return false;}return captured.find(needle)!=string::npos&&captured.find("[Process exited: 0]")!=string::npos;};
-    bool ok=runTest(true,"Syntax OK")&&runTest(false,"Studio OK");std::error_code ec;fs::remove(test,ec);
-    if(!ok)return 15;
-    captured.clear();launch(false,true);if(!child)return 17;
+    auto direct=scan(L"from //math// load {sqrt}");
+    if(direct.size()!=3||direct[2].color!=keyword)return 22;
+    struct TestDir{
+        fs::path path;
+        ~TestDir(){std::error_code ec;fs::remove_all(path,ec);}
+    };
+    auto temp=fs::temp_directory_path()/(L"lumino-studio-test-"+std::to_wstring(GetCurrentProcessId()));
+    if(!fs::create_directory(temp))return 23;
+    TestDir cleanup{temp};
+    auto test=temp/L"\u4e2d\u6587 & test.LmNo";
+    const wstring source=L"addm //lumlan//\nlumlan.init()\nlumlan.cprint(\"Studio OK\\n\")\n";
+    setDocument(source,test);dirty=true;if(!saveFile())return 14;
+    if(!lmnoPath(test)||readDocumentBytes(test)!=encode(source))return 24;
+
+    // Failed or oversized saves must not overwrite the existing source.
+    if(!SetFileAttributesW(test.c_str(),FILE_ATTRIBUTE_READONLY))return 25;
+    setDocument(L"changed",test);dirty=true;testError.clear();bool saved=saveFile();
+    if(!SetFileAttributesW(test.c_str(),FILE_ATTRIBUTE_NORMAL))return 25;
+    if(saved||!dirty||testError.empty()||readDocumentBytes(test)!=encode(source))return 26;
+    bool rejected=false;
+    try{saveBytesAtomic(test,string(maxFile+1,'x'));}catch(...){rejected=true;}
+    if(!rejected||readDocumentBytes(test)!=encode(source))return 27;
+    // Open a relative Unicode path; keep the resulting document absolute.
+    setDocument(L"",{});auto oldCwd=fs::current_path();fs::current_path(temp);
+    openFile(test.filename());fs::current_path(oldCwd);
+    if(!document.is_absolute()||lf(richText(editor))!=source)return 28;
+
+    auto resetLog=[](){captured.clear();exitNote.clear();outputTruncated=false;};
+    auto finish=[](int count){for(int i=0;i<count&&child;++i){Sleep(50);drain();}if(child){stopChild();return false;}return true;};
+    auto runTest=[&](bool check,const string& needle,int code=0){resetLog();launch(check);if(!child)return false;return finish(200)&&captured.find(needle)!=string::npos&&exitNote.find("[Process exited: "+std::to_string(code)+"]")!=string::npos;};
+    if(!runTest(true,"Syntax OK")||!runTest(false,"Studio OK"))return 15;
+    setDocument(L"var broken:(",test);dirty=true;
+    if(!saveFile()||!runTest(true,"LuminoError",1))return 29;
+
+    // Once the cap is reached, extra output is discarded without repeated redraws;
+    // the separate exit code must still be visible in the terminal.
+    resetLog();if(!appendLog(string(maxOutput,'x'))||outputTruncated)return 30;
+    if(!appendLog("overflow")||!outputTruncated||appendLog("discarded"))return 31;
+    exitNote="\n[Process exited: 5]\n";showOutput();
+    auto rendered=richText(output);if(rendered.find(L"[Output limit reached;")==wstring::npos||rendered.find(L"[Process exited: 5]")==wstring::npos)return 32;
+
+    resetLog();appendLog(string("A\0B",3));exitNote="\n[Process exited: 0]\n";showOutput();
+    if(richText(output).find(L"A\u2400B")==wstring::npos||richText(output).find(L"[Process exited: 0]")==wstring::npos)return 37;
+
+    // Stop a live native runtime without waiting for normal completion.
+    setDocument(L"var i:(int)=0\nwhile (TRUE):{i++}\n",test);dirty=true;if(!saveFile())return 33;
+    resetLog();launch(false);if(!child)return 33;stopChild();
+    if(!finish(100)||exitNote.find("[Process exited: 1]")==string::npos)return 34;
+
+    resetLog();launch(false,true);if(!child)return 17;
     for(int i=0;i<100&&captured.find("Type exit() or quit()")==string::npos&&child;++i){Sleep(50);drain();}
     if(!child||captured.find("Type exit() or quit()")==string::npos){stopChild();return 18;}
     SetWindowTextW(shellInput,L"exit()");sendInput();
-    for(int i=0;i<100&&child;++i){Sleep(50);drain();}
-    if(child){stopChild();return 19;}
-    return captured.find("[Process exited: 0]")!=string::npos?0:20;
+    if(!finish(100))return 19;
+    if(exitNote.find("[Process exited: 0]")==string::npos)return 20;
+    // Wait for input writer cleanup before launching the next session.
+    for(int i=0;i<100&&inputThread;++i){Sleep(10);drain();}
+    resetLog();launch(false,true);if(!child)return 35;
+    closeHandle(pipeInput);shellState(L"Input closed");
+    if(IsWindowEnabled(shellInput)||!finish(100)||exitNote.find("[Process exited: 0]")==string::npos)return 36;
+    setDocument(L"",{});return 0;
 }
 static void command(int id){
     HWND editTarget=editor;
@@ -379,7 +474,7 @@ static void command(int id){
     case NEW:if(confirmSave())setDocument(L"",{});break;case OPEN:openFile();break;case SAVE:saveFile();break;case SAVEAS:saveFile(true);break;case QUIT:SendMessageW(mainWindow,WM_CLOSE,0,0);break;
     case UNDO:SendMessageW(editTarget,WM_UNDO,0,0);break;case REDO:SendMessageW(editTarget,EM_REDO,0,0);break;case CUT:SendMessageW(editTarget,WM_CUT,0,0);break;case COPY:SendMessageW(editTarget,WM_COPY,0,0);break;case PASTE:SendMessageW(editTarget,WM_PASTE,0,0);break;case SELECTALL:SendMessageW(editTarget,EM_SETSEL,0,-1);break;
     case FIND:openFind();break;
-    case CHECK:launch(true);break;case RUN:launch(false);break;case STOP:stopChild();break;case SHELL:launch(false,true);break;case SHOWSHELL:showShell();break;case NATIVECONSOLE:external(false);break;case LPM:external(true);break;case CLEAR:captured.clear();outputTruncated=false;showOutput();break;
+    case CHECK:launch(true);break;case RUN:launch(false);break;case STOP:stopChild();break;case SHELL:launch(false,true);break;case SHOWSHELL:showShell();break;case NATIVECONSOLE:external(false);break;case LPM:external(true);break;case CLEAR:captured.clear();exitNote.clear();outputTruncated=false;showOutput();break;
     case ZOOMIN:case ZOOMOUT:{fontSize=std::clamp(fontSize+(id==ZOOMIN?1:-1),10,32);SendMessageW(editor,EM_SETZOOM,fontSize,16);SendMessageW(output,EM_SETZOOM,fontSize,16);break;}
     case ABOUT:{wstring about=L"Lumino Studio 2.0 — Classic\nNative C++ / Win32 / RichEdit\nRuntime: "+runtimeLabel;MessageBoxW(mainWindow,about.c_str(),L"About",MB_OK);break;}
     }
