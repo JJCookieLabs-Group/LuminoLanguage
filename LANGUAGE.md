@@ -92,7 +92,7 @@ m.init()
 var pi:(float)=m.pi
 ~~~
 
-`addm` registers a module; `.init()` initializes it persistently; selective `from #module# use {...}` accesses members without full initialization when permitted. User modules can be placed beside the entry file or in `modules/`. Native OS-level unloading is not available.
+`addm` registers a module; `.init()` initializes it persistently; selective `from #module# use {...}` accesses members without full initialization when permitted. A preceding `addm` is optional for selective use; existing lexical module aliases take precedence over a direct module name. Neither selective form implicitly declares the module namespace. User modules can be placed beside the entry file or in `modules/`. Native OS-level unloading is not available.
 
 **Built-in modules in this branch:** `lumlan`, `math`, `random`, `time`, `filemgr`, `OS` (auto-initialized), `smanip` and `rescon`. `lumWebsite` is a **separately installed native package**, not a built-in module.
 

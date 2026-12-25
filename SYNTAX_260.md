@@ -63,3 +63,15 @@ greet()
 A derived constructor explicitly invokes its parent with `super.init(args)`; a derived method can use `super.method(args)`. If a child declares no constructor, it inherits its parent's constructor. Keywords are reserved as declaration identifiers in the new syntax. Ordinary imports can also use `as` aliases in from-load.
 
 Callbacks can use function references (`lw.button(onclick=clicked,...)` or `multitasks.thread(work,(42,))`). Multitasks still require functions bound in the root scope; closures and native objects are not transferred between interpreters. Deferred package callbacks use the bound extension view and an argument tuple.
+
+## Direct selective imports
+
+Neither selective form requires `addm`:
+
+```lumino
+from //math// load {sqrt}
+from #Console# use {println(sqrt(49))}
+var pi:(float)=from #math# use {pi}
+```
+
+`load` initializes the module once and binds the selected names in the current scope. `use` returns a selected value or call result and resolves only its dependencies when the module is not initialized. Neither implicitly binds the module name. An existing `addm` alias still takes precedence; a non-module or unset binding is an error. For persistent namespace access, retain `addm` and `.init()`.

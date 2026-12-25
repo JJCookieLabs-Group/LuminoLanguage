@@ -250,7 +250,7 @@ if(accept(")"))a=node("tuple");else{a=expr();if(accept(",")){auto v=node("tuple"
         }
     }
     need("}");
-}else if(q=="from"){auto r=take();if(r.k!="ref")err("expected #module#");need("use");need("{");a=node("module",r.s.substr(1,r.s.size()-2),{expr()});need("}");}else if(t.k=="str")a=str(t);else if(t.k=="num")a=node("num",q);else if(q=="TRUE"||q=="FALSE"||q=="VOID"||q=="NULL")a=node("literal",q);else if(t.k=="id")a=node("name",q);else err_at("invalid expression "+q,t);
+}else if(q=="from"){auto r=take();if(r.k!="ref")err("expected #module#");auto module=r.s.substr(1,r.s.size()-2);if(module.empty()||!ident0(module.front()))err_at("invalid module identifier",r);need("use");need("{");a=node("module",module,{expr()});need("}");}else if(t.k=="str")a=str(t);else if(t.k=="num")a=node("num",q);else if(q=="TRUE"||q=="FALSE"||q=="VOID"||q=="NULL")a=node("literal",q);else if(t.k=="id")a=node("name",q);else err_at("invalid expression "+q,t);
 size_t chain=0;while(true){if(++chain>512)err("Expression chain limit exceeded");q=p();if(q=="."){take();if(ts[i].k=="qmember"){auto t=take();auto name=unescape(t.s.substr(2,t.s.size()-4));if(name.empty())err("empty quoted member name");a=node("qattr",name,{a});}else a=node("attr",id(),{a});continue;}if(q=="("){if(a->k()=="name"&&a->t=="range")err("range() removed");take();bool function_args=(a->k()=="name"||a->k()=="attr")&&a->t=="function";auto v=args(")",function_args);if(function_args&&v.size()==2&&v[1]->k()=="lst")err("function arguments must be a tuple");v.insert(v.begin(),a);a=node("call","",move(v));continue;}if(q=="["){take();N b,c;if(p()!=":")b=expr();if(accept(":")){if(p()!="]")c=expr();a=node("slice","",{a,b,c});}else a=node("index","",{a,b});need("]");continue;}if(q=="NOT"&&p(1)=="in")q="NOT in";auto f=prec.find(q);if(f==prec.end()||f->second<minp)break;take();if(q=="NOT in")take();a=node("bin",q,{a,expr(f->second+(q=="**"?0:1))});}return a;}
 };
 #if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
@@ -592,10 +592,27 @@ V quoted_member(V obj,const string& name){
 A arguments(const vector<lvm::Argument>& args,S s){
     A out;out.reserve(args.size());for(auto& a:args){if(a.named)throw Error("named arguments require a supporting module");out.push_back(execute(a.code,s));}return out;
 }
+// Preserve lexical aliases and lazy scope resolution. Only a genuinely absent
+// binding falls back to the module registry, without declaring a local alias.
+V resolve_select_module(const string& name,S s){
+    for(auto current=s;current;current=current->parent_){
+        auto it=current->data.find(name);
+        if(it==current->data.end()&&current->resolver){
+            current->resolver(name);it=current->data.find(name);
+        }
+        if(it!=current->data.end()){
+            auto v=it->second.v;
+            if(v->type_id==LVSId::Unset)throw Error("uninitialized variable "+name);
+            if(v->k()!="module")throw Error("expected module");
+            return v;
+        }
+    }
+    return name=="pkgExtension"?pkg_import(s):load(name);
+}
 V invoke_site(const lvm::CallSite& c,S s){
     using K=lvm::CallSite;
     if(c.kind==K::SelectValue||c.kind==K::SelectCall){
-        auto v=s->get(c.receiver_name);if(v->k()!="module")throw Error("expected module");
+        auto v=resolve_select_module(c.receiver_name,s);
         if(c.kind==K::SelectValue)return select(v,c.name);
         auto args=arguments(c.args,s);auto n=c.name;if(n=="function"){n=stringval(args.at(0));args=tupleargs(args.at(1));}return select(v,n,&args);
     }
