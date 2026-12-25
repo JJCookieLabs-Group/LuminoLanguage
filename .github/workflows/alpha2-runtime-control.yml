@@ -10,6 +10,7 @@ on:
       - 'runtime-reuse-tests/**'
       - 'multitasks.hpp'
       - 'lumino.cpp'
+      - 'CMakeLists.txt'
       - '.github/workflows/alpha2-runtime-control.yml'
   workflow_dispatch:
 permissions:
