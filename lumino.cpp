@@ -7,6 +7,7 @@
 #include "lce.hpp"
 #include "lvm_compact.hpp"
 #include "lvm_bytecode.hpp"
+#include "debugger.hpp"
 #include "multitasks.hpp"
 #include "console_module.hpp"
 #if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
@@ -353,14 +354,15 @@ V call(V f,A a){
     }
     if(f->k()!="function")throw Error("not callable");
     auto def=f->bytecode();
+    lumino_debug::FrameGuard debug_frame(def->name,f->scope());
     if(vm_enabled&&!clvs_external_native&&def->compact_call){
         bool guarded=true;
         if(def->compact_call->recursive){guarded=false;for(auto p=f->scope();p;p=p->parent()){
             auto it=p->data.find(def->name);if(it!=p->data.end()){guarded=it->second.v==f;break;}if(p->resolver)break;}}
         int64_t result;if(guarded&&lce::execute(*def->compact_call,a,result)){++lvm_fast_calls;return integer_small(result);}
     }
-    if(def->virtual_body)return execute(def->virtual_body,virtual_scope(f,a),{},false,nullptr,def);
-    if(can_register_call(f,a.size()))return register_call(f,a.data(),a.size());
+    if(!lumino_debug::active()&&def->virtual_body)return execute(def->virtual_body,virtual_scope(f,a),{},false,nullptr,def);
+    if(!lumino_debug::active()&&can_register_call(f,a.size()))return register_call(f,a.data(),a.size());
     if(def->params.empty()&&a.empty()&&lvm::scope_free(def->body)){
         // No local declarations or captured call scope: execute in the lexical parent.
         V r=val();try{execute(def->body,f->scope());}catch(Jump& j){if(j.k!="return")throw Error("loop target not inside this function");r=j.v;}return check(r,def->ret);
@@ -622,7 +624,7 @@ V invoke_site(const lvm::CallSite& c,S s){
         }return call(member(obj,n),std::move(args));
     }
     if((obj->k()=="module"&&obj->s()=="Console"&&n=="scan")||(lumino_legacy_syntax()&&(n=="cscan"||n=="cscann"))){
-        if(multitasks_impl::worker)throw Error("multitasks: console input not available in workers");
+        lumino_debug::reject_input();if(multitasks_impl::worker)throw Error("multitasks: console input not available in workers");
         if(obj->k()!="module"||!obj->ready()||(obj->s()!="Console"&&obj->s()!="lumlan"))throw Error("Console not initialized");
         for(auto& a:c.args){if(a.variable.empty()||a.named)throw Error("Console.scan requires variable");string raw,t=s->owner(a.variable)->data.at(a.variable).type;if(!getline(cin,raw))throw Error("end of input");V v=text(raw);if(t=="int"||t=="byte")v=integer(parseint(raw));else if(t=="float")v=num(parse_float(raw));else if(t=="bool"){if(raw!="TRUE"&&raw!="FALSE")throw Error("expected TRUE or FALSE");v=make_lumino_bool(raw=="TRUE");}put(s,a.variable,v);}
         return val();
@@ -769,7 +771,7 @@ V read_operand(const lvm::P& p,const lvm::Instruction& i,const S& s,const A* loc
 }
 bool condition(const lvm::P& p,const S& s){
     using O=lvm::Op;
-    if(p&&p->ins.size()==3&&scalar_operand(p->ins[0])&&scalar_operand(p->ins[1])&&p->ins[2].op==O::Binary){
+    if(!lumino_debug::active()&&p&&p->ins.size()==3&&scalar_operand(p->ins[0])&&scalar_operand(p->ins[1])&&p->ins[2].op==O::Binary){
         const auto& c=p->ins[2];gc_maybe();
         auto a=read_operand(p,p->ins[0],s),b=read_operand(p,p->ins[1],s);
         ++lvm_instructions;if(c.line)line=c.line;bool result;
@@ -783,7 +785,7 @@ void execute_statement(const lvm::P& p,const S& s){
     // The hottest generic loop bodies are a single compound assignment.
     // Avoid constructing an operand stack and entering the full interpreter
     // for a statement whose original two-op fast path already needs neither.
-    if(p&&p->ins.size()==2){
+    if(!lumino_debug::active()&&p&&p->ins.size()==2){
         const auto& a=p->ins[0];const auto& b=p->ins[1];
         if((a.op==O::Const||a.op==O::Load)&&b.op==O::CompoundName){
             gc_maybe();++lvm_instructions;if(a.line)line=a.line;
@@ -876,7 +878,7 @@ V register_execute(const lvm::P& p,const S& s,const V* locals,size_t count,bool 
     size_t pc=0;
     while(pc<p->ins.size()){
         task_control::tick();
-        const auto& i=p->ins[pc++];++lvm_instructions;if(i.line)line=i.line;
+        const auto& i=p->ins[pc++];++lvm_instructions;if(i.line){line=i.line;lumino_debug::statement(i.line,s);}
         switch(i.op){
         case O::Const:stack.emplace_back(i.constant);break;
         case O::Load:stack.emplace_back(read_binding(p,i,s));break;
@@ -937,13 +939,13 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
     using O=lvm::Op;
     gc_maybe();
     if(!p)throw Error("missing LVM program");
-    if(!active_fn&&stack.empty()&&p->ins.size()==1){
+    if(!lumino_debug::active()&&!active_fn&&stack.empty()&&p->ins.size()==1){
         const auto& i=p->ins[0];if(i.op==O::Const||i.op==O::Load||i.op==O::LoadLocal){++lvm_instructions;if(i.line)line=i.line;
             if(i.op==O::Const)return i.constant;if(i.op==O::LoadLocal){if(!locals)throw Error("missing local frame");return locals->at(i.count);}return read_binding(p,i,s);}
     }
     // A scalar binary expression (especially a while/for condition)
     // can evaluate its two operands without allocating an operand stack.
-    if(!active_fn&&stack.empty()&&p->ins.size()==3){
+    if(!lumino_debug::active()&&!active_fn&&stack.empty()&&p->ins.size()==3){
         const auto& a=p->ins[0];const auto& b=p->ins[1];const auto& c=p->ins[2];
         if(scalar_operand(a)&&scalar_operand(b)&&c.op==O::Binary){
             auto lhs=read_operand(p,a,s,locals),rhs=read_operand(p,b,s,locals);
@@ -953,7 +955,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
     }
     // Frequent generic loop bodies such as x++ and sum+=item do not need
     // a heap-allocated operand stack or a virtual call frame.
-    if(!active_fn&&stack.empty()&&p->ins.size()==2){
+    if(!lumino_debug::active()&&!active_fn&&stack.empty()&&p->ins.size()==2){
         const auto& a=p->ins[0];const auto& b=p->ins[1];
         if((a.op==O::Const||a.op==O::Load)&&b.op==O::CompoundName){
             ++lvm_instructions;if(a.line)line=a.line;
@@ -962,7 +964,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
             generic_compound(b,resolve_binding(p,b,s),rhs);return discard_result?V{}:val();
         }
     }
-    if(!active_fn&&stack.empty()&&!clvs_external_native){
+    if(!lumino_debug::active()&&!active_fn&&stack.empty()&&!clvs_external_native){
         if(p->ins.size()==4){
             const auto& a=p->ins[0];const auto& b=p->ins[1];const auto& c=p->ins[2];const auto& d=p->ins[3];
             if(scalar_operand(a)&&scalar_operand(b)&&c.op==O::Binary&&(d.op==O::Store||d.op==O::CompoundName)){
@@ -1008,7 +1010,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
             if(active_fn){if(complete(val()))continue;return stack.back();}
             break;
         }
-        const auto& i=p->ins[pc++];++lvm_instructions;if(i.line)line=i.line;
+        const auto& i=p->ins[pc++];++lvm_instructions;if(i.line){line=i.line;lumino_debug::statement(i.line,s);}
         switch(i.op){
         case O::Const:stack.push_back(i.constant);break;
         case O::Load:stack.push_back(read_binding(p,i,s));break;
@@ -1062,7 +1064,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
             if(i.u=="direct"&&f->type_id==LVSId::Function&&!f->bytecode()->module.empty())throw Error("use pkgExtension.method(name, tuple) for package methods");
             // Pass the argument range directly from the operand stack.
             // When the typed compiler is enabled keep its existing priority.
-            if(can_register_call(f,i.count)&&(!vm_enabled||!f->bytecode()->compact_call)){
+            if(!lumino_debug::active()&&can_register_call(f,i.count)&&(!vm_enabled||!f->bytecode()->compact_call)){
                 DepthGuard guard(call_depth,512,"Recursion limit exceeded");
                 auto base=stack.size()-i.count;
                 auto result=register_call(f,i.count?stack.data()+base:nullptr,i.count);
@@ -1118,12 +1120,12 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
             if(i.op==O::While){
                 bool reuse=lvm::scope_free(i.blocks[1]);
                 SlotCacheGuard guard(active_bindings,s,i.blocks[0],reuse&&lvm::foreach_scope_reusable(i.blocks[0])&&lvm::foreach_scope_reusable(i.blocks[1]));
-                while(condition(i.blocks[0],s))if(loop(i.blocks[1],reuse?s:scope(s),"while",reuse)=="break")break;
+                while(condition(i.blocks[0],s)){if(loop(i.blocks[1],reuse?s:scope(s),"while",reuse)=="break")break;lumino_debug::statement(i.line,s);}
             }else{
                 auto q=scope(s);execute_statement(i.blocks[0],q);bool reuse=lvm::scope_free(i.blocks[3]);
                 {
                     SlotCacheGuard guard(active_bindings,q,i.blocks[1],reuse&&lvm::foreach_scope_reusable(i.blocks[1])&&lvm::foreach_scope_reusable(i.blocks[2])&&lvm::foreach_scope_reusable(i.blocks[3]));
-                    while(condition(i.blocks[1],q)){if(loop(i.blocks[3],reuse?q:scope(q),"for",reuse)=="break")break;execute_statement(i.blocks[2],q);}
+                    while(condition(i.blocks[1],q)){if(loop(i.blocks[3],reuse?q:scope(q),"for",reuse)=="break")break;execute_statement(i.blocks[2],q);lumino_debug::statement(i.line,q);}
                 }
                 q->cleanup();
             }
@@ -1147,7 +1149,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
                 auto& binding=q->data.at(i.t);
                 SlotCacheGuard guard(active_bindings,q,i.blocks[1],true);
                 for(size_t j=0;j<snapshot.size();++j){
-                    if(j)binding.v=integer_small(snapshot.get(j));
+                    if(j){binding.v=integer_small(snapshot.get(j));lumino_debug::statement(i.line,q);}
                     if(loop(i.blocks[1],q,"for",true)=="break")break;
                 }
                 q->cleanup();break;
@@ -1159,7 +1161,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
                 auto& binding=q->data.at(i.t);
                 SlotCacheGuard guard(active_bindings,q,i.blocks[1],true);
                 for(size_t j=0;j<items.size();++j){
-                    if(j)binding.v=check(items[j],type);
+                    if(j){binding.v=check(items[j],type);lumino_debug::statement(i.line,q);}
                     if(loop(i.blocks[1],q,"for",true)=="break")break;
                 }
                 q->cleanup();
@@ -1177,7 +1179,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
         case O::Try:{
             auto final=i.count?i.blocks.back():nullptr;
             try{try{blockrun(i.blocks[0],s);}catch(const exception& e){bool handled=false;for(size_t j=0;j<i.names.size();j++){auto& t=i.names[j];if(t.empty()||t=="LuminoError"||t=="Exception"||string(e.what()).rfind(t+":",0)==0){blockrun(i.blocks[j+1],s);handled=true;break;}}if(!handled)throw;}}
-            catch(const task_control::Cancelled&){throw;}catch(const multitasks_impl::MemoryLimitExceeded&){throw;}catch(...){if(final)blockrun(final,s);throw;}if(final)blockrun(final,s);break;
+            catch(const lumino_debug::Terminate&){throw;}catch(const task_control::Cancelled&){throw;}catch(const multitasks_impl::MemoryLimitExceeded&){throw;}catch(...){if(final)blockrun(final,s);throw;}if(final)blockrun(final,s);break;
         }
         case O::WebBlock:{auto e=pop();if(!extensions.count("lumWebsite"))throw Error("component block requires lumWebsite");auto ext=extensions.at("lumWebsite");if(!ext->enter||!ext->leave)throw Error("component block unavailable");ext->enter(e);try{blockrun(i.blocks[0],s);}catch(...){ext->leave();throw;}ext->leave();break;}
         case O::Nop:break;
@@ -1367,7 +1369,25 @@ int main(int argc,char**argv){
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8); SetConsoleCP(CP_UTF8);
 #endif
-    fs::path base=executable_dir(argv[0]);lpm_paths::installation_root()=base;try{vector<string>a(argv+1,argv+argc);if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.6.0-alpha2 — full LVM console\nCopyright (c) 2026 JJCookieLabs\nLicensed under the Apache License, Version 2.0 (Apache-2.0)\nhttps://www.apache.org/licenses/LICENSE-2.0\n\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a()){if(st->k()=="expr"){auto v=r.execute(lvm::Compiler().expression(st->a()[0]),r.root);if(v->k()!="void")cout<<show(v)<<'\n';}else r.execute(lvm::Compiler().statement(st),r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<e.what()<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
+    fs::path base=executable_dir(argv[0]);lpm_paths::installation_root()=base;try{vector<string>a(argv+1,argv+argc);if(!a.empty()&&a[0]=="--debug"){
+    int code=0;
+    try{
+        if(a.size()!=2)throw Error("--debug requires FILE.lmno");
+        fs::path path=fs::absolute(lpm_paths::from_utf8(a[1]));
+        if(path.extension()!=".lmno")throw Error("expected .lmno file");
+        auto program=lvm::Compiler().block(Parser(readfile(path)).seq());
+        Runtime r(path.parent_path(),base,false);
+        lumino_debug::Session session(r.root);set<const lvm::Code*> visited;session.collect(program,visited);
+        lumino_debug::SessionGuard guard(session);
+        lumino_debug::emit("{\"event\":\"ready\",\"version\":1}");
+        try{session.commands();r.execute_statement(program,r.root);}catch(const lumino_debug::Terminate&){if(r.tasks)for(auto& [id,t]:r.tasks->tasks)r.tasks->stop(*t);throw;}
+    }catch(const lumino_debug::Terminate&){code=0;}
+    catch(const Exit& e){code=e.code;}
+    catch(const Jump& e){cerr<<"LuminoError: invalid "<<e.k<<" target "<<e.target<<'\n';code=1;}
+    catch(const exception& e){cerr<<"LuminoError: "<<e.what()<<'\n';code=1;}
+    catch(...){cerr<<"LuminoError: debugger execution failed\n";code=1;}
+    lumino_debug::emit("{\"event\":\"exited\",\"code\":"+to_string(code)+"}");return code;
+}if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.6.0-alpha2 — full LVM console\nCopyright (c) 2026 JJCookieLabs\nLicensed under the Apache License, Version 2.0 (Apache-2.0)\nhttps://www.apache.org/licenses/LICENSE-2.0\n\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a()){if(st->k()=="expr"){auto v=r.execute(lvm::Compiler().expression(st->a()[0]),r.root);if(v->k()!="void")cout<<show(v)<<'\n';}else r.execute(lvm::Compiler().statement(st),r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<e.what()<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
     if(a.size()!=1)throw Error("--benchmark takes no arguments");
     Runtime r(fs::current_path(),base);
     auto ready=chrono::steady_clock::now();

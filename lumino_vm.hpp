@@ -862,7 +862,7 @@ struct Plan {
     // The accumulator and counter stay in machine registers. If arithmetic
     // overflows, commit only completed iterations and resume at the exact
     // arithmetic instruction using the normal arbitrary-precision LVM.
-    template<Op O,int SourceMode>
+    template<Op O,int SourceMode,bool Controlled>
     bool tight_integer(const Instruction& body,const Instruction& inc,int64_t bound,size_t& pc){
 #if defined(__GNUC__) || defined(__clang__)
         auto counter=regs[inc.d].small.value,acc=regs[body.d].small.value;
@@ -887,7 +887,7 @@ struct Plan {
 #endif
         bool overflow=false;
         while(counter<bound){
-            if(task_control::current&&(counter&255)==0)task_control::poll();
+            if constexpr(Controlled){if((counter&255)==0)task_control::poll();}
             int64_t operand=SourceMode==1?counter:SourceMode==2?acc:source,result;
             if constexpr(O==Op::Add)overflow=__builtin_add_overflow(acc,operand,&result);
             else if constexpr(O==Op::Sub)overflow=__builtin_sub_overflow(acc,operand,&result);
@@ -903,18 +903,18 @@ struct Plan {
         return false;
 #endif
     }
-    template<Op O>
+    template<Op O,bool Controlled>
     bool tight_integer_dispatch(const Instruction& body,const Instruction& inc,int64_t bound,size_t& pc){
-        if(body.b==inc.d)return tight_integer<O,1>(body,inc,bound,pc);
-        if(body.b==body.d)return tight_integer<O,2>(body,inc,bound,pc);
-        return tight_integer<O,0>(body,inc,bound,pc);
+        if(body.b==inc.d)return tight_integer<O,1,Controlled>(body,inc,bound,pc);
+        if(body.b==body.d)return tight_integer<O,2,Controlled>(body,inc,bound,pc);
+        return tight_integer<O,0,Controlled>(body,inc,bound,pc);
     }
-    template<Op O>
+    template<Op O,bool Controlled>
     bool tight_float(const Instruction& body,const Instruction& inc,int64_t bound){
         auto counter=regs[inc.d].small.value;const auto initial=counter;
         double acc=floats[body.d].value,source=floats[body.b].value;
         while(counter<bound){
-            if(task_control::current&&(counter&255)==0)task_control::poll();
+            if constexpr(Controlled){if((counter&255)==0)task_control::poll();}
             double v=body.b==body.d?acc:source;
             if constexpr(O==Op::FloatAdd)acc+=v;
             else if constexpr(O==Op::FloatSub)acc-=v;
@@ -924,6 +924,7 @@ struct Plan {
         if(counter!=initial){floats[body.d].value=acc;regs[inc.d].small.value=counter;float_dirty[body.d]=dirty[inc.d]=1;}
         tight_executed=true;return true;
     }
+    template<bool Controlled>
     bool try_tight_loop(size_t& pc){
         if(code.size()!=5)return false;
         const auto& cond=code[0];const auto& body=code[1];const auto& inc=code[2];
@@ -931,15 +932,16 @@ struct Plan {
         if(regs[inc.d].wide()||regs[cond.b].wide()||regs[inc.b].wide()||regs[inc.b].small.value!=1)return false;
         if(body.d!=body.a)return false;
         auto bound=regs[cond.b].small.value;
-        if(body.op==Op::FloatAdd)return tight_float<Op::FloatAdd>(body,inc,bound);
-        if(body.op==Op::FloatSub)return tight_float<Op::FloatSub>(body,inc,bound);
-        if(body.op==Op::FloatMul)return tight_float<Op::FloatMul>(body,inc,bound);
+        if(body.op==Op::FloatAdd)return tight_float<Op::FloatAdd,Controlled>(body,inc,bound);
+        if(body.op==Op::FloatSub)return tight_float<Op::FloatSub,Controlled>(body,inc,bound);
+        if(body.op==Op::FloatMul)return tight_float<Op::FloatMul,Controlled>(body,inc,bound);
         if(body.op!=Op::Add&&body.op!=Op::Sub&&body.op!=Op::Mul)return false;
         if(body.d==inc.d||body.d==cond.b||body.d==inc.b||regs[body.d].wide()||regs[body.b].wide())return false;
-        if(body.op==Op::Add)return tight_integer_dispatch<Op::Add>(body,inc,bound,pc);
-        if(body.op==Op::Sub)return tight_integer_dispatch<Op::Sub>(body,inc,bound,pc);
-        return tight_integer_dispatch<Op::Mul>(body,inc,bound,pc);
+        if(body.op==Op::Add)return tight_integer_dispatch<Op::Add,Controlled>(body,inc,bound,pc);
+        if(body.op==Op::Sub)return tight_integer_dispatch<Op::Sub,Controlled>(body,inc,bound,pc);
+        return tight_integer_dispatch<Op::Mul,Controlled>(body,inc,bound,pc);
     }
+    template<bool Controlled>
     LUMINO_HOT bool execute_small(size_t& pc){
 #if defined(__GNUC__) || defined(__clang__)
         if(pc!=0)return false;
@@ -972,7 +974,7 @@ struct Plan {
         auto sync=[&](){for(size_t j=0;j<regs.size();++j){if(bindings[j]&&regs[j].small.value!=values[j])dirty[j]=1;regs[j].small.value=values[j];}};
         auto write=[&](size_t j,int64_t v){values[j]=v;};
         auto index=[&](int64_t j,size_t n,size_t& pos){if(j<0)j+=static_cast<int64_t>(n);if(j<0||static_cast<uint64_t>(j)>=n)return false;pos=static_cast<size_t>(j);return true;};
-        try{for(;;){task_control::tick();size_t cur=pc;const auto& i=code[pc++];int64_t x,y,r;size_t pos;
+        try{for(;;){if constexpr(Controlled)task_control::tick();size_t cur=pc;const auto& i=code[pc++];int64_t x,y,r;size_t pos;
             switch(i.op){
             case Op::Halt:sync();return true;
             case Op::Jump:pc=i.d;break;
@@ -1068,11 +1070,12 @@ struct Plan {
         return false;
 #endif
     }
-    LUMINO_HOT void execute(){
-        task_control::poll();
-        size_t pc=0;if(try_tight_loop(pc))return;if(execute_small(pc))return;
+    template<bool Controlled>
+    LUMINO_HOT void execute_impl(){
+        if constexpr(Controlled)task_control::poll();
+        size_t pc=0;if(try_tight_loop<Controlled>(pc))return;if(execute_small<Controlled>(pc))return;
         for(;;){
-            task_control::tick();
+            if constexpr(Controlled)task_control::tick();
             const auto& ins=code[pc++];
             switch(ins.op){
             case Op::Move:
@@ -1207,6 +1210,12 @@ struct Plan {
             }
             }
         }
+    }
+    void execute(){
+        // Select the cancellation-aware kernel once. The normal main-thread
+        // path contains no per-op TLS load or poll branch.
+        if(task_control::current)execute_impl<true>();
+        else execute_impl<false>();
     }
 };
 #undef LUMINO_HOT

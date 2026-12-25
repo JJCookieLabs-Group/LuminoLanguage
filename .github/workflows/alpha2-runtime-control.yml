@@ -48,6 +48,7 @@ jobs:
           cmake --build build --parallel 1
           ctest --test-dir build --output-on-failure
           python3 runtime-tests/run_combined.py build/lumino
+          python3 debug-tests/native_protocol.py build/lumino
           for mode in 1 0; do
             LUMINO_LEGACY=0 LUMINO_VM=$mode LUMINO_MULTITASKS_POOL_SIZE=1 ./build/lumino tests/native/multitasks_cancellation.lmno
             LUMINO_LEGACY=0 LUMINO_VM=$mode LUMINO_MULTITASKS_POOL_SIZE=1 ./build/lumino runtime-tests/worker_memory.lmno
@@ -71,6 +72,7 @@ jobs:
           cmake --build build --parallel 1
           ctest --test-dir build --output-on-failure
           python runtime-tests/run_combined.py build/lumino.exe
+          python debug-tests/native_protocol.py build/lumino.exe
           for mode in 1 0; do
             LUMINO_LEGACY=0 LUMINO_VM=$mode LUMINO_MULTITASKS_POOL_SIZE=1 ./build/lumino.exe tests/native/multitasks_cancellation.lmno
             LUMINO_LEGACY=0 LUMINO_VM=$mode LUMINO_MULTITASKS_POOL_SIZE=1 ./build/lumino.exe runtime-tests/worker_memory.lmno

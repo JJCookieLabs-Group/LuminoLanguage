@@ -2,6 +2,9 @@
 
 ### Experimental COW branch updates
 
+- Add a native, stdio-based interactive debugger for the main source: verified breakpoints, variables, stepping and call frames; normal execution remains unchanged.
+- Select controlled/uncontrolled typed loop kernels once, avoiding cancellation-check overhead in ordinary main-thread loops.
+
 - Cooperative worker cancellation and wall-time deadlines (including queue time), without forcible thread termination.
 - Optional per-worker managed-memory estimate and budget, not an OS RAM cap.
 - Reuse the isolated worker Runtime shell and audited immutable native function templates. Fresh task bindings, resource counters, RNG and GC each invocation.

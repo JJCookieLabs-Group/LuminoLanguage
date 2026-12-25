@@ -85,7 +85,7 @@ inline void install(const function<void(string,V)>& add){
     add("scan",native([](A){throw Error("Console.scan requires a direct variable argument");return val();}));
     add("question",native([](A a){
         if(a.size()>1)throw Error("Console.question: expected zero or one argument");
-        if(multitasks_impl::worker)throw Error("multitasks: console input not available in workers");
+        lumino_debug::reject_input();if(multitasks_impl::worker)throw Error("multitasks: console input not available in workers");
         {lock_guard<mutex> lock(multitasks_impl::console_mutex);if(!a.empty())write(show(a[0]));}
         string s;if(!getline(cin,s))throw Error("end of input");return text(s);
     }));
