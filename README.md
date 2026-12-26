@@ -1,148 +1,41 @@
-# Lumino — Native programming language
+# Lumino module CLI
 
-> **Lumino 2.6.0 Stable** · Native C++23 runtime · LVM, CLVS, LAVS and LVCS. The [2.5.0 stable branch](https://github.com/JJCookieLabs-Group/LuminoLanguage/tree/native-2.5.0) is preserved. Native modules require the matching SDK; old 2.5 source can temporarily use `LUMINO_LEGACY=1` during migration.
+**Lumino 2.6.0 module runner**
 
-Lumino is a typed programming language with arbitrary-precision integers, explicit imports, first-class functions and classes, an optimized bytecode VM and the version-aware LPM 0.3 package manager. It runs without a Python interpreter.
+![Lumino](https://img.shields.io/badge/project-Lumino-276749)
+![Branch](https://img.shields.io/badge/status-module%20runner%20branch-64748b)
+![Native source](https://img.shields.io/badge/source-C%2B%2B-2563eb)
 
-## Try Lumino 2.6.0
+[**Download this source snapshot (ZIP)**](https://github.com/JJCookieLabs-Group/LuminoLanguage/archive/eb6f2f9e182be098fb3b57c94d16920f75cb9fba.zip) · [**Official Lumino website**](https://luminolanguage.github.io/)
 
-~~~lmno
-from #Console# use {println("Hello, Lumino!")}
-~~~
+---
 
-Save as `hello.lmno` and run `lumino hello.lmno`.
+Run an installed source module directly with lumino --mdl MODULE [ARGS...], using its public pkgExtension main method. Arguments are forwarded as strings; missing packages are not installed automatically. The 2.6.0 runtime uses the native LVM and version-aware LPM.
 
-For Windows x64, use the [runtime-only installer](https://raw.githubusercontent.com/JJCookieLabs-Group/LuminoLanguage/vsix/install-runtime.ps1) (Lumino and LPM) or the [runtime ZIP](https://raw.githubusercontent.com/JJCookieLabs-Group/LuminoLanguage/vsix/downloads/lumino-runtime-windows-x64.zip). The Windows binary archive is published after its own successful CI. The lightweight [VSIX](https://raw.githubusercontent.com/JJCookieLabs-Group/LuminoLanguage/vsix/downloads/lumino-2.6.0.vsix) uses the installed engine and provides syntax highlighting, completion, run and debugging.
+## Explore this branch
 
-**[Run Lumino online](https://luminolanguage.github.io/playground/)** — select **2.6.0 · C++ / WASM**. Browser execution has virtual files and no desktop native modules, worker threads, shell, or host metrics.
+[2.6 syntax](SYNTAX_260.md) · [Package manager](LPM.md) · [Module runner examples and build instructions](docs/branch-notes.md#running-installed-modules)
 
-~~~lmno
-from //math// load {sqrt}
-function main(;return:(VOID)):{
-    from #Console# use {println(sqrt(81))}
-}
-main()
-~~~
+[Historical branch notes and build instructions](docs/branch-notes.md) retain the original README, including the toolchain requirements and limitations.
 
-See [2.6 syntax](SYNTAX_260.md), [Console](CONSOLE.md), [multitasks](MULTITASKS.md), [debugging](DEBUGGER.md), [LVM and values](LVS.md), and [LPM](LPM.md) and [version-aware package routing](LPR_ROUTING.md). The optimized LVM uses guarded native/register operations with generic fallback, not JIT or persistent bytecode. Benchmark with `lumino tests/benchmarks/duel260.lmno`; run repeated comparisons on the same machine.
+## Downloads
 
-## Quick start
+| Distribution | Link |
+| --- | --- |
+| This branch's original source | [ZIP archive](https://github.com/JJCookieLabs-Group/LuminoLanguage/archive/eb6f2f9e182be098fb3b57c94d16920f75cb9fba.zip) |
+| This snapshot's VS Code extension | [VSIX](https://raw.githubusercontent.com/JJCookieLabs-Group/LuminoLanguage/eb6f2f9e182be098fb3b57c94d16920f75cb9fba/downloads/lumino-2.6.0.vsix) · [SHA-256](downloads/lumino-2.6.0.vsix.sha256) |
+| Official Lumino distribution (separate from this snapshot) | [Download from the official website](https://luminolanguage.github.io/) |
 
-### Windows (MSYS2 UCRT64)
-
-Install toolchain packages in the **MSYS2 UCRT64** shell:
-
-~~~bash
-pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-binutils mingw-w64-ucrt-x86_64-boost mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
-~~~
-
-In PowerShell, from the repository root:
-
-~~~powershell
-.\compile.bat
-.\dist\lumino.exe --version
-.\dist\lumino.exe hello.lmno
-.\dist\lumino.exe --benchmark
-~~~
-
-Keep compatible runtime DLLs alongside the Windows executable when your build supplies them. `lumWebsite` requires a matching external package; it is **not** preinstalled.
-
-### Linux
-
-With CMake, a C++23 compiler and the project dependencies:
-
-~~~bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build
-ctest --test-dir build --output-on-failure
-cmake --install build --prefix dist
-~~~
-
-Linux builds that include LPM need the documented development dependencies for libcurl/OpenSSL. See [native build notes](NATIVE.md).
-
-### Running installed modules
-
-Run a module without creating a separate script:
-
-~~~bash
-lumino --mdl MODULE [ARGS...]
-~~~
-
-`--module` is an alias. For example, an installed package named `jjc1` may provide `lumino --mdl jjc1 --gui` or `lumino --mdl jjc1 create ...`. Arguments are passed unchanged as a list of strings (excluding the executable, option and module name). The command uses normal module resolution; it does not install a missing package automatically.
-
-A source module must expose a public `pkgExtension` method named `main` accepting that list:
-
-~~~lmno
-addm //pkgExtension, Console//
-#[pkgExtension, Console]#.init()
-pkgExtension.defin("main",(args:(lst)),return:(int)):{
-    for (arg:(string) in args):{Console.println(arg)}
-    return 0
-}
-~~~
-
-Native modules may export a callable named `main` with the same argument contract. Return an integer between 0 and 255 as the process exit status, or `VOID` for success (0). Unknown modules, missing entry points and invalid return values fail with a diagnostic and nonzero exit status.
-
-### VS Code
-
-The extension source is under [`vscode-extension/`](vscode-extension/). On trusted workspaces, open a saved `.lmno` file and use **▶ Run Lumino File** or F5 to debug. Install the [2.6.0 VSIX](https://raw.githubusercontent.com/JJCookieLabs-Group/LuminoLanguage/vsix/downloads/lumino-2.6.0.vsix) through Extensions: Install from VSIX. The extension does not bundle the runtime. Marketplace publication is separate.
+The pinned ZIP is the source snapshot, not an assertion that a matching prebuilt executable or release is published. Follow the historical build notes and use the matching runtime/ABI for native modules.
 
 ## Documentation
 
-The full French guide and language reference are still the 2.5 reference; start with the 2.6 syntax and Console links above for current programs.
+[Language reference](LANGUAGE.md) · [Native build](NATIVE.md) · [Package manager](LPM.md) · [Changelog](CHANGELOG.md)
 
-- **[Programming guide (French, 2.5.0)](Guide-Lumino.md)** — learn syntax step by step.
-- **[Language reference](LANGUAGE.md)** — expressions, data, functions and modules.
-- **[Playground](playground/)** and [playground instructions](playground/README.md).
-- **[VM & values](LVS.md)** · **[Resource control](RESCON.md)** · **[Package manager](LPM.md)**.
-- [File manager](FILEMGR.md) · [OS](OS.md) · [String manipulation](SMANIP.md).
-- [lumWebsite](WEBSITE.md) · [HTTP client](API.md) · [Native SDK](NATIVE-SDK.md).
-- [Version history](CHANGELOG.md) · [Native compatibility](NATIVE.md).
+**Module and package references:** [API](docs/packages/API.md) · [FILEMGR](docs/packages/FILEMGR.md) · [OS](docs/packages/OS.md) · [SMANIP](docs/packages/SMANIP.md) · [RESCON](docs/packages/RESCON.md) · [WEBSITE](docs/packages/WEBSITE.md) · [CONSOLE](docs/packages/CONSOLE.md) · [MULTITASKS](docs/packages/MULTITASKS.md) · [LGUI](docs/packages/LGUI.md)
 
-## Historical module syntax (2.5 migration only)
+## Tags
 
-The examples below are historical and require `LUMINO_LEGACY=1`. For 2.6 programs use Console, ordinary functions and the direct imports shown above.
+`lumino` · `native-runtime` · cli · modules
 
-~~~lmno
-addm //lumlan, math, random// as //math: m//
-#[lumlan, m, random]#.init()
-lumlan.cprint(m.sqrt(81))
-~~~
-
-Grouped imports and initialization are sequential. Existing single-module syntax remains valid.
-
-~~~lmno
-addm //math// as //m//
-var root:(float)=from #m# use {function("sqrt",(25,))}
-m.init()
-~~~
-
-`addm` registers a module; `.init()` initializes its public members. Selective `from ... use` access is also supported. Named function calls use **tuple** arguments: `(25,)` is a one-element tuple, whereas `(25)` is just a grouped expression.
-
-LPM is intended to be available as the separate `lpm` executable:
-
-~~~text
-lpm --version
-lpm search
-lpm install PACKAGE_NAME
-lpm list
-lpm verify
-~~~
-
-The registry and installation must actually be configured; package availability is not guaranteed. The 2.4 layout separates bundled metadata (`packages/int`) from installed external packages (`packages/ext`). Native packages must match the engine ABI and platform.
-
-## Compatibility and limitations (2.6.0)
-
-- `rescon` measures resources and exposes garbage collection; per-worker timeout and estimated managed-heap limits are available through `multitasks`. Neither is a security sandbox or an OS-level DLL unloader.
-- `LUMINO_VM=0` disables typed specialization but **still uses generic LVM bytecode**, not AST interpretation.
-- `lumWebsite` development HTTP server is loopback-only, not production hosting; exported HTML is static.
-- The private native C++ ABI uses revision 9, `lumino-private-9-clvs-extended-cow-cxx23`. Matching SDK, platform and compiler dependencies remain required; rebuild older native extensions.
-- General named arguments for arbitrary user functions, production web sessions, broad Unicode parity and stable binary portability are not promised.
-- Check **GitHub Actions** and run the test suites for real build status. Documentation updates alone do not validate runtime behavior.
-
-**Repository:** [JJCookieLabs-Group/LuminoLanguage](https://github.com/JJCookieLabs-Group/LuminoLanguage) · [Version archive (2.4.56)](https://github.com/JJCookieLabs-Group/LuminoLanguage/tree/history/2.4.56)
-
-### Historical syntax changes in 2.4.56
-New `string.smanip.encode(encoding)` method: Base64/Base64url, Hex, UTF-8/16/32, ASCII and Latin-1. See [SMANIP.md](SMANIP.md).
-
-**Syntax convenience (2.4.56):** `function("f",(x))` now accepts a single argument without a trailing comma. The original `(x,)` spelling remains valid; ordinary tuples are unchanged.
+[JJCookieLabs-Group / LuminoLanguage](https://github.com/JJCookieLabs-Group/LuminoLanguage)
