@@ -1,0 +1,70 @@
+name: Lumino 2.6.1 development — Generic phase validation
+on:
+  push:
+    branches: [perf-generic-2.6]
+    paths:
+      - 'lumino.cpp'
+      - 'native*.hpp'
+      - 'lvm*.hpp'
+      - 'lvm*.inc'
+      - 'CMakeLists.txt'
+      - 'tests/**'
+      - '.github/workflows/generic261-perf.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 7dc90f9f958b7816bdd6aab6358401acb2df8bc7
+          path: baseline
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libboost-dev libcurl4-openssl-dev libssl-dev ninja-build
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: UCRT64
+          update: false
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-boost
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-python
+      - name: Linux build, full suite and phase benchmark
+        if: runner.os == 'Linux'
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 1
+          ctest --test-dir build --output-on-failure
+          cmake -S baseline -B baseline/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build baseline/build --target lumino --parallel 1
+          python3 tests/benchmarks/compare_generic261.py baseline/build/lumino build/lumino generic261-results --samples 5
+      - name: Windows build, full suite and phase benchmark
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          set -e
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 1
+          ctest --test-dir build --output-on-failure
+          cmake -S baseline -B baseline/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build baseline/build --target lumino --parallel 1
+          PYTHONUTF8=1 python tests/benchmarks/compare_generic261.py baseline/build/lumino.exe build/lumino.exe generic261-results --samples 5
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic261-${{ runner.os }}
+          path: generic261-results/
+          if-no-files-found: warn

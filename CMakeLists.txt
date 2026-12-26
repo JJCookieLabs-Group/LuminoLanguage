@@ -292,3 +292,13 @@ if(BUILD_TESTING)
     set_tests_properties(module_cli PROPERTIES ENVIRONMENT "LUMINO_LEGACY=0" TIMEOUT 60)
   endif()
 endif()
+
+# Generic Phase 1 (2.6.1 development): primitive temporaries, boxing boundaries and aliasing.
+if(BUILD_TESTING)
+  foreach(mode generic typed optimized)
+    add_test(NAME generic_phase1_${mode} COMMAND lumino "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/generic_phase1_values.lmno")
+    set_tests_properties(generic_phase1_${mode} PROPERTIES TIMEOUT 20 ENVIRONMENT "LUMINO_LEGACY=0;LUMINO_VM=1;LUMINO_LVM_LOCAL=1;LUMINO_CLVS=1")
+  endforeach()
+  set_tests_properties(generic_phase1_generic PROPERTIES ENVIRONMENT "LUMINO_LEGACY=0;LUMINO_VM=0;LUMINO_LVM_LOCAL=0;LUMINO_CLVS=1")
+  set_tests_properties(generic_phase1_typed PROPERTIES ENVIRONMENT "LUMINO_LEGACY=0;LUMINO_VM=1;LUMINO_LVM_LOCAL=0;LUMINO_CLVS=1")
+endif()

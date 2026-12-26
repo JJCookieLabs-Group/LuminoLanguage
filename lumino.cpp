@@ -967,6 +967,39 @@ struct RegisterValue {
         return val();
     }
 };
+// Generic VM keeps new scalar temporaries inline. Rebox only at an observable boundary.
+// A variable's existing unique scalar box can be updated in place without exposing
+// the mutation to aliases, closures, collections or native plugins.
+[[gnu::noinline]] void store_register(const lvm::Instruction& i,Binding& dst,RegisterValue value){
+    if(dst.constant)throw Error("Cannot modify constant "+i.t);
+    if(!value.boxed&&!clvs_external_native&&dst.v&&dst.v.use_count()==1&&dst.v->type_id==value.tag){
+        if(value.tag==LVSId::SmallInt&&(dst.type=="int"||dst.type=="any")){
+            static_cast<LVSSmallInt&>(*dst.v).value_=value.n;return;
+        }
+        if(value.tag==LVSId::Float&&(dst.type=="float"||dst.type=="any")){
+            dst.v->d()=value.d;return;
+        }
+        if(value.tag==LVSId::Bool&&(dst.type=="bool"||dst.type=="any")){
+            dst.v->b()=value.b;return;
+        }
+    }
+    dst.v=check(std::move(value).value(),dst.type);
+}
+[[gnu::noinline]] void compound_register(const lvm::Instruction& i,Binding& dst,RegisterValue rhs){
+    if(!rhs.boxed&&!clvs_external_native&&dst.v&&dst.v->type_id!=LVSId::Unset){
+        int64_t result;
+        if(rhs.tag==LVSId::SmallInt&&dst.v->type_id==LVSId::SmallInt&&(dst.type=="int"||dst.type=="any")&&scalar_int(i.scalar,dst.v->small_value(),rhs.n,result)){
+            store_register(i,dst,RegisterValue::integer(result));return;
+        }
+        using B=lvm::ScalarOp;
+        bool a=dst.v->type_id==LVSId::SmallInt||dst.v->type_id==LVSId::Float,b=rhs.tag==LVSId::SmallInt||rhs.tag==LVSId::Float;
+        if(a&&b&&(dst.v->type_id==LVSId::Float||rhs.tag==LVSId::Float)&&(dst.type=="float"||dst.type=="any")&&(i.scalar==B::Add||i.scalar==B::Sub||i.scalar==B::Mul)){
+            double x=dst.v->type_id==LVSId::Float?dst.v->d():static_cast<double>(dst.v->small_value()),y=rhs.real();
+            store_register(i,dst,RegisterValue::floating(i.scalar==B::Add?x+y:i.scalar==B::Sub?x-y:x*y));return;
+        }
+    }
+    generic_compound(i,dst,std::move(rhs).value());
+}
 RegisterValue register_binary(const lvm::Instruction& i,RegisterValue a,RegisterValue b){
     using B=lvm::ScalarOp;auto op=i.scalar;auto x=a.tag,y=b.tag;
     if(x==LVSId::SmallInt&&y==LVSId::SmallInt){
@@ -1029,8 +1062,8 @@ V register_execute(const lvm::P& p,const S& s,const V* locals,size_t count,bool 
             for(size_t j=base;j<stack.size();++j)stack[j].append_text(out);
             stack.resize(base);stack.emplace_back(text(std::move(out)));break;
         }
-        case O::Store:{auto rhs=pop();auto v=std::move(rhs).value();auto& b=resolve_binding(p,i,s);if(b.constant)throw Error("Cannot modify constant "+i.t);b.v=check(std::move(v),b.type);break;}
-        case O::CompoundName:{auto rhs=pop();auto v=std::move(rhs).value();generic_compound(i,resolve_binding(p,i,s),v);break;}
+        case O::Store:{auto rhs=pop();store_register(i,resolve_binding(p,i,s),std::move(rhs));break;}
+        case O::CompoundName:{auto rhs=pop();compound_register(i,resolve_binding(p,i,s),std::move(rhs));break;}
         case O::Signal:return i.count?std::move(pop()).value():val();
         case O::Nop:break;
         default:throw Error("invalid register bytecode");
