@@ -47,6 +47,13 @@ def prepare(c,root,lumino):
         (cwd/"wasm-wrapper.js").write_text('const fs=require("fs");WebAssembly.instantiate(fs.readFileSync("main.wasm")).then(x=>console.log(x.instance.exports.bench(+fs.readFileSync(0,"utf8"))));')
     run=[v.replace("{lumino}",str(lumino)) for v in c["run"]]
     builds=c["build"]
+    if name=="Gleam":
+        (cwd/"src").mkdir(exist_ok=True)
+        (cwd/"src"/"main.gleam").write_text(c["src"],encoding="utf-8")
+        (cwd/"gleam.toml").write_text('name = "main"\nversion = "1.0.0"\ntarget = "erlang"\n')
+        (cwd/"src"/"bench_io.erl").write_text('-module(bench_io).\n-export([n/0,emit/1]).\nn()->{ok,[N]}=io:fread("","~d"),N.\nemit(N)->io:format("~B~n",[N]),nil.\n')
+        builds=[["gleam","build"]]
+        run=["erl","-noshell","-pa","build/dev/erlang/main/ebin","-eval","main:main(),halt()."]
     if name=="C#":
         if not shutil.which("dotnet"):raise FileNotFoundError("dotnet SDK not found")
         # No Nuget dependencies; choose the installed SDK target version.
@@ -66,7 +73,7 @@ def prepare(c,root,lumino):
         if not shutil.which(run[0]) and shutil.which("squirrel"):run[0]="squirrel"
     if name=="Cython":builds=[["cython3","--embed","-3","main.pyx","-o","main.c"],["bash","-c","gcc -O2 main.c -o app $(/usr/bin/python3-config --embed --cflags --ldflags)"]]
     if name=="SQLite SQL":run=["sqlite3",":memory:","-cmd",".parameter init","-cmd",".parameter set :n {n}",".read main.sql"]
-    if name=="Factor" and shutil.which("factor") in ("/usr/bin/factor","/bin/factor"):raise FileNotFoundError("GNU factor utility is not the Factor programming language")
+    if name=="Factor" and not shutil.which("factor-lang"):raise FileNotFoundError("Factor programming-language executable not found")
     if name=="J" and not shutil.which("ijconsole"):raise FileNotFoundError("J interpreter ijconsole not installed (Java jconsole is not J)")
     if name=="J":run[0]="ijconsole"
     if name=="AngelScript":raise FileNotFoundError("no verified dynamic-input shell for this runtime")
@@ -85,13 +92,17 @@ def invoke(name,cwd,run,n,env):
     if name=="GNU Prolog":inp=str(n)+".\n"
     if name=="K":inp="bench["+str(n)+"]\n\\\\\n"
     if name=="Gnuplot":pass
+    if name=="Futhark":inp=str(n)+"i32\n"
     t=time.perf_counter_ns()
     p=cmd_run(cmd,cwd,inp,timeout=90 if name in ("fish","Logo") else 25,env=env)
     ms=(time.perf_counter_ns()-t)/1e6
     if p.returncode!=0:raise RuntimeError(f"exit {p.returncode}: "+(p.stdout+p.stderr)[-600:])
-    out=p.stderr if name in ("Gnuplot","Zig") and not p.stdout.strip() else p.stdout
+    out=p.stderr if name in ("Gnuplot","Zig","ChucK") and not p.stdout.strip() else p.stdout
     # Tool banners may be present; the last standalone integer is the program result.
     values=re.findall(r"^\s*([+-]?\d+)(?:\.0+)?\s*$",out,re.M)
+    if name=="Futhark":values=re.findall(r"^\s*([+-]?\d+)i32\s*$",out,re.M)
+    if name=="ChucK":values=re.findall(r"^\s*([+-]?\d+)\s*:\(int\)\s*$",out,re.M)
+    if name=="Maxima":values=re.findall(r"BENCH_RESULT\s+([+-]?\d+)",out)
     if name=="BASIC (Bywater)":values=re.findall(r"BENCH_RESULT\s+([+-]?\d+)(?:\.0+)?",out)
     if not values:raise RuntimeError("no integer result: "+out[-500:])
     actual=int(values[-1])
@@ -107,7 +118,7 @@ parser.add_argument("--small",type=int,default=100000)
 parser.add_argument("--large",type=int,default=1000000)
 parser.add_argument("--out",type=pathlib.Path,default=pathlib.Path("results100"))
 a=parser.parse_args()
-assert len(CASES)==100 and len({c["name"] for c in CASES})==100
+assert len(CASES)>=100 and len({c["name"] for c in CASES})==len(CASES)
 a.out.mkdir(exist_ok=True,parents=True)
 a.out=a.out.resolve()
 root=a.out/"programs"

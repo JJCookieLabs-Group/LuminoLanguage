@@ -19,34 +19,46 @@ get() {
   for p in "$@"; do
     echo "NIX_ATTEMPT $cmd $p"
     out=$(timeout 75 nix build --no-link --print-out-paths --option max-jobs 0 "$base#$p" 2>/dev/null | head -n1)
-    if [[ -d "$out/bin" ]]; then
+    if [[ -n "$out" && "$out" == /nix/store/* && -d "$out/bin" ]]; then
       echo "$out/bin" >> "$GITHUB_PATH"
-      # Direct alias only within the installed language package's bin.
-      for bin in "$out/bin/$cmd" "$out/bin/"*; do
-        if [[ -x "$bin" && -f "$bin" ]]; then
+      # Only accept explicitly identified executables from the package.
+      local alternatives=("$cmd")
+      case "$cmd" in
+        ijconsole) alternatives+=(jconsole) ;;
+        BQN) alternatives+=(bqn) ;;
+        factor-lang) alternatives+=(factor) ;;
+        red-cli) alternatives+=(red) ;;
+        wren_cli) alternatives+=(wren) ;;
+        godot) alternatives+=(godot4) ;;
+      esac
+      for bin in "${alternatives[@]}"; do
+        if [[ -x "$out/bin/$bin" && -f "$out/bin/$bin" ]]; then
           echo "NIX_INSTALLED $cmd $p $out"
-          case "$cmd" in
-            ijconsole) [[ -x "$out/bin/jconsole" ]] && ln -sf "$out/bin/jconsole" "$toolbin/ijconsole" ;;
-            BQN) [[ -x "$out/bin/bqn" ]] && ln -sf "$out/bin/bqn" "$toolbin/BQN" ;;
-            red-cli) [[ -x "$out/bin/red" ]] && ln -sf "$out/bin/red" "$toolbin/red-cli" ;;
-          esac
+          # Some wrapper scripts use the executable directory; do not symlink
+          # those wrappers into a different directory; exec the absolute path.
+          if [[ "$bin" != "$cmd" ]]; then
+            printf '#!/bin/sh\nexec "%s" "$@"\n' "$out/bin/$bin" > "$toolbin/$cmd"
+            chmod +x "$toolbin/$cmd"
+          fi
           return 0
         fi
       done
+      echo "NIX_PACKAGE_NO_COMMAND $cmd $p $(ls "$out/bin" | tr '\n' ' ')"
     fi
   done
   echo "NIX_UNAVAILABLE $cmd"
 }
 # The installed default apt toolchains for other languages are untouched.
 get odin odin
+get v vlang
 get chpl chapel
 get ponyc ponyc
 get mmc mercury
-get apl apl gnuapl
+get apl apl gnuapl gnu-apl
 get ijconsole j-language j
 get BQN cbqn
 get k kona ngn-k
-get factor factor-lang
+get factor-lang factor-lang
 get janet janet
 get gst gnu-smalltalk
 get fbc freebasic fbc
@@ -57,4 +69,9 @@ get wren_cli wren-cli wren
 get io io
 get rebol rebol
 get red-cli red
+get lean lean4
+get futhark futhark
+get godot godot_4 godot
+get hare hare
+get gleam gleam
 echo "$toolbin" >> "$GITHUB_PATH"

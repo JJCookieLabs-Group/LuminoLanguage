@@ -224,3 +224,46 @@ change("Logo",always_install=True)
 change("XSLT",src=next(x["src"] for x in CASES if x["name"]=="XSLT").replace('version="1.0"','version="3.0"',1))
 # Match the installed Janet file API: file/read takes :line; parse a single integer.
 change("Janet",src='(def n (scan-number (string/trim (file/read stdin :line))))\n(var x 1) (var s 0)\n(for i 0 n (set x (mod (+ (* 3 x) 1) 9973)) (set s (mod (+ s x) 1000003)))\n(print s)')
+
+# Last recovery pass: original target list remains present; supplemental
+# real language/dialect targets allow approaching 100 validated results
+# without inventing timings for unavailable toolchains.
+change("Objective-C",build=[["gcc","-std=gnu11","-O2","main.m","-lobjc","-o","app"]])
+change("Raku",src='my int $n=+get();my int $x=1;my int $s=0;for ^$n { $x=(3*$x+1)%9973; $s=($s+$x)%1000003 }; say $s;')
+c=next(x for x in CASES if x["name"]=="Pony")
+change("Pony",src=c["src"].replace("(3*x+1)%9973","((3*x)+1)%9973"))
+change("BQN",src='Step ← {x ← 0⊑𝕩 ⋄ s ← 1⊑𝕩 ⋄ y ← 9973|1+3×x ⋄ y‿(1000003|s+y)}\nn ← •ParseFloat ⊑•args\n•Show 1⊑(Step⍟n) 1‿0')
+change("K",src='mod:{x-y*_x%y}\nbench:{[n] x:1;s:0;do[n;x:mod[1+3*x;9973];s:mod[s+x;1000003]];s}\n')
+change("BASIC (Bywater)",src='10 INPUT N\n20 X=1:S=0\n25 IF N=0 THEN 70\n30 FOR I=1 TO N\n40 X=3*X+1:X=X-9973*INT(X/9973)\n50 S=S+X:S=S-1000003*INT(S/1000003)\n60 NEXT I\n70 PRINT "BENCH_RESULT ";S\n80 SYSTEM')
+change("Icon",pkg=["icont","iconx"],always_install=True)
+change("Io",src='n := System args at(1) asNumber\nx := 1\ns := 0\nif(n > 0,for(i,1,n,x=(3*x+1)%9973;s=(s+x)%1000003))\ns println\nSystem exit(0)')
+change("Factor",run=["factor-lang","main.factor"],src='USING: io math math.parser locals kernel math.ranges sequences ;\n:: bench ( n -- s ) 1 :> x! 0 :> s! n [1,b] [ drop x 3 * 1 + 9973 mod x! s x + 1000003 mod s! ] each s ;\nreadln string>number bench number>string print')
+# Programs use identical dynamic integer recurrence and output validation.
+add('REXX','interpreter','regina-rexx','main.rexx','parse pull n\nx=1;s=0\ndo i=1 to n\n x=(3*x+1)//9973\n s=(s+x)//1000003\nend\nsay s','regina main.rexx')
+add('S-Lang','VM','slsh','main.sl','variable n=atoi(__argv[1]), x=1, s=0;variable i;for(i=0;i<n;i++){x=(3*x+1) mod 9973;s=(s+x) mod 1000003;}vmessage("%d",s);','slsh main.sl {n}')
+add('Tcsh','shell dialect','tcsh','main.csh','set n=$1\n@ x=1\n@ s=0\n@ i=0\nwhile ($i < $n)\n @ x = ( 3 * $x + 1 ) % 9973\n @ s = ( $s + $x ) % 1000003\n @ i++\nend\necho $s','tcsh -f main.csh {n}')
+add('PostScript','interpreter','ghostscript','main.ps','/n N cvi def /x 1 def /s 0 def n { /x x 3 mul 1 add 9973 mod def /s s x add 1000003 mod def } repeat s = quit','gs -q -dNODISPLAY -dBATCH -dNOPAUSE -sN={n} main.ps')
+add('PARI/GP','interpreter','pari-gp','main.gp','n=eval(input());x=1;s=0;for(i=1,n,x=(3*x+1)%9973;s=(s+x)%1000003);print(s);quit;','gp -q -f main.gp')
+add('GAP','interpreter','gap-core','main.g','n:=Int(ReadLine(InputTextUser()));;x:=1;;s:=0;;for i in [1..n] do x:=(3*x+1) mod 9973;s:=(s+x) mod 1000003;od;Print(s,"\\n");QUIT;','gap -q -b main.g')
+add('Maxima','interpreter','maxima','main.mac','n:read()$ x:1$ s:0$ for i:1 thru n do (x:mod(3*x+1,9973),s:mod(s+x,1000003))$ printf(true,"BENCH_RESULT ~d~%",s)$ quit()$','maxima --very-quiet --batch=main.mac')
+add('Scilab','interpreter','scilab-cli','main.sce','args=sciargs();n=evstr(args($));x=1;s=0;for i=1:n,x=modulo(3*x+1,9973);s=modulo(s+x,1000003);end;mprintf("%d\\n",s);exit;','scilab-cli -nb -f main.sce -args {n}')
+add('Lean 4','VM','','Main.lean','def main (args : List String) : IO Unit := do\n  let n := (args.headD "0").toNat!\n  let mut x : Nat := 1\n  let mut s : Nat := 0\n  for _ in [:n] do\n    x := (3*x+1)%9973\n    s := (s+x)%1000003\n  IO.println s','lean --run Main.lean {n}')
+add('Futhark','native','','main.fut','entry main (n:i32):i32 =\n  let (_,s) = loop (x,s)=(1i32,0i32) for i < n do\n    let y = (3*x+1)%9973\n    in (y,(s+y)%1000003)\n  in s','./app',['futhark c main.fut -o app'])
+add('ChucK','VM','chuck','main.ck','Std.atoi(me.arg(0)) => int n;1 => int x;0 => int s;for(0=>int i;i<n;i++){(3*x+1)%9973=>x;(s+x)%1000003=>s;}<<<s>>>;','chuck --silent main.ck:{n}')
+add('ATS','native','ats2-lang','main.dats','''#include "share/atspre_staload.hats"
+implement main0 (argc, argv) = {
+  val n = g0string2int_int(argv[1])
+  var x:int = 1
+  var s:int = 0
+  var i:int = 0
+  val () = while (i < n) (x := (3*x+1) mod 9973; s := (s+x) mod 1000003; i := i+1)
+  val () = println!(s)
+}
+''','./app {n}',['patscc -O2 -DATS_MEMALLOC_LIBC main.dats -o app'])
+add('GDScript','VM','','main.gd','extends SceneTree\nfunc _initialize():\n    var n = int(OS.get_cmdline_user_args()[0])\n    var x = 1\n    var s = 0\n    for i in range(n):\n        x = (3*x+1)%9973\n        s = (s+x)%1000003\n    print(s)\n    quit()','godot --headless --script main.gd -- {n}')
+add('Hare','native','','main.ha','use fmt; use os; use strconv;\nexport fn main() void = {let n = strconv::stoi(os::args[1])!: int; let x = 1; let s = 0; for (let i=0; i<n; i+=1) {x=(3*x+1)%9973;s=(s+x)%1000003;};fmt::println(s)!;};','./app {n}',['hare build -o app main.ha'])
+add('Gleam','BEAM','','main.gleam','@external(erlang, "bench_io", "n")\nfn read_n() -> Int\n@external(erlang, "bench_io", "emit")\nfn emit(n: Int) -> Nil\nfn bench(n: Int, x: Int, s: Int) -> Int {\n  case n {\n    0 -> s\n    _ -> {let y = (3*x+1) % 9973\n          bench(n-1,y,(s+y)%1000003)}\n  }\n}\npub fn main() {emit(bench(read_n(),1,0))}','gleam run --no-print-progress')
+# Retain different syntax in all languages and never count VM implementations
+# of the same language as independent language targets.
+change("Maxima",src='x:1$ s:0$ for i:1 thru n do (x:mod(3*x+1,9973),s:mod(s+x,1000003))$ printf(true,"BENCH_RESULT ~d~%",s)$ quit()$',run=["maxima","--very-quiet",'--batch-string=n:{n}$ batch("main.mac")$'])
+change("Hare",src='use fmt; use os; use strconv;\nexport fn main() void = {let n: int = strconv::stoi(os::args[1])!; let x = 1; let s = 0; for (let i=0; i<n; i+=1) {x=(3*x+1)%9973;s=(s+x)%1000003;};fmt::println(s)!;};')
