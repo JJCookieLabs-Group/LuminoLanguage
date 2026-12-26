@@ -62,14 +62,13 @@ function Verify-Runtime([string]$Root) {
     }
     if (-not [IO.Directory]::Exists((Join-Path $Root 'packages\int'))) { throw 'Missing internal packages.' }
     $luminoVersion = (& (Join-Path $Root 'lumino.exe') --version | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or $luminoVersion -notmatch '^Lumino 2\.6\.0(?:\s|$)') { throw "Unexpected Lumino runtime: $luminoVersion" }
+    if ($LASTEXITCODE -ne 0 -or $luminoVersion -notmatch '^Lumino 2\.6\.2(?:\s|$)') { throw "Unexpected Lumino runtime: $luminoVersion" }
     $lpmVersion = (& (Join-Path $Root 'lpm.exe') --version | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or $lpmVersion -notmatch '^LPM\s+0\.[23](?:\.|\s|$)') { throw "Unexpected LPM runtime: $lpmVersion" }
+    if ($LASTEXITCODE -ne 0 -or $lpmVersion -notmatch '^LPM\s+0\.3(?:\.|\s|$)') { throw "Unexpected LPM runtime: $lpmVersion" }
     # LPM 0.3 embeds its exact target engine for version-aware packages.
-    # Older 0.2 runtime bundles remain installable during the transition.
     if ($lpmVersion -match '^LPM\s+0\.3(?:\.|\s|$)') {
         $targetVersion = (& (Join-Path $Root 'lpm.exe') --runtime-version | Out-String).Trim()
-        if ($LASTEXITCODE -ne 0 -or $targetVersion -ne '2.6.0') { throw "LPM runtime target mismatch: $targetVersion" }
+        if ($LASTEXITCODE -ne 0 -or $targetVersion -ne '2.6.2') { throw "LPM runtime target mismatch: $targetVersion" }
     }
     Write-Host $luminoVersion
     Write-Host $lpmVersion
@@ -85,11 +84,8 @@ try {
         Copy-Item -LiteralPath $OfflineZip -Destination $zip
         Copy-Item -LiteralPath $OfflineSha256 -Destination $shaFile
     } else {
-        # Resolve one immutable Git commit; the archive and checksum must
-        # belong to exactly the same published revision, even if vsix moves.
-        $commit = (Invoke-RestMethod -Uri 'https://api.github.com/repos/JJCookieLabs-Group/LuminoLanguage/commits/vsix' -Headers @{'User-Agent'='Lumino-runtime-installer'}).sha
-        if ($commit -notmatch '^[0-9a-f]{40}$') { throw 'Could not resolve the runtime release commit.' }
-        $base = "https://raw.githubusercontent.com/JJCookieLabs-Group/LuminoLanguage/$commit/downloads"
+        # Use the versioned release; the archive and checksum belong to 2.6.2.
+        $base = 'https://github.com/JJCookieLabs-Group/LuminoLanguage/releases/download/v2.6.2'
         Invoke-WebRequest -UseBasicParsing -Uri "$base/lumino-runtime-windows-x64.zip" -OutFile $zip
         Invoke-WebRequest -UseBasicParsing -Uri "$base/lumino-runtime-windows-x64.zip.sha256" -OutFile $shaFile
     }
