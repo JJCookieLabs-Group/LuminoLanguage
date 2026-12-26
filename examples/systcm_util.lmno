@@ -1,0 +1,11 @@
+addm //systcm,Console//
+#[systcm,Console]#.init()
+var id:(string)=systcm.uuid4()
+Console.println(id)
+Console.println(systcm.secureHex(16))
+var l:(any)=systcm.lockFile("example.lock",1000)
+if(l!=VOID):{
+    var status:(dct)=systcm.atomicWrite("example.txt","Lumino 2.6.2")
+    Console.println(status)
+    systcm.unlockFile(l)
+}

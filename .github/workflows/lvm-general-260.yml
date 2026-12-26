@@ -1,7 +1,7 @@
 name: LVM generalized optimization duel
 on:
   push:
-    branches: [native-2.6.0-alpha2-cow]
+    branches: [main, native-2.6.0-alpha2-cow]
     paths:
       - 'lumino_vm.hpp'
       - 'lvm_local.hpp'
@@ -12,6 +12,9 @@ on:
       - 'tests/native/lvm_general.lmno'
       - 'tests/native/lvm_local.lmno'
       - 'tests/test_lvm_local.py'
+      - 'tests/test_runtime_contract260.py'
+      - 'lpm.cpp'
+      - 'lpr_versions.hpp'
       - 'lvm_bytecode.hpp'
       - 'tests/benchmarks/duel260.*'
       - 'tests/benchmarks/compare_duel260.py'

@@ -1,0 +1,11 @@
+addm //systcm,Console//
+#[systcm,Console]#.init()
+var p:(int)=systcm.calloc(1,32)
+systcm.store32(p,42)
+var q:(tuple)=systcm.ptrAdd(p,4)
+systcm.storeF32(q,3.5)
+systcm.writeCString(systcm.ptrAdd(p,8),"Lumino C-like")
+Console.println(systcm.load32(p))
+Console.println(systcm.loadF32(q))
+Console.println(systcm.readCString(systcm.ptrAdd(p,8)))
+systcm.free(p)

@@ -1,0 +1,101 @@
+name: Lumino 2.6.2 stable native validation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, native-2.6.2]
+permissions:
+  contents: read
+concurrency:
+  group: native-262-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y libboost-dev libcurl4-openssl-dev libssl-dev ninja-build
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 1
+      - run: ctest --test-dir build --output-on-failure
+      - run: python3 tests/test_systcm.py build/lumino build/lpm
+      - run: python3 tests/test_systcm_low.py build/lumino
+      - run: python3 tests/test_systcm_util.py build/lumino
+      - run: python3 tests/test_lpr_routing.py build/lpm
+      - name: Verify typed guard tests and original duel
+        run: |
+          LUMINO_VM=1 LUMINO_LVM_LOCAL=0 ./build/lumino tests/typed-cache-guards.lmno
+          for pair in '0 0' '1 0' '1 1'; do
+            read -r vm local <<< "$pair"
+            LUMINO_VM="$vm" LUMINO_LVM_LOCAL="$local" ./build/lumino tests/benchmarks/duel260.lmno
+          done
+      - run: cmake --install build --prefix dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumino-2.6.2-linux-x64
+          path: dist/
+          if-no-files-found: error
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-boost
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+      - name: Build native runtime
+        shell: msys2 {0}
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 1
+          ctest --test-dir build --output-on-failure
+          cmake --install build --prefix dist
+      - name: Validate systcm and LPM version routing
+        shell: pwsh
+        run: |
+          python tests/test_systcm.py dist/lumino.exe dist/lpm.exe
+          if ($LASTEXITCODE -ne 0) { throw 'systcm tests failed' }
+          python tests/test_systcm_low.py dist/lumino.exe
+          if ($LASTEXITCODE -ne 0) { throw 'systcm low-level tests failed' }
+          python tests/test_systcm_util.py dist/lumino.exe
+          if ($LASTEXITCODE -ne 0) { throw 'systcm utility tests failed' }
+          python tests/test_lpr_routing.py dist/lpm.exe
+          if ($LASTEXITCODE -ne 0) { throw 'LPM routing failed' }
+      - name: Typed guard test and duel
+        shell: pwsh
+        run: |
+          $env:LUMINO_VM='1'; $env:LUMINO_LVM_LOCAL='0'
+          ./dist/lumino.exe tests/typed-cache-guards.lmno
+          if ($LASTEXITCODE -ne 0) { throw 'Typed guard test failed' }
+          foreach ($case in @(@('0','0'),@('1','0'),@('1','1'))) {
+            $env:LUMINO_VM=$case[0]; $env:LUMINO_LVM_LOCAL=$case[1]
+            ./dist/lumino.exe tests/benchmarks/duel260.lmno
+            if ($LASTEXITCODE -ne 0) { throw 'VM duel failed' }
+          }
+      - name: Package tested Windows runtime
+        shell: pwsh
+        run: |
+          python scripts/package_runtime.py dist release/lumino-2.6.2-windows-x64.zip
+          if ($LASTEXITCODE -ne 0) { throw 'Packaging failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumino-2.6.2-windows-x64
+          path: release/
+          if-no-files-found: error
+  vsix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node scripts/test_vscode_single_file.js && node scripts/test_lumino_debug_adapter.js
+      - run: python3 scripts/package_vsix.py lumino-syntax-2.6.2.vsix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumino-VSIX-2.6.2
+          path: lumino-syntax-2.6.2.vsix
+          if-no-files-found: error

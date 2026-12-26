@@ -12,6 +12,7 @@
 | Operating system | [OS.md](OS.md) |
 | Resource monitoring | [RESCON.md](RESCON.md) |
 | String manipulation | [SMANIP.md](SMANIP.md) |
+| systcm native system commands | [SYSTCM.md](SYSTCM.md) |
 | lumWebsite external module | [WEBSITE.md](WEBSITE.md) |
 
 These documents retain their original release context. Native external modules require the matching runtime and ABI. [Package registry](https://github.com/LuminoLanguage/LuminoPackageRegistry).

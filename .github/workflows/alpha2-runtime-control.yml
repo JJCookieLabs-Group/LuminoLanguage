@@ -3,6 +3,9 @@ on:
   push:
     branches: [native-2.6.0-alpha2-cow]
     paths:
+      - 'lvm_local.hpp'
+      - 'lvm_local_runtime.inc'
+      - 'lvm_bytecode.hpp'
       - 'runtime-tests/**'
       - 'task_control.hpp'
       - 'worker_memory.hpp'
@@ -10,6 +13,7 @@ on:
       - 'runtime-reuse-tests/**'
       - 'multitasks.hpp'
       - 'lumino.cpp'
+      - 'CMakeLists.txt'
       - '.github/workflows/alpha2-runtime-control.yml'
   workflow_dispatch:
 permissions:

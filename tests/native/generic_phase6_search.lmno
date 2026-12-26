@@ -1,0 +1,47 @@
+addm //Console//
+Console.init()
+function search(n:(int),limit:(int),step:(int);return:(int)):{
+    for(var i:(int)=0,i<n,i+=step):{
+        if(i*3>=limit):{return i}
+    }
+    return -1
+}
+assert(search(100,31,2)==12 AND search(10,100,1)==-1)
+function descending(n:(int);return:(int)):{
+    for(var i:(int)=n,i>=0,i-=2):{
+        if(i%7==0):{return i}
+    }
+    return -1
+}
+assert(descending(20)==14 AND descending(1)==-1)
+function negative(n:(int);return:(bool)):{
+    for(var i:(int)=-10,i<n,i+=3):{
+        if(i%5==1):{return TRUE}
+    }
+    return FALSE
+}
+assert(negative(20) AND NOT negative(-9))
+function overflow(;return:(int)):{
+    for(var i:(int)=9223372036854775806,i<=9223372036854775807,i++):{
+        if(i*2>18446744073709551613):{return i}
+    }
+    return -1
+}
+assert(overflow()==9223372036854775807)
+function no_match(n:(int);return:(int)):{
+    for(var i:(int)=0,i<n,i++):{
+        if(i>n):{return i}
+    }
+    return -1
+}
+assert(no_match(100)==-1)
+function division_zero(;return:(int)):{
+    for(var i:(int)=0,i<5,i++):{
+        if(10/%i>3):{return i}
+    }
+    return -1
+}
+var caught:(bool)=FALSE
+try:{division_zero()}except():{caught=TRUE}
+assert(caught)
+Console.println("PHASE6B_SEARCH_OK")

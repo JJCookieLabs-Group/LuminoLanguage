@@ -6,6 +6,22 @@ V local_lookup(const S& scope,const string& name){
         if(p->resolver)return {};
     }return {};
 }
+bool prefer_typed_numeric_loop(const V& f,std::span<const V> args){
+    const auto& code=*f->bytecode()->local_code;
+    if(code.long_scalar_loops.empty()||!code.sites.empty()||!code.externals.empty()||
+       !code.scans.empty()||!code.strides.empty())return false;
+    for(auto t:code.types)if(t!=lvm_local::Type::Int&&t!=lvm_local::Type::Bool&&t!=lvm_local::Type::Any&&t!=lvm_local::Type::Float)return false;
+    for(const auto& hint:code.long_scalar_loops){
+        auto limit=hint.limit;
+        if(hint.limit_param!=UINT16_MAX){
+            if(hint.limit_param>=args.size()||args[hint.limit_param]->type_id!=LVSId::SmallInt)continue;
+            limit=args[hint.limit_param]->small_value();
+        }
+        long double distance=hint.step>0?static_cast<long double>(limit)-hint.start:static_cast<long double>(hint.start)-limit;
+        if(distance>static_cast<long double>(4096)*std::abs(static_cast<long double>(hint.step)))return true;
+    }
+    return false;
+}
 bool local_guard(const V& f,boost::container::small_vector<const Value*,16>& seen){
     if(f->type_id!=LVSId::Function||!f->bytecode()->local_code||!f->bytecode()->module.empty())return false;
     if(std::find(seen.begin(),seen.end(),f.get())!=seen.end())return true;
@@ -210,6 +226,95 @@ slow:
         if(match){result=r[s.result];return true;}local_binary(counter,B::Add,counter,step);
     }return false;
 }
+template<class C> static int64_t local_order_statistic(C& values,size_t rank){
+    const size_t n=values.size();
+    if(rank==0)return *std::min_element(values.begin(),values.end());
+    if(rank+1==n)return *std::max_element(values.begin(),values.end());
+    if(rank==1){
+        int64_t first=std::min(values[0],values[1]),second=std::max(values[0],values[1]);
+        for(size_t j=2;j<n;++j){auto x=values[j];if(x<first){second=first;first=x;}else if(x<second)second=x;}
+        return second;
+    }
+    if(rank+2==n){
+        int64_t first=std::max(values[0],values[1]),second=std::min(values[0],values[1]);
+        for(size_t j=2;j<n;++j){auto x=values[j];if(x>first){second=first;first=x;}else if(x>second)second=x;}
+        return second;
+    }
+    if(n<=16)std::sort(values.begin(),values.end());
+    else std::nth_element(values.begin(),values.begin()+rank,values.end());
+    return values[rank];
+}
+// The local compiler's immutable fusion descriptors are also useful to a
+// Typed invocation. This entry executes *only* the packed-int typed collection
+// kernels, not the local/Optimized interpreter or generic frame engine.
+// Restrict source/parameter/return contracts and check actual lexical callees
+// before any work. All unsupported or potentially erroneous cases decline.
+bool try_typed_collection_call(const V& f,std::span<const V> args,V& result){
+    using T=lvm_local::Type;using K=lvm_local::Kind;using B=lvm_local::Bin;
+    if(!vm_enabled||lvm_local_enabled||clvs_external_native||lumino_debug::active()||
+       task_control::current||!lvs_gc_enabled||!clvs_hash_enabled()||call_depth>=508||
+       args.size()!=1||!args[0]||f->type_id!=LVSId::Function)return false;
+    auto source=args[0];
+    const CLVSIntBuffer* buffer=nullptr;
+    if(source->type_id==LVSId::List){if(auto p=clvs_native_list(source))buffer=&p->native_values;}
+    if(source->type_id==LVSId::Tuple){if(auto p=clvs_native_tuple(source))buffer=&p->native_values;}
+    if(!buffer&&!clvs_packed_set(source))return false;
+    auto source_type=source->k();
+    auto compatible=[&](const V& fn){
+        const auto& def=*fn->bytecode();
+        if(!def.module.empty()||!def.local_code||def.params.size()!=1)return false;
+        const auto& param=def.params[0];
+        auto type=dtype(param.types);
+        return !param.fallback&&!has(param.types,"tmp")&&!has(param.types,"global")&&(type=="any"||type==source_type);
+    };
+    auto unique=[&](const V& fn){
+        if(!compatible(fn))return false;
+        const auto& code=*fn->bytecode()->local_code;
+        if(!code.direct_unique||code.direct_unique->first!=0||
+           (code.direct_unique->second!=T::Any&&code.direct_unique->second!=T::Int)||
+           (code.result!=T::List&&code.result!=T::Any))return false;
+        // Exact set builtin identity. The compiler's direct_unique descriptor
+        // proves this intermediate never escapes and only one call exists.
+        return code.sites.size()>=2&&local_lookup(fn->scope(),"set")==local_builtin_set;
+    };
+    if(!compatible(f))return false;
+    const auto& code=*f->bytecode()->local_code;
+    if(unique(f)){
+        gc_maybe();
+        result=check(local_unique_list(source,code.direct_unique->second),f->bytecode()->ret);
+        ++vm_loops;++lvm_fast_calls;return true;
+    }
+    if(!code.rank_pipeline||(code.result!=T::Int&&code.result!=T::Any))return false;
+    const auto& plan=*code.rank_pipeline;
+    if(plan.input!=0)return false;
+    const auto& site=code.sites[plan.call_site];
+    auto target=local_lookup(f->scope(),site.name);
+    if(!target||target->type_id!=LVSId::Function||!unique(target))return false;
+    const auto& child=*target->bytecode()->local_code;
+    lvm_local::Cell input; input.put(source);
+    lvm_local::NativeTemp temporary;
+    if(!local_unique_temp(input,child.direct_unique->second,temporary))return false;
+    const auto n=static_cast<int64_t>(temporary.values.size());
+    const auto bound=plan.length_bound;
+    bool early;
+    switch(plan.length_test){case B::Lt:early=n<bound;break;case B::Le:early=n<=bound;break;case B::Gt:early=n>bound;break;case B::Ge:early=n>=bound;break;case B::Eq:early=n==bound;break;case B::Ne:early=n!=bound;break;default:return false;}
+    if(early){
+        if(code.result!=T::Any&&plan.early_return.kind!=K::Int)return false;
+        result=check(plan.early_return.box(),f->bytecode()->ret);
+    }else{
+        int64_t rank=plan.rank_offset;
+        if(plan.rank_from_length){
+#if defined(__GNUC__) || defined(__clang__)
+            if(__builtin_add_overflow(n,rank,&rank))return false;
+#else
+            return false;
+#endif
+        }
+        if(rank<0)rank+=n;if(rank<0||rank>=n)return false;
+        result=check(integer_small(local_order_statistic(temporary.values,static_cast<size_t>(rank))),f->bytecode()->ret);
+    }
+    gc_maybe();++vm_loops;lvm_fast_calls+=2;return true;
+}
 V execute_local(const V& f,std::span<const V> args){
     using O=lvm_local::Op;using K=lvm_local::Kind;using B=lvm_local::Bin;using T=lvm_local::Type;using C=lvm_local::Cell;
     const auto& code=*f->bytecode()->local_code;
@@ -240,7 +345,7 @@ V execute_local(const V& f,std::span<const V> args){
                     if(local_compare(plan.length_test,size,limit)){
                         result.coerce(plan.early_return,code.result);lvm_local_ops+=3;return result.box();
                     }
-                    {DepthGuard sort_guard(call_depth,512,"Recursion limit exceeded");std::sort(temp.values.begin(),temp.values.end());}
+                    {DepthGuard sort_guard(call_depth,512,"Recursion limit exceeded");}
                     int64_t rank=plan.rank_offset;
                     if(plan.rank_from_length){
                         DepthGuard len_guard(call_depth,512,"Recursion limit exceeded");
@@ -252,7 +357,7 @@ V execute_local(const V& f,std::span<const V> args){
                     }
                     if(rank<0)rank+=size.integer;
                     if(rank<0||static_cast<uint64_t>(rank)>=temp.values.size())throw Error("IndexError: index out of bounds");
-                    C value;value.put_int(temp.values[static_cast<size_t>(rank)]);result.coerce(value,code.result);lvm_local_ops+=5;return result.box();
+                    C value;value.put_int(local_order_statistic(temp.values,static_cast<size_t>(rank)));result.coerce(value,code.result);lvm_local_ops+=5;return result.box();
                 }
             }
         }
@@ -460,6 +565,8 @@ bool try_local_call_loop(const lvm::Instruction& inst,const S& scope){
             else{auto value=binding(arg.t);if(!value||!value->v||value->v->type_id==LVSId::Unset)return false;args[j]=value->v;kind[j]=Arg::Fixed;}
         }else return false;
     }
+    if(all_of(kind.begin(),kind.begin()+callsite.count,[](Arg a){return a==Arg::Fixed;})&&
+       prefer_typed_numeric_loop(f,std::span<const V>(args.data(),callsite.count)))return false;
     DepthGuard guard(call_depth,512,"Recursion limit exceeded");
     // Pure, fixed-argument collection pipelines can reuse scratch storage
     // across iterations. Every iteration recomputes uniqueness and sorting;
@@ -524,7 +631,7 @@ bool try_local_call_loop(const lvm::Instruction& inst,const S& scope){
                         int64_t length=static_cast<int64_t>(scratch.size());C l,b;l.put_int(length);b.put_int(rank->length_bound);C value;
                         if(local_compare(rank->length_test,l,b)){value=rank->early_return;lvm_local_ops+=3;}
                         else{
-                            std::sort(scratch.begin(),scratch.end());int64_t selected=rank->rank_offset;
+                            int64_t selected=rank->rank_offset;
                             if(rank->rank_from_length){
 #if defined(__GNUC__) || defined(__clang__)
                                 if(__builtin_add_overflow(length,selected,&selected))throw Error("integer too large for index");
@@ -534,7 +641,7 @@ bool try_local_call_loop(const lvm::Instruction& inst,const S& scope){
                             }
                             if(selected<0)selected+=length;
                             if(selected<0||static_cast<uint64_t>(selected)>=scratch.size())throw Error("IndexError: index out of bounds");
-                            value.put_int(scratch[static_cast<size_t>(selected)]);lvm_local_ops+=5;
+                            value.put_int(local_order_statistic(scratch,static_cast<size_t>(selected)));lvm_local_ops+=5;
                         }
                         C result;result.coerce(value,program.result);
                         if(result.kind==K::Int&&(dst->type=="int"||dst->type=="any")&&dst->v&&

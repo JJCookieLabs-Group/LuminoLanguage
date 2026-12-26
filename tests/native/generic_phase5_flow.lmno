@@ -1,0 +1,56 @@
+addm //Console//
+Console.init()
+var total:(int)=0
+var old:(any)=total
+for(var i:(int)=0,i<10,i++):{
+    for(var j:(int)=0,j<5,j++):{
+        if (i%2==0 AND j==3):{break}
+        if (j==1 OR NOT (i>=0)):{continue}
+        total+=i+j
+    }
+}
+assert(total==195 AND old==0)
+var outer:(int)=9
+var shadow:(int)=0
+for(var outer:(int)=0,outer<3,outer++):{
+    for(var outer:(int)=0,outer<4,outer++):{
+        if(outer%2==0):{shadow+=outer}
+    }
+}
+assert(outer==9 AND shadow==6)
+var wide:(int)=9223372036854775806
+var changes:(int)=0
+for(var i:(int)=0,i<5,i++):{
+    if(i>0):{wide++}
+    changes++
+}
+assert(wide==9223372036854775810 AND changes==5)
+var count:(int)=0
+var n:(int)=0
+try:{
+    while(n<9):{
+        n++
+        count+=2
+        if(n==3):{count=10/%(n-3)}
+    }
+}except():{assert(n==3 AND count==6)}
+assert(n==3 AND count==6)
+var boolvalue:(bool)=FALSE
+var k:(int)=0
+while(k<10):{
+    boolvalue=(k%2==0 OR k%3==0)
+    k++
+}
+assert(boolvalue AND k==10)
+var safe:(int)=0
+for(var i:(int)=0,i<10,i++):{
+    if(i%2==0 OR 100/%(i%2)>0):{safe++}
+    if(i%3!=0 AND 100/%(i%3)>0):{safe++}
+}
+assert(safe==16)
+function contains_return(n:(int);return:(int)):{
+    for(var i:(int)=0,i<n,i++):{if(i>3):{return i}}
+    return -1
+}
+assert(contains_return(10)==4)
+Console.println("PHASE5B_FLOW_OK")

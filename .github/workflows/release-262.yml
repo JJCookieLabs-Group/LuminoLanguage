@@ -1,0 +1,127 @@
+name: Publish Lumino 2.6.2 Stable
+on:
+  push:
+    branches: [native-2.6.2]
+    paths:
+      - '.github/workflows/release-262.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: publish-lumino-2.6.2
+  cancel-in-progress: false
+jobs:
+  installer:
+    if: github.ref == 'refs/heads/native-2.6.2'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumino-2.6.2-windows-x64
+          path: validated
+          run-id: 52003351362
+          github-token: ${{ github.token }}
+      - name: Verify the tested archive and run the offline installer regression
+        shell: pwsh
+        run: |
+          $src = 'validated/lumino-2.6.2-windows-x64.zip'
+          $manifest = (Get-Content "$src.sha256" -Raw).Trim()
+          if ($manifest -notmatch '^([a-fA-F0-9]{64})\s+lumino-2\.6\.2-windows-x64\.zip$') { throw 'Invalid original manifest' }
+          if ((Get-FileHash $src -Algorithm SHA256).Hash -ine $Matches[1]) { throw 'Original CI archive checksum mismatch' }
+          $zip = Join-Path $env:RUNNER_TEMP 'lumino-runtime-windows-x64.zip'
+          Copy-Item $src $zip
+          $digest = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -Encoding ASCII "$zip.sha256" "$digest  lumino-runtime-windows-x64.zip"
+          ./scripts/test_runtime_installer.ps1 -Zip $zip
+          if ($LASTEXITCODE -ne 0) { throw 'Installer validation failed' }
+  publish:
+    needs: installer
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Require the originally tested runtime source
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 7acafe739ed8aed7c7ded4bdec617d6d4e97d5d1 HEAD
+          git diff --name-only 7acafe739ed8aed7c7ded4bdec617d6d4e97d5d1 HEAD | while IFS= read -r path; do
+            case "$path" in
+              README.md|CHANGELOG.md|docs/USAGE.md|install-runtime.ps1|.github/workflows/*) ;;
+              *) echo "Untested source change: $path"; exit 1 ;;
+            esac
+          done
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumino-2.6.2-windows-x64
+          path: validated/windows
+          run-id: 52003351362
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumino-2.6.2-linux-x64
+          path: validated/linux
+          run-id: 52003351362
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumino-VSIX-2.6.2
+          path: validated/vsix
+          run-id: 52003351362
+          github-token: ${{ github.token }}
+      - name: Prepare immutable release archives
+        run: |
+          set -euo pipefail
+          (cd validated/windows && sha256sum -c lumino-2.6.2-windows-x64.zip.sha256)
+          mkdir -p assets
+          cp validated/windows/lumino-2.6.2-windows-x64.zip assets/lumino-runtime-windows-x64.zip
+          cp validated/vsix/lumino-syntax-2.6.2.vsix assets/lumino-2.6.2.vsix
+          cp install-runtime.ps1 assets/install-runtime.ps1
+          chmod +x validated/linux/lumino validated/linux/lpm
+          (cd validated/linux && zip -qr "$GITHUB_WORKSPACE/assets/lumino-runtime-linux-x64.zip" .)
+          (cd assets && for f in *.zip *.vsix *.ps1; do sha256sum "$f" > "$f.sha256"; done)
+          unzip -tq assets/lumino-runtime-windows-x64.zip
+          unzip -tq assets/lumino-runtime-linux-x64.zip
+          unzip -tq assets/lumino-2.6.2.vsix
+      - name: Publish stable GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view v2.6.2 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v2.6.2" --jq .object.sha)
+            test "$tag_sha" = "$GITHUB_SHA"
+            echo 'Release already exists for this commit; not overwriting assets.'
+          else
+            printf '%s\n' 'Lumino 2.6.2 Stable. Validated Windows/Linux runtime, LPM, thin VSIX and Windows installer. Compact bytes and integrated systcm. Linux archive requires glibc 2.43; compile from source on older distributions. SHA-256 manifests are provided, not Authenticode signatures.' > release-notes.txt
+            gh release create v2.6.2 assets/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title 'Lumino 2.6.2 Stable' --notes-file release-notes.txt --latest
+          fi
+      - uses: actions/checkout@v4
+        with:
+          ref: vsix
+          path: distribution
+      - name: Update distribution aliases, preserving 2.6.0
+        run: |
+          set -euo pipefail
+          cd distribution
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if [[ ! -f downloads/lumino-2.6.0-windows-x64.zip ]]; then
+            cp downloads/lumino-runtime-windows-x64.zip downloads/lumino-2.6.0-windows-x64.zip
+            (cd downloads && sha256sum lumino-2.6.0-windows-x64.zip > lumino-2.6.0-windows-x64.zip.sha256)
+          fi
+          for f in lumino-runtime-windows-x64.zip lumino-runtime-windows-x64.zip.sha256 lumino-runtime-linux-x64.zip lumino-runtime-linux-x64.zip.sha256 lumino-2.6.2.vsix lumino-2.6.2.vsix.sha256; do
+            cp "../assets/$f" "downloads/$f"
+          done
+          cp ../install-runtime.ps1 install-runtime.ps1
+          cp ../README.md README.md
+          git add downloads install-runtime.ps1 README.md
+          if ! git diff --cached --quiet; then
+            git commit -m 'Publish tested Lumino 2.6.2 stable downloads'
+            git push origin HEAD:refs/heads/vsix
+          fi

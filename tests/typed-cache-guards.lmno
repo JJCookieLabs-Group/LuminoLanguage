@@ -1,0 +1,90 @@
+addm //Console,rescon//
+#[Console,rescon]#.init()
+var offset:(int)=3
+function scan(n:(int),limit:(int),step:(int);return:(bool)):{
+    for(var i:(int)=1,i<=limit,i+=step):{
+        if (n%i==0 AND i>2):{return TRUE}
+    }
+    return FALSE
+}
+function mod_scan(n:(int),start:(int),limit:(int),step:(int);return:(bool)):{
+    for(var i:(int)=start,i<=limit,i+=step):{
+        if(n%i==0):{return TRUE}
+    }
+    return FALSE
+}
+function sum(n:(int);return:(int)):{
+    var s:(int)=offset
+    for(var i:(int)=0,i<n,i++):{s+=i}
+    return s
+}
+assert(sum(10)==48)
+offset=100
+assert(sum(3)==103)
+offset=9223372036854775807
+assert(sum(3)==9223372036854775810)
+offset=-7
+assert(sum(2)==-6 AND sum(0)==-7)
+assert(mod_scan(35,3,7,2)==TRUE)
+assert(mod_scan(37,3,7,2)==FALSE)
+assert(mod_scan(-35,3,7,2)==TRUE)
+assert(mod_scan(12,-5,-3,1)==TRUE)
+assert(scan(17,12,1)==FALSE AND scan(15,9,1)==TRUE)
+function partial(n:(int);return:(int)):{
+    var total:(int)=0
+    try:{for(var i:(int)=0,i<5,i++):{total+=100/%(n-i)}}
+    except():{return total}
+    return total
+}
+assert(partial(2)==150)
+assert(partial(3)==183)
+assert(partial(10)==63)
+function changing(value:(any),n:(int);return:(any)):{
+    var total:(any)=value
+    for(var i:(int)=0,i<n,i++):{total+=1}
+    return total
+}
+assert(changing(5,3)==8)
+assert(changing(1.5,2)==3.5)
+assert(changing(7,4)==11)
+assert(changing(9223372036854775806,3)==9223372036854775809)
+assert(changing(1,1)==2)
+function compare_count(s:(string),needles:(set),initial:(int);return:(int)):{
+    var total:(int)=initial
+    for(c:(char) in s):{if(c in needles):{total+=2}}
+    return total
+}
+assert(compare_count("aé中🙂z",set("a中"),3)==7)
+assert(compare_count("aé中🙂z",set("é🙂"),-4)==0)
+assert(compare_count("aaaa",set("a"),9223372036854775806)==9223372036854775814)
+assert(compare_count("",set("a"),10)==10)
+function uniq(list src:(any);return:(lst)):{
+    var temp:(set)=set(src)
+    list output:(any)
+    for(v:(any) in temp):{output.append(v)}
+    return output
+}
+function rank(list src:(any);return:(any)):{
+    var u:(lst)=uniq(src)
+    if(u.len()<2):{return VOID}
+    u.sort()
+    return u[1]
+}
+list a=[5,5,3,1]
+assert(uniq(a)==[5,3,1] AND rank(a)==3)
+var r:(lst)=uniq(a)
+r.append(88)
+a[0]=-8
+assert(uniq(a)==[-8,5,3,1] AND rank(a)==1)
+assert(rank([])==VOID)
+assert(uniq([1,"text",1])==[1,"text"])
+assert(rank([1,2**100,2])==2)
+rescon.gc_collect()
+assert(uniq([3,5,3,6])==[3,5,6])
+var old_set:(any)=set
+function fake_set(x:(any);return:(set)):{return old_set([9,9,8])}
+set=fake_set
+assert(uniq([1,2,3])==[9,8] AND rank([1,2,3])==9)
+set=old_set
+assert(uniq([1,2,1])==[1,2] AND rank([1,2,1])==2)
+Console.println("TYPED_GUARDS_OK")

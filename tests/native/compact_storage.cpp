@@ -1,6 +1,19 @@
 #include "native_values.hpp"
 void require(bool ok){if(!ok)throw Error("compact CLVS storage regression");}
 int main(){
+    auto raw_bytes=packed_bytes(vector<unsigned char>(1048576,42));
+    require(clvs_native_bytes(raw_bytes)&&clvs_collection_size(raw_bytes)==1048576);
+    require(indexv(raw_bytes,integer(-1))->i()==42&&clvs_native_bytes(raw_bytes));
+    require(contains(raw_bytes,num(42.0))&&!contains(raw_bytes,integer(256))&&clvs_native_bytes(raw_bytes));
+    auto raw_copy=raw_bytes->clone();
+    require(equal(raw_bytes,raw_copy)&&clvs_native_bytes(raw_copy)&&clvs_native_bytes(raw_bytes));
+    auto short_raw=packed_bytes({0,255,42});
+    auto legacy_bytes=short_raw->clone();
+    auto& exposed_bytes=legacy_bytes->a();
+    require(!clvs_native_bytes(legacy_bytes)&&exposed_bytes.size()==3);
+    exposed_bytes[1]=integer(7);
+    require(indexv(legacy_bytes,integer(1))->i()==7&&indexv(short_raw,integer(1))->i()==255);
+
     auto d=val("dct");auto p=clvs_packed_dict(d);require(p&&p->packed);
     for(int64_t i=0;i<1000;++i)p->put(i,2*i);
     require(p->data->dense_mode&&p->locate(100)==100&&clvs_collection_size(d)==1000);
@@ -103,3 +116,4 @@ int main(){
     auto& raw=native->dict();raw[0].second=integer(7);require(indexv(native,integer(1))->i()==7);
     return 0;
 }
+

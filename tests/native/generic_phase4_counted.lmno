@@ -1,0 +1,40 @@
+var a:(int)=0
+while(a<100000):{a++}
+assert(a==100000)
+var s:(int)=0
+for(var i:(int)=0,i<100000,i++):{s+=i}
+assert(s==4999950000)
+var descending:(int)=10
+while(descending>0):{descending-=2}
+assert(descending==0)
+var product:(int)=1
+for(var i:(int)=1,i<=12,i++):{product*=i}
+assert(product==479001600)
+var zero:(int)=9
+while(zero<0):{zero++}
+assert(zero==9)
+var wide:(int)=9223372036854775806
+while(wide<9223372036854775812):{wide++}
+assert(wide==9223372036854775812)
+var sum:(int)=9223372036854775806
+for(var i:(int)=0,i<4,i++):{sum+=i}
+assert(sum==9223372036854775812)
+var result:(int)=0
+for(var idx:(int)=9223372036854775806,idx<=9223372036854775807,idx++):{result+=1}
+assert(result==2)
+var shared:(any)=1
+var old:(any)=shared
+while(shared<9):{shared++}
+assert(shared==9)
+assert(old==1)
+var dynamic:(any)=3
+var limit:(int)=8
+while(dynamic<limit):{dynamic++}
+assert(dynamic==8)
+var other:(int)=0
+while(other<5):{
+    other++
+    if(other==3):{break}
+}
+assert(other==3)
+from #Console# use {println("PHASE4_COUNTED_OK")}

@@ -5,17 +5,39 @@ import re
 import statistics
 import tempfile
 from pathlib import Path
-from generic258 import CASES, BENCH, HEAD, run
+from generic258 import CASES, BENCH, HEAD, run, N
 
 SLOTS = {
     "hit_and_miss_counts": '''
 var x:(int)=0
 var hits:(int)=rescon.lvm_slot_hits()
 var misses:(int)=rescon.lvm_slot_misses()
+var g0:(int)=rescon.lvm_generic_loops()
+var v0:(int)=rescon.vm_loops()
+var i0:(int)=rescon.lvm_instructions()
 while(x<50):{x++}
+var i1:(int)=rescon.lvm_instructions()
 assert(x==50)
-assert(rescon.lvm_slot_hits()-hits==100)
-assert(rescon.lvm_slot_misses()-misses==1)
+assert(rescon.lvm_generic_loops()==g0+1 AND rescon.vm_loops()==v0)
+if(rescon.lvm_slot_hits()>hits):{
+    assert(rescon.lvm_slot_hits()-hits==100)
+    assert(rescon.lvm_slot_misses()-misses==1)
+}
+else():{
+    assert(rescon.lvm_slot_misses()==misses AND i1-i0>=250)
+}
+''',
+    # String mutation resists the pure-scalar loop and deliberately exercises
+    # the original lexical slot cache; retain exact hit/miss verification.
+    "legacy_slot_fallback_counts": '''
+var x:(int)=0
+var s:(string)=""
+var hits:(int)=rescon.lvm_slot_hits()
+var misses:(int)=rescon.lvm_slot_misses()
+while(x<50):{s+="a" x++}
+assert(x==50 AND s.len()==50)
+assert(rescon.lvm_slot_hits()-hits==149)
+assert(rescon.lvm_slot_misses()-misses==2)
 ''',
     "short_circuit_missing_names": '''
 var x:(int)=0
@@ -149,8 +171,10 @@ var late:(int)=2
 lumlan.defin("run_fixture",(expect_cached:(bool)),return:(int)):{
     var x:(int)=0
     var i:(int)=0
+    var s:(string)=""
     var before:(int)=rescon.lvm_slot_hits()
-    while(i<5):{x+=late i++}
+    while(i<5):{s+="a" x+=late i++}
+    assert(s.len()==5)
     if(expect_cached):{assert(rescon.lvm_slot_hits()>before)}
     else():{assert(rescon.lvm_slot_hits()==before)}
     return x
@@ -189,8 +213,8 @@ lumlan.cprint("BENCH ",elapsed," ",rescon.vm_loops()-b_opt," ",rescon.lvm_generi
             results={}
             for repeat in range(args.samples):
                 for label,exe in (versions if repeat%2==0 else list(reversed(versions))):
-                    extra='var before:(int)=rescon.lvm_slot_hits()\n' if label=="2.5.9" else ""
-                    report='lumlan.cprint("SLOTS ",rescon.lvm_slot_hits()-before,"\\n")\n' if label=="2.5.9" else ""
+                    extra='var before:(int)=rescon.lvm_slot_hits()\nvar logical_before:(int)=rescon.lvm_instructions()\n' if label=="2.5.9" else ""
+                    report='lumlan.cprint("SLOTS ",rescon.lvm_slot_hits()-before,"\\n")\nlumlan.cprint("LOGICAL ",rescon.lvm_instructions()-logical_before,"\\n")\n' if label=="2.5.9" else ""
                     out=run(exe,name,start+extra+timed+report,root)
                     m=re.search(r"BENCH ([\d.eE+-]+) (\d+) (\d+)",out)
                     assert m and int(m[2])==0 and int(m[3])>=1,(name,out)
@@ -200,8 +224,15 @@ lumlan.cprint("BENCH ",elapsed," ",rescon.vm_loops()-b_opt," ",rescon.lvm_generi
                         hit=re.search(r"SLOTS (\d+)",out)
                         assert hit,(name,out)
                         data["slot_hits"]=int(hit[1])
-                        should_hit=name not in ("function","string_format")
-                        assert (data["slot_hits"]>0)==should_hit,(name,out)
+                        logical=re.search(r"LOGICAL (\d+)",out)
+                        assert logical,(name,out)
+                        data["logical_instructions"]=int(logical[1])
+                        adaptive_scalar=name in ("while_int","for_int","branch","any_recurrence")
+                        if adaptive_scalar:
+                            assert data["slot_hits"]>0 or data["logical_instructions"]>=N*4,(name,out)
+                        else:
+                            should_hit=name not in ("function","string_format")
+                            assert (data["slot_hits"]>0)==should_hit,(name,out)
                     results[label]=data
             print("SLOTS_RESULT",json.dumps({"name":name,**results}),flush=True)
         print("SLOTS_COMPLETE", len(SLOTS)+len(CASES)-len(failures), "/",len(SLOTS)+len(CASES),flush=True)

@@ -20,7 +20,7 @@ inline V convert(const string& s,const string& n){
  if(n=="list"||n=="lst"||n=="tuple"||n=="set"||n=="bytes"){
   if(n=="set"&&v->k()=="dct"&&v->dict().empty())return arr({},"set");
   if(v->k()!="lst"&&v->k()!="tuple"&&v->k()!="set")throw Error("ValueError: expected a collection");
-  if(n=="bytes"){for(const auto& x:clvs_sequence(v))check(x,"byte");return arr(clvs_sequence(v).copy(),"bytes");}
+  if(n=="bytes"){vector<unsigned char> raw;auto items=clvs_sequence(v);raw.reserve(items.size());for(const auto& x:items){check(x,"byte");raw.push_back(static_cast<unsigned char>(small(x)));}return packed_bytes(std::move(raw));}
   if(n=="set"){auto a=val("set");for(const auto& x:clvs_sequence(v))clvs_set_add(a,x);return a;}
   return arr(clvs_sequence(v).copy(),n=="tuple"?"tuple":"lst");
  }
