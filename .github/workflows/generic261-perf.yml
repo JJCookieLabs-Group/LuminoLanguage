@@ -53,6 +53,8 @@ jobs:
           python3 tests/benchmarks/compare_generic261.py baseline/build/lumino build/lumino generic261-results --samples 5
           python3 tests/benchmarks/benchmark_control_flow.py baseline/build/lumino build/lumino --samples 5 --out generic261-results/control-flow.json --cases-dir generic261-results/control-flow-cases
           python3 tests/test_generic_frame_errors.py baseline/build/lumino build/lumino
+          python3 tests/benchmarks/benchmark_complex_vm.py baseline/build/lumino build/lumino --samples 3 --out generic261-results/complex-vm.json --dir generic261-results/complex-vm-cases
+          python3 tests/benchmarks/benchmark_complex_stress.py build/lumino generic261-results/complex-stress.json
       - name: Windows build, full suite and phase benchmark
         if: runner.os == 'Windows'
         shell: msys2 {0}
@@ -66,6 +68,8 @@ jobs:
           PYTHONUTF8=1 python tests/benchmarks/compare_generic261.py baseline/build/lumino.exe build/lumino.exe generic261-results --samples 5
           PYTHONUTF8=1 python tests/benchmarks/benchmark_control_flow.py baseline/build/lumino.exe build/lumino.exe --samples 5 --out generic261-results/control-flow.json --cases-dir generic261-results/control-flow-cases
           PYTHONUTF8=1 python tests/test_generic_frame_errors.py baseline/build/lumino.exe build/lumino.exe
+          PYTHONUTF8=1 python tests/benchmarks/benchmark_complex_vm.py baseline/build/lumino.exe build/lumino.exe --samples 3 --out generic261-results/complex-vm.json --dir generic261-results/complex-vm-cases
+          PYTHONUTF8=1 python tests/benchmarks/benchmark_complex_stress.py build/lumino.exe generic261-results/complex-stress.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
