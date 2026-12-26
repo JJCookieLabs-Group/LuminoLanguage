@@ -8,11 +8,11 @@ Branch snapshot: native-2.4.51-lvm (VS Code extension 2.4.51). C++17. Started fr
 - Arbitrary precision signed integers (limited by memory and operation-specific bounds), floating point, basic complex numbers, lists, dictionaries, tuples, sets and bytes.
 - Functions with default parameters, recursion, classes and single inheritance; target-specific loop control; console and REPL.
 - Standard modules registered with addm. Full initialization retains members; a selective import from an uninitialized module uses a temporary scope. Custom module declarations are evaluated on demand. Standard native functions are implemented directly in C++; a transient native registry may construct unused function wrappers even on a selective import. Native state such as the random generator is runtime-wide. References held by closures can keep scopes alive, and reference cycles are not collected yet.
-- File manager: all 34 names implemented. See FILEMGR.md for interface and native differences.
+- File manager: all 34 names implemented. See docs/packages/FILEMGR.md for interface and native differences.
 
 ## Known gaps
 
-- lumWebsite is an external LPM native package; see WEBSITE.md and API.md. Local server callbacks run natively; HTML export is static. General named call arguments, automatic cookie processing and custom API routes remain incomplete.
+- lumWebsite is an external LPM native package; see docs/packages/WEBSITE.md and API.md. Local server callbacks run natively; HTML export is static. General named call arguments, automatic cookie processing and custom API routes remain incomplete.
 - Unicode identifiers/case conversion and Windows argument paths are not fully compatible. Use UTF-8 files and preferably ASCII paths for the preview. String length/indexing handle basic UTF-8 codepoints, but not every text operation follows Python semantics.
 - Complex number behavior, floating formatting, math domain errors and some optional parameters are not fully equivalent to Python. Random sequences are not identical to Python's.
 - Module/member loading has no OS-level unloading: external native libraries remain loaded until process exit. Custom modules with arbitrary executable top-level statements require .init(). Standard native .lmno wrapper files are included for reference; they are not executed by this build.
