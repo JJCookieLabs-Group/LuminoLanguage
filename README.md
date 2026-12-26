@@ -77,3 +77,7 @@ Install the matching native package with `lpm install lumWebsite` once published
 See [NATIVE-SDK.md](NATIVE-SDK.md) for the private C++17 preview ABI and [OS.md](docs/packages/OS.md) for Python-inspired system functions. Native packages execute with user privileges. Use matched builds only.
 
 See [SMANIP.md](docs/packages/SMANIP.md) for the built-in string manipulation namespace.
+
+---
+
+**Tags:** `lumino` · `programming-language` · `historical` · `package-manager` · `cpp17` · `native-runtime` · `value-system`
