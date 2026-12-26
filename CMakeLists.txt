@@ -62,7 +62,7 @@ if(WIN32)
 endif()
 
 install(FILES native_abi.hpp native_values.hpp native_lvs.hpp native_lvs_values.hpp native_module.hpp lpm_paths.hpp DESTINATION sdk)
-install(FILES LANGUAGE.md FILEMGR.md README.md LPM.md WEBSITE.md API.md OS.md SMANIP.md RESCON.md LVS.md NATIVE-SDK.md DESTINATION .)
+install(FILES LANGUAGE.md docs/packages/FILEMGR.md README.md LPM.md docs/packages/WEBSITE.md docs/packages/API.md docs/packages/OS.md docs/packages/SMANIP.md docs/packages/RESCON.md LVS.md NATIVE-SDK.md DESTINATION .)
 include(CTest)
 if(BUILD_TESTING)
   add_executable(lgui_css_test modules/LGUI/test_css.cpp)
