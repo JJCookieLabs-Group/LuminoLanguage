@@ -1,6 +1,6 @@
 # Lumino 2.3-dev1 language reference
 
-This reference covers the native development preview. See NATIVE.md for compatibility gaps and FILEMGR.md for file operations. The 2.2 Python release remains the reference for features not yet ported.
+This reference covers the native development preview. See NATIVE.md for compatibility gaps and docs/packages/FILEMGR.md for file operations. The 2.2 Python release remains the reference for features not yet ported.
 
 ## Hello World
 
@@ -74,4 +74,4 @@ var pair:(tuple)="(1,2)".tuple()
 
 ## String manipulation module
 
-Import `addm //smanip//` and call `smanip.init()` to use `value.smanip.method(...)`. See [SMANIP.md](SMANIP.md) for all methods, conversions and compatibility notes.
+Import `addm //smanip//` and call `smanip.init()` to use `value.smanip.method(...)`. See [SMANIP.md](docs/packages/SMANIP.md) for all methods, conversions and compatibility notes.
