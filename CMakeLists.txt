@@ -72,7 +72,8 @@ install(DIRECTORY packages/int DESTINATION packages)
 install(DIRECTORY DESTINATION packages/ext)
 install(TARGETS lumWebsite LIBRARY DESTINATION native-build RUNTIME DESTINATION native-build)
 install(FILES native_abi.hpp native_values.hpp clvs_string_index.hpp native_lvs.hpp native_lvs_values.hpp native_module.hpp lpm_paths.hpp DESTINATION sdk)
-install(FILES MULTITASKS.md LANGUAGE.md FILEMGR.md README.md LPM.md WEBSITE.md API.md OS.md SMANIP.md RESCON.md LVS.md NATIVE-SDK.md DESTINATION .)
+install(FILES LANGUAGE.md README.md LPM.md LVS.md NATIVE-SDK.md DESTINATION .)
+install(FILES docs/packages/MULTITASKS.md docs/packages/FILEMGR.md docs/packages/WEBSITE.md docs/packages/API.md docs/packages/OS.md docs/packages/SMANIP.md docs/packages/RESCON.md DESTINATION docs/packages)
 include(CTest)
 if(BUILD_TESTING)
   add_test(NAME multitasks COMMAND lumino "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/multitasks.lmno")
@@ -234,3 +235,6 @@ if(BUILD_TESTING)
 endif()
 
 
+
+install(FILES docs/packages/README.md docs/packages/LGUI.md DESTINATION docs/packages)
+install(FILES docs/BRANCH-NOTES.md DESTINATION docs)

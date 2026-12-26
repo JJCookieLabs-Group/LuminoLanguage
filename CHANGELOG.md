@@ -2,7 +2,7 @@
 
 - Introduce the internal multitasks module and isolated native threads with root function snapshots, start/join, result and error transport, status, cancellation before start and release.
 - Keep mutable values, code execution caches and garbage collection isolated. Restrict native DLLs and unsupported modules in workers. No shared-memory synchronization or running cancellation in alpha1.
-- Retain 2.5.13 engine optimizations. Add Linux/Windows regression tests and an overlap/CPU parity benchmark. See MULTITASKS.md.
+- Retain 2.5.13 engine optimizations. Add Linux/Windows regression tests and an overlap/CPU parity benchmark. See docs/packages/MULTITASKS.md.
 
 ## 2.5.13 — Compact string indexing
 
