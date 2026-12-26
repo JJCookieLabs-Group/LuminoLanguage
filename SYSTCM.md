@@ -107,3 +107,33 @@ An allocation is automatically released with its native module state.
 
 There are 54 public names, including aliases. Process APIs remain unavailable
 in browser WASM; C-like memory operations are bounded native buffers.
+
+## Practical native utilities
+
+- `secureBytes(n)` and `secureHex(n)` use the operating system CSPRNG
+  (Linux getrandom, Windows BCryptGenRandom). Request up to 1 MiB per call;
+  appropriate for salts, random secrets, and identifiers.
+- `secureInt(min,max)` samples an unbiased inclusive signed-64-bit integer.
+  `uuid4()` generates a random RFC UUID version 4 string.
+- `which(program)` returns a resolved executable path or VOID when absent
+  (no shell execution).
+- `atomicWrite(path,text_or_bytes)` writes a temporary file in the same
+  directory, flushes it, and replaces the destination without a delete-first
+  window. Returns a dictionary with `bytes`, `committed`, and
+  `directory_synced`. On Linux it also attempts to persist the directory
+  entry; Windows uses a write-through rename and reports directory_synced
+  FALSE because directory fsync is unavailable. Symlink/directory destinations
+  are refused. String data is limited to 16 MiB, byte sequences to 1 MiB.
+  Linux new files use private mode 0600; an existing regular file's rwx
+  permission bits are preserved. Filesystem/ACL behavior can differ by OS.
+- `syncFile(path)` asks the OS to flush a regular file. It does not modify
+  its content.
+- `lockFile(path,timeout_ms=0)` obtains an exclusive advisory interprocess
+  lock. Returns an opaque handle or VOID on contention; 0 means no waiting.
+  `unlockFile(handle)` releases it and `lockCount()` returns held locks.
+  Maximum 64 held locks per module. The lock file itself is deliberately
+  retained after release so competing processes never lock two different
+  file objects under the same name. All participants must cooperate.
+
+These operations require the native OS (not browser WASM). There are now
+**64 public names** (including aliases).

@@ -2,6 +2,7 @@
 #include "systcm_process.hpp"
 #include "systcm_memory.hpp"
 #include "systcm_jobs.hpp"
+#include "systcm_util.hpp"
 namespace systcm_impl {
 inline void arity(const A& a,size_t lo,size_t hi,const char* name){if(a.size()<lo||a.size()>hi)throw Error(std::string("systcm.")+name+": incorrect number of arguments");}
 inline V box(const systcm_process::Result& r){
@@ -71,5 +72,6 @@ inline map<string,V> systcm_functions(){
 #endif
     });
     systcm_memory::add_functions(f);
+    systcm_util::add_functions(f);
     return f;
 }

@@ -19,6 +19,7 @@ jobs:
       - run: ctest --test-dir build --output-on-failure
       - run: python3 tests/test_systcm.py build/lumino build/lpm
       - run: python3 tests/test_systcm_low.py build/lumino
+      - run: python3 tests/test_systcm_util.py build/lumino
       - run: python3 tests/test_lpr_routing.py build/lpm
       - name: Verify typed guard tests and original duel
         run: |
@@ -62,6 +63,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'systcm tests failed' }
           python tests/test_systcm_low.py dist/lumino.exe
           if ($LASTEXITCODE -ne 0) { throw 'systcm low-level tests failed' }
+          python tests/test_systcm_util.py dist/lumino.exe
+          if ($LASTEXITCODE -ne 0) { throw 'systcm utility tests failed' }
           python tests/test_lpr_routing.py dist/lpm.exe
           if ($LASTEXITCODE -ne 0) { throw 'LPM routing failed' }
       - name: Typed guard test and duel
