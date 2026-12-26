@@ -188,3 +188,39 @@ add('Befunge-93','esoteric','befunge','main.bf','&00p10p00>','befunge main.bf')
 # Befunge: intentionally excluded until a tested 2D recurrence is implemented.
 CASES.pop()
 add('Yorick','interpreter','yorick','main.i','func bench(n){x=1;s=0;for(i=0;i<n;i++){x=(3*x+1)%9973;s=(s+x)%1000003;}return s;}\nprint,bench(long(get_argv()(1)));quit;','yorick -batch main.i {n}')
+
+# Second pass: repair failed language adapters without changing the recurrence.
+def change(name, **kwargs):
+    c=next(x for x in CASES if x["name"]==name)
+    c.update(kwargs)
+    return c
+change("Objective-C",pkg=["gobjc","libobjc-15-dev"],build=[["gcc","-O2","main.m","-lobjc","-o","app"]],always_install=True)
+c=next(x for x in CASES if x["name"]=="Groovy")
+change("Groovy",src=c["src"].replace("}println(s)","};println(s)"))
+c=next(x for x in CASES if x["name"]=="Raku")
+change("Raku",src=c["src"].replace("$i<$n","$i < $n"))
+change("C#",pkg=[],run=["dotnet","bin/Release/net10.0/app.dll"],build=[])
+change("TypeScript",pkg=["node-typescript"])
+change("Odin",pkg=[],src='package main\nimport "core:os"\nimport "core:fmt"\nimport "core:strconv"\nmain :: proc(){n,ok:=strconv.parse_int(os.args[1]); if !ok {return}; x:=1;s:=0;for i in 0..<n{x=(3*x+1)%9973;s=(s+x)%1000003};fmt.println(s)}')
+change("Logo",pkg=["ucblogo","xvfb","xauth"],run=["xvfb-run","-a","logo","main.logo"])
+change("BASIC (Bywater)",src='10 INPUT N\n20 X=1:S=0\n30 FOR I=1 TO N\n40 X=3*X+1:X=X-9973*INT(X/9973)\n50 S=S+X:S=S-1000003*INT(S/1000003)\n60 NEXT I\n70 PRINT "BENCH_RESULT ";S\n80 SYSTEM')
+change("Gambas",run=["gbs3","./main.gbs"])
+change("Icon",build=[["icont","-o","app","main.icn"]])
+change("Squirrel",src='local n=vargv[0].tointeger();local x=1;local s=0;for(local i=0;i<n;i++){x=(3*x+1)%9973;s=(s+x)%1000003;}print(s+"\\n");',run=["squirrel3","main.nut","{n}"])
+change("Red",pkg=[],run=["red-cli","main.red","{n}"])
+change("Yorick",src='func bench(n){x=1;s=0;for(i=0;i<n;i++){x=(3*x+1)%9973;s=(s+x)%1000003;}return s;}\nprint,bench(long(atoi(get_argv()(1))));quit;')
+change("Nushell",src='def main [n:int] { mut x = 1; mut s = 0; for i in 0..<$n { $x = ((3 * $x + 1) mod 9973); $s = (($s + $x) mod 1000003) }; print $s }')
+change("Janet",src='(def n (scan-number (string/trim (file/read stdin :line))))\n(var x 1) (var s 0)\n(for i 0 n (set x (mod (+ (* 3 x) 1) 9973)) (set s (mod (+ s x) 1000003)))\n(print s)')
+change("Wren",src='import "os" for Process\nvar n = Num.fromString(Process.arguments[0])\nvar x=1\nvar s=0\nif (n > 0) {\n for (i in 0...n) {\n x=(3*x+1)%9973\n s=(s+x)%1000003\n }\n}\nSystem.print(s)')
+# XSLT 3.0 has tail-call optimization; use XQuery processor BaseX only for XQuery,
+# and Saxon HE for actual XSLT, not another language/runtime substitution.
+change("XSLT",kind="JVM",pkg=["libsaxonhe-java"],file="main.xsl",run=["java","-cp","/usr/share/java/Saxon-HE.jar","net.sf.saxon.Transform","-s:input.xml","-xsl:main.xsl","n={n}"])
+# Fish's builtin math runs without spawning a child interpreter. Allow long timeouts.
+# Never count more languages by relabelling one implementation.
+change("Objective-C",pkg=["gobjc"],always_install=True)
+change("XSLT",always_install=True)
+change("Squirrel",always_install=True)
+change("Logo",always_install=True)
+change("XSLT",src=next(x["src"] for x in CASES if x["name"]=="XSLT").replace('version="1.0"','version="3.0"',1))
+# Match the installed Janet file API: file/read takes :line; parse a single integer.
+change("Janet",src='(def n (scan-number (string/trim (file/read stdin :line))))\n(var x 1) (var s 0)\n(for i 0 n (set x (mod (+ (* 3 x) 1) 9973)) (set s (mod (+ s x) 1000003)))\n(print s)')

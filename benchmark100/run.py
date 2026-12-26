@@ -18,7 +18,7 @@ def install(cases):
     pkgset=set()
     for c in cases:
         commands=[c['run'][0]]+[x[0] for x in c['build']]
-        if any(not x.startswith(("./","{")) and not shutil.which(x) for x in commands):
+        if c.get("always_install") or any(not x.startswith(("./","{")) and not shutil.which(x) for x in commands):
             pkgset.update(c["pkg"])
     avail=[]
     for p in sorted(pkgset):
@@ -47,6 +47,23 @@ def prepare(c,root,lumino):
         (cwd/"wasm-wrapper.js").write_text('const fs=require("fs");WebAssembly.instantiate(fs.readFileSync("main.wasm")).then(x=>console.log(x.instance.exports.bench(+fs.readFileSync(0,"utf8"))));')
     run=[v.replace("{lumino}",str(lumino)) for v in c["run"]]
     builds=c["build"]
+    if name=="C#":
+        if not shutil.which("dotnet"):raise FileNotFoundError("dotnet SDK not found")
+        # No Nuget dependencies; choose the installed SDK target version.
+        sdks=cmd_run(["dotnet","--list-sdks"],cwd).stdout.splitlines()
+        if not sdks:raise FileNotFoundError("dotnet SDK not found")
+        target="net"+sdks[-1].split(".")[0]+".0"
+        (cwd/"app.csproj").write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>'+target+'</TargetFramework><Optimize>true</Optimize></PropertyGroup></Project>')
+        builds=[["dotnet","build","app.csproj","-c","Release","--nologo","--ignore-failed-sources"]]
+        run=["dotnet",f"bin/Release/{target}/app.dll"]
+    if name=="XSLT":
+        candidates=list(pathlib.Path("/usr/share/java").glob("*axon*jar"))
+        if not candidates:raise FileNotFoundError("Saxon HE jar not found")
+        run[2]="/usr/share/java/*"
+    if name=="BQN":
+        if not shutil.which(run[0]) and shutil.which("bqn"):run[0]="bqn"
+    if name=="Squirrel":
+        if not shutil.which(run[0]) and shutil.which("squirrel"):run[0]="squirrel"
     if name=="Cython":builds=[["cython3","--embed","-3","main.pyx","-o","main.c"],["bash","-c","gcc -O2 main.c -o app $(/usr/bin/python3-config --embed --cflags --ldflags)"]]
     if name=="SQLite SQL":run=["sqlite3",":memory:","-cmd",".parameter init","-cmd",".parameter set :n {n}",".read main.sql"]
     if name=="Factor" and shutil.which("factor") in ("/usr/bin/factor","/bin/factor"):raise FileNotFoundError("GNU factor utility is not the Factor programming language")
@@ -67,15 +84,15 @@ def invoke(name,cwd,run,n,env):
     inp=str(n)+"\n"
     if name=="GNU Prolog":inp=str(n)+".\n"
     if name=="K":inp="bench["+str(n)+"]\n\\\\\n"
-    if name=="XSLT" and n>10000:raise RuntimeError("recursive XSLT 1.0 stack limit prevents large workload without changing algorithm")
     if name=="Gnuplot":pass
     t=time.perf_counter_ns()
-    p=cmd_run(cmd,cwd,inp,timeout=20,env=env)
+    p=cmd_run(cmd,cwd,inp,timeout=90 if name in ("fish","Logo") else 25,env=env)
     ms=(time.perf_counter_ns()-t)/1e6
     if p.returncode!=0:raise RuntimeError(f"exit {p.returncode}: "+(p.stdout+p.stderr)[-600:])
     out=p.stderr if name in ("Gnuplot","Zig") and not p.stdout.strip() else p.stdout
     # Tool banners may be present; the last standalone integer is the program result.
     values=re.findall(r"^\s*([+-]?\d+)(?:\.0+)?\s*$",out,re.M)
+    if name=="BASIC (Bywater)":values=re.findall(r"BENCH_RESULT\s+([+-]?\d+)(?:\.0+)?",out)
     if not values:raise RuntimeError("no integer result: "+out[-500:])
     actual=int(values[-1])
     if actual!=EXPECTED[n]:raise RuntimeError(f"wrong result n={n}: expected {EXPECTED[n]}, got {actual}")
@@ -109,7 +126,7 @@ def persist():
         cols=["name","kind","status","zero_ms","small_ms","large_ms","increment_ms","compile_s","error"]
         w=csv.DictWriter(f,fieldnames=cols,extrasaction="ignore");w.writeheader();w.writerows(results)
     ranked=sorted((r for r in results if r["status"]=="pass"),key=lambda r:r["large_ms"])
-    lines=["# Classical 100-language integer benchmark","","Same runner, same recurrence, exact checksum, medians of cold launches. Compilation excluded. Startup is included; delta is only a rough estimate.","",f"Verified: {len(ranked)}/{len(results)} attempted entries. Lumino VM modes are separate configurations (not extra languages).","","| Rank | Language | Runtime | 0 work ms | 100k / small ms | 1M / large ms | Increment ms |","|---:|---|---|---:|---:|---:|---:|"]
+    lines=["# Classical 100-language integer benchmark","","Same runner, same recurrence, exact checksum, medians of cold launches. Compilation excluded. Startup is included; delta is only a rough estimate.","",f"Verified: {len(ranked)}/{len(results)} configurations, {len({r['name'].split(' (')[0] if r['name'].startswith('Lumino (') else r['name'] for r in ranked})} distinct language/dialect targets. Lumino VM modes do not count as extra languages.","","| Rank | Language | Runtime | 0 work ms | 100k / small ms | 1M / large ms | Increment ms |","|---:|---|---|---:|---:|---:|---:|"]
     for i,r in enumerate(ranked,1):lines.append(f"| {i} | {r['name']} | {r['kind']} | {r['zero_ms']:.3f} | {r['small_ms']:.3f} | {r['large_ms']:.3f} | {r['increment_ms']:.3f} |")
     lines+=["","## Not ranked",""]+[f"- {r['name']}: {r['status']} — {r.get('error','')[:200]}" for r in results if r["status"]!="pass"]
     (a.out/"report.md").write_text("\n".join(lines)+"\n")

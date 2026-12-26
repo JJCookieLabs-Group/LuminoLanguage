@@ -29,9 +29,31 @@ jobs:
           cmake -S engine -B engine/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
           cmake --build engine/build --target lumino --parallel 2
           engine/build/lumino --version
+      - uses: dart-lang/setup-dart@7654d458321ee25acccccfdb86cd48bd95768ff1
+        continue-on-error: true
+      - uses: julia-actions/setup-julia@f2258781c657ad9b4b88072c5eeaf9ec8c370874
+        continue-on-error: true
+        with:
+          version: '1.11'
+      - uses: vlang/setup-v@v1.7
+        continue-on-error: true
+        with:
+          stable: true
+      - uses: hustcer/setup-nu@1b8faed9a8ff673c8ce0beae243e0b72d0787241
+        continue-on-error: true
+        with:
+          version: '0.112.2'
+      - uses: cachix/install-nix-action@v31
+        continue-on-error: true
+      - name: Optional additional language toolchains (cache only)
+        continue-on-error: true
+        timeout-minutes: 30
+        run: bash benchmark100/nix-toolchains.sh
       - name: Run common verified recurrence across 100 targets
         run: |
           set -o pipefail
+          npm install --global --ignore-scripts typescript@5.9.3 || true
+          command -v tsc || true
           python3 benchmark100/run.py engine/build/lumino --install --samples 3 --out results100 | tee results100.log
       - name: Publish report in Actions
         if: always()
@@ -46,5 +68,6 @@ jobs:
             results100/results.csv
             results100/report.md
             results100.log
+            benchmark100/nix-toolchains.sh
             benchmark100/cases.py
             benchmark100/run.py
