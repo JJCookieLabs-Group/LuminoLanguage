@@ -117,3 +117,7 @@ assert(math.sqrt(36)==6)
 Lumino 2.1 adds experimental classes with independent instances, constructors and single inheritance, custom modules, modifiers, type inference, short functions, extra types, operators and control flow. See [LANGUAGE.md](LANGUAGE.md) for all syntax and limitations. Planned modules include `graphics`, `graphics3d`, `lumGame` and `lumWebsite`. The C++ runtime and C# graphics backend are future goals. Windows compilation and the VS Code extension have not been tested in their native environment.
 
 See [CHANGELOG.md](CHANGELOG.md) and the [GitHub repository](https://github.com/JJCookieLabs-Group/LuminoLanguage).
+
+---
+
+**Tags:** `lumino` · `programming-language` · `historical` · `package-manager` · `python` · `scripting`
