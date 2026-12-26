@@ -1581,6 +1581,35 @@ int main(int argc,char**argv){
 #else
     a.assign(argv+1,argv+argc);
 #endif
+if(!a.empty()&&(a[0]=="--mdl"||a[0]=="--module"||a[0]=="-mdl")){
+    if(a.size()<2)throw Error("--mdl requires MODULE [ARGS...]");
+    const auto& name=a[1];
+    // Match package identifiers, never interpret a module name as a path or code.
+    auto letter=[](char c){return (c>='A'&&c<='Z')||(c>='a'&&c<='z');};
+    if(name.empty()||name.size()>64||!letter(name.front())||!all_of(name.begin(),name.end(),[&](char c){return letter(c)||c=='_'||(c>='0'&&c<='9');}))
+        throw Error("invalid module identifier: "+name);
+    Runtime r(fs::current_path(),base);
+    auto module=r.load(name);
+    r.initialize(module);
+    A args;args.reserve(a.size()-2);
+    for(size_t i=2;i<a.size();++i)args.push_back(text(a[i]));
+    auto arguments=arr(std::move(args));
+    V result;
+    if(module->native_path()){
+        if(!module->scope()->data.count("main"))throw Error("module "+name+" has no native main entry point");
+        result=r.call(r.member(module,"main"),{arguments});
+    }else{
+        if(!module->scope()||!module->scope()->data.count(r.pkg_binding())||!module->scope()->data.count(r.pkg_key("main")))
+            throw Error("module "+name+" has no public pkgExtension main entry point");
+        auto exported=r.member(module,"pkgExtension");
+        result=r.call(r.member(exported,"method"),{text("main"),arr({arguments},"tuple")});
+    }
+    if(result->k()=="void")return 0;
+    if(!result->is_integer())throw Error("module main must return VOID or an integer exit status from 0 to 255");
+    auto status=asint(result);
+    if(status<0||status>255)throw Error("module main exit status out of range (0 to 255)");
+    return status.convert_to<int>();
+}
 if(!a.empty()&&a[0]=="--debug"){
     int code=0;
     try{
@@ -1643,6 +1672,6 @@ Console.print("CPU time (s): ",rescon.cpu_time(),"\n")
     if(a.size()!=2)throw Error("--lvm-disassemble requires FILE.lmno");
     auto p=lvm::Compiler().block(Parser(readfile(lpm_paths::from_utf8(a[1]))).seq());
     lvm::disassemble(p,cout);return 0;
-}if(a[0]=="--help"||a[0]=="-h"){cout<<"lumino [run|check] FILE.lmno [--check]\nlumino new PROJECT | docs | --version | --benchmark | --lvm-opcodes | --lvm-disassemble FILE.lmno\nNo arguments: interactive console.\n";return 0;}if(a[0]=="docs"){auto p=base/"LANGUAGE.md";if(!fs::exists(p))p=base.parent_path()/"LANGUAGE.md";cout<<readfile(p);return 0;}if(a[0]=="new"){if(a.size()!=2||fs::exists(a[1]))throw Error("new requires a nonexistent directory");fs::create_directories(a[1]);ofstream f(fs::path(a[1])/"main.lmno");f<<"addm //Console//\nConsole.init()\nConsole.print(\"Hello World!\\n\")\n";return 0;}bool checkonly=a[0]=="check"||find(a.begin(),a.end(),"--check")!=a.end();if(a[0]=="run"||a[0]=="check")a.erase(a.begin());if(a.empty())throw Error("expected source file");fs::path path=fs::absolute(lpm_paths::from_utf8(a[0]));if(path.extension()!=".lmno")throw Error("expected .lmno file");auto tree=Parser(readfile(path)).seq();if(checkonly){lvm::Compiler().block(tree);cout<<"Syntax OK\n";return 0;}Runtime r(path.parent_path(),base);r.run(std::move(tree),r.root);return 0;}catch(Exit&e){return e.code;}catch(Jump&j){cerr<<"LuminoError: invalid "<<j.k<<" target "<<j.target<<'\n';}catch(exception&e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';}return 1;}
+}if(a[0]=="--help"||a[0]=="-h"){cout<<"lumino [run|check] FILE.lmno [--check]\nlumino --mdl MODULE [ARGS...] (alias --module)\nlumino new PROJECT | docs | --version | --benchmark | --lvm-opcodes | --lvm-disassemble FILE.lmno\nNo arguments: interactive console.\n";return 0;}if(a[0]=="docs"){auto p=base/"LANGUAGE.md";if(!fs::exists(p))p=base.parent_path()/"LANGUAGE.md";cout<<readfile(p);return 0;}if(a[0]=="new"){if(a.size()!=2||fs::exists(a[1]))throw Error("new requires a nonexistent directory");fs::create_directories(a[1]);ofstream f(fs::path(a[1])/"main.lmno");f<<"addm //Console//\nConsole.init()\nConsole.print(\"Hello World!\\n\")\n";return 0;}bool checkonly=a[0]=="check"||find(a.begin(),a.end(),"--check")!=a.end();if(a[0]=="run"||a[0]=="check")a.erase(a.begin());if(a.empty())throw Error("expected source file");fs::path path=fs::absolute(lpm_paths::from_utf8(a[0]));if(path.extension()!=".lmno")throw Error("expected .lmno file");auto tree=Parser(readfile(path)).seq();if(checkonly){lvm::Compiler().block(tree);cout<<"Syntax OK\n";return 0;}Runtime r(path.parent_path(),base);r.run(std::move(tree),r.root);return 0;}catch(Exit&e){return e.code;}catch(Jump&j){cerr<<"LuminoError: invalid "<<j.k<<" target "<<j.target<<'\n';}catch(exception&e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';}return 1;}
 
 

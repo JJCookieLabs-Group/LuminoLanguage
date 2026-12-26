@@ -60,6 +60,29 @@ cmake --install build --prefix dist
 
 Linux builds that include LPM need the documented development dependencies for libcurl/OpenSSL. See [native build notes](NATIVE.md).
 
+### Running installed modules
+
+Run a module without creating a separate script:
+
+~~~bash
+lumino --mdl MODULE [ARGS...]
+~~~
+
+`--module` is an alias. For example, an installed package named `jjc1` may provide `lumino --mdl jjc1 --gui` or `lumino --mdl jjc1 create ...`. Arguments are passed unchanged as a list of strings (excluding the executable, option and module name). The command uses normal module resolution; it does not install a missing package automatically.
+
+A source module must expose a public `pkgExtension` method named `main` accepting that list:
+
+~~~lmno
+addm //pkgExtension, Console//
+#[pkgExtension, Console]#.init()
+pkgExtension.defin("main",(args:(lst)),return:(int)):{
+    for (arg:(string) in args):{Console.println(arg)}
+    return 0
+}
+~~~
+
+Native modules may export a callable named `main` with the same argument contract. Return an integer between 0 and 255 as the process exit status, or `VOID` for success (0). Unknown modules, missing entry points and invalid return values fail with a diagnostic and nonzero exit status.
+
 ### VS Code
 
 The extension source is under [`vscode-extension/`](vscode-extension/). On trusted workspaces, open a saved `.lmno` file and use **▶ Run Lumino File** or F5 to debug. Install the [2.6.0 VSIX](https://raw.githubusercontent.com/JJCookieLabs-Group/LuminoLanguage/vsix/downloads/lumino-2.6.0.vsix) through Extensions: Install from VSIX. The extension does not bundle the runtime. Marketplace publication is separate.
