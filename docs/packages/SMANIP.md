@@ -29,7 +29,7 @@ var d:(dct)='{"a":1}'.smanip.dict()
 | `value()` | Data-only parser, never evaluates code |
 | `str()` / `string()` | Return the string |
 
-See LANGUAGE.md for conversion semantics. Full Unicode case mapping, Unicode classification and grapheme segmentation are not implemented. Legacy `find()` offsets are preserved (bytes, not character indices).
+See [LANGUAGE.md](../../LANGUAGE.md) for conversion semantics. Full Unicode case mapping, Unicode classification and grapheme segmentation are not implemented. Legacy `find()` offsets are preserved (bytes, not character indices).
 
 ## Encoding (2.4.52)
 
