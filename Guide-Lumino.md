@@ -267,7 +267,7 @@ var cleaned:(string)=name.smanip.trim().smanip.upper()
 var number:(int)="42".int()
 ~~~
 
-Certaines conversions existent également en méthodes directes sur les chaînes, par exemple `"42".int()` et `'{"x":1}'.dict()`. Ces conversions analysent des données et n'exécutent pas du code. Pour les limites Unicode et toutes les fonctions, lis [SMANIP.md](SMANIP.md).
+Certaines conversions existent également en méthodes directes sur les chaînes, par exemple `"42".int()` et `'{"x":1}'.dict()`. Ces conversions analysent des données et n'exécutent pas du code. Pour les limites Unicode et toutes les fonctions, lis [SMANIP.md](docs/packages/SMANIP.md).
 
 ### Déclarations de collections typées (2.5.0)
 
@@ -288,7 +288,7 @@ Le type d'élément d'une liste ou d'un ensemble typé est vérifié lors des mu
 
 Accès usuels : numbers2[0], numbers2.len(), numbers2.contains(2), player["score"], player.keys(), player.add("level",1), player.del("level"). Pour une liste, append ajoute une valeur, del supprime par index et discard retire les occurrences d'une valeur.
 
-Les conversions de données peuvent également produire tuple, set, bytes, complex ou bool. Exemple : "false".bool() analyse la valeur FALSE, contrairement à certaines anciennes propriétés de conversion qui suivent la vérité logique d'une chaîne. Les encodages Base64, Base64url, Hex, UTF-8/16/32, ASCII et Latin-1 sont documentés dans [SMANIP.md](SMANIP.md).
+Les conversions de données peuvent également produire tuple, set, bytes, complex ou bool. Exemple : "false".bool() analyse la valeur FALSE, contrairement à certaines anciennes propriétés de conversion qui suivent la vérité logique d'une chaîne. Les encodages Base64, Base64url, Hex, UTF-8/16/32, ASCII et Latin-1 sont documentés dans [SMANIP.md](docs/packages/SMANIP.md).
 
 ## 9. Modules et imports
 
@@ -430,7 +430,7 @@ lumlan.cprint(rescon.lvm_instructions(),"\n")
 
 Fonctions documentées : `memory()` (mémoire résidente), `memory_peak()`, `memory_total()`, `memory_available()` (octets), `elapsed()` (temps réel depuis la création du runtime), `cpu_time()` (secondes CPU du processus), `cpu()` (moyenne en pourcentage, 100 % pour un cœur logique), `report()`, `modules()`, `is_loaded(name)`, `is_initialized(name)`. Compteurs : `vm_loops()`, `lvm_generic_loops()`, `lvm_instructions()`, `lvm_fast_calls()`, `lvm_tight_loops()`. Ils ne constituent pas une mesure de toutes les instructions machine.
 
-**Non implémenté dans cette branche :** `rescon.limit_memory()`, `rescon.limit_time()`, `rescon.collect()`, `rescon.unload()` et `rescon.block`. Ce sont des idées de fonctionnalités futures, pas des commandes à utiliser ! Voir [RESCON.md](RESCON.md).
+**Non implémenté dans cette branche :** `rescon.limit_memory()`, `rescon.limit_time()`, `rescon.collect()`, `rescon.unload()` et `rescon.block`. Ce sont des idées de fonctionnalités futures, pas des commandes à utiliser ! Voir [RESCON.md](docs/packages/RESCON.md).
 
 ## 13. LVM et LVS : comprendre le moteur
 
@@ -488,7 +488,7 @@ Voir [LPM.md](LPM.md), [NATIVE-SDK.md](NATIVE-SDK.md) et la documentation du reg
 
 ### Packages externes
 
-- lumWebsite : génération de composants HTML, export statique, serveur HTTP local et API. Voir [WEBSITE.md](WEBSITE.md) et [API.md](API.md).
+- lumWebsite : génération de composants HTML, export statique, serveur HTTP local et API. Voir [WEBSITE.md](docs/packages/WEBSITE.md) et [API.md](docs/packages/API.md).
 - LGUI : interface graphique native Win32, avec versions compatibles indiquées dans le registre.
 - json : manipulation JSON ; LuminoDataBase : base de données expérimentale.
 - olcompile : empaquetage autonome ; les fonctionnalités AOT expérimentales sont distinctes du moteur standard.
@@ -556,4 +556,4 @@ Pour les performances, utilise `lumino --benchmark`, mesure plusieurs essais ave
 
 Les exemples de cette édition ont été rapprochés de la référence et des exemples du moteur 2.5.0, mais n'ont pas été exécutés individuellement. Les anciens guides sont conservés à titre historique.
 
-Sources : [LANGUAGE.md](LANGUAGE.md), [LVS.md](LVS.md), [RESCON.md](RESCON.md), [NATIVE.md](NATIVE.md), [LPM.md](LPM.md) et le dossier [examples/](examples/).
+Sources : [LANGUAGE.md](LANGUAGE.md), [LVS.md](LVS.md), [RESCON.md](docs/packages/RESCON.md), [NATIVE.md](NATIVE.md), [LPM.md](LPM.md) et le dossier [examples/](examples/).
