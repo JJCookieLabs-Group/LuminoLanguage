@@ -330,6 +330,55 @@ struct SlotCacheGuard {
     SlotCacheGuard(const SlotCacheGuard&)=delete;
     SlotCacheGuard& operator=(const SlotCacheGuard&)=delete;
 };
+// Flat lexical scopes with declarations can be recycled without leaking old
+// bindings into the next iteration. Detached map nodes retain only unique
+// scalar boxes, never observable aliases or heap objects. No Scope or Value
+// ABI layout is changed. All other bodies keep the existing fresh-scope path.
+[[gnu::noinline,gnu::cold]] static bool reusable_flat_frame(const lvm::P& p){
+    if(!p||p->ins.size()>128)return false;
+    bool declares=false;using O=lvm::Op;
+    for(const auto& i:p->ins){
+        if(i.fn||i.site||!i.blocks.empty())return false;
+        switch(i.op){
+        case O::Declare:{
+            // Scope modifiers and non-scalar type contracts stay on the old path.
+            if(has(i.names,"tmp")||has(i.names,"global")||!i.count)return false;
+            const auto t=dtype(i.names);
+            if(t!="int"&&t!="float"&&t!="bool"&&t!="any")return false;
+            declares=true;break;
+        }
+        case O::Const:case O::Load:case O::Unary:case O::Binary:case O::Truth:
+        case O::Jump:case O::JumpFalse:case O::JumpTrue:case O::Pop:
+        case O::Store:case O::CompoundName:case O::Signal:case O::Nop:break;
+        default:return false;
+        }
+    }
+    return declares;
+}
+struct ReusableBodyFrame {
+    S scope;
+    using Node=map<string,Binding>::node_type;
+    boost::container::small_vector<Node,8> spare;
+    explicit ReusableBodyFrame(S child):scope(std::move(child)){}
+    ReusableBodyFrame(const ReusableBodyFrame&)=delete;
+    void recycle(){
+        while(!scope->data.empty()){
+            auto node=scope->data.extract(scope->data.begin());auto& v=node.mapped().v;
+            if(v&&(v.use_count()!=1||(v->type_id!=LVSId::SmallInt&&v->type_id!=LVSId::Float&&v->type_id!=LVSId::Bool)))v.reset();
+            spare.emplace_back(std::move(node));
+        }
+    }
+    Node take(const string& name){
+        for(size_t j=0;j<spare.size();++j)if(spare[j].key()==name){auto node=std::move(spare[j]);if(j+1<spare.size())spare[j]=std::move(spare.back());spare.pop_back();return node;}
+        return {};
+    }
+    void bind(const string& name,const string& type,V value,bool c,bool tmp){
+        if(scope->data.count(name))throw Error("already declared: "+name);
+        auto checked=check(std::move(value),type);auto node=take(name);
+        if(node.empty())scope->data.emplace(name,Binding{std::move(checked),type,c,tmp});
+        else{node.mapped()=Binding{std::move(checked),type,c,tmp};scope->data.insert(std::move(node));}
+    }
+};
 struct Runtime{unique_ptr<multitasks_impl::Manager> tasks;V local_builtin_set;uint64_t lvm_local_calls=0,lvm_local_ops=0,lvm_local_call_loops=0;bool lvm_local_enabled=true;rescon_impl::Controller resources;SlotCache* active_bindings=nullptr;uint64_t lvm_slot_hits=0,lvm_slot_misses=0,lvm_register_execs=0,lvm_register_calls=0,lvm_register_ops=0;bool vm_enabled;uint64_t vm_loops=0,lvm_instructions=0,lvm_generic_loops=0,lvm_fast_calls=0,lvm_tight_loops=0;map<string,shared_ptr<NativeModule>> extensions;S root;map<string,V> modules;set<string> loading;fs::path source,base;mt19937_64 rng{random_device{}()};int line=0;// A pooled worker shell retains only audited native function templates.
     // Every task gets fresh root/module wrappers/scopes, a fresh RNG seed,
     // a new resource epoch, and zeroed execution counters.
@@ -1000,6 +1049,17 @@ struct RegisterValue {
     }
     generic_compound(i,dst,std::move(rhs).value());
 }
+[[gnu::noinline]] void frame_declare_register(ReusableBodyFrame& frame,const lvm::Instruction& i,RegisterValue value){
+    const auto type=dtype(i.names);bool constant=has(i.names,"const");
+    if(frame.scope->data.count(i.t))throw Error("already declared: "+i.t);
+    // Initializer may load an aliased box; do not mutate a previous binding in that case.
+    if(value.boxed){frame.bind(i.t,type,std::move(value).value(),constant,false);return;}
+    auto node=frame.take(i.t);
+    if(node.empty()){frame.bind(i.t,type,std::move(value).value(),constant,false);return;}
+    auto& old=node.mapped();old.type=type;old.constant=false;old.tmp=false;
+    store_register(i,old,std::move(value));old.constant=constant;
+    frame.scope->data.insert(std::move(node));
+}
 RegisterValue register_binary(const lvm::Instruction& i,RegisterValue a,RegisterValue b){
     using B=lvm::ScalarOp;auto op=i.scalar;auto x=a.tag,y=b.tag;
     if(x==LVSId::SmallInt&&y==LVSId::SmallInt){
@@ -1072,6 +1132,73 @@ V register_execute(const lvm::P& p,const S& s,const V* locals,size_t count,bool 
     if(stack.empty())return discard?V{}:val();
     return std::move(stack.back()).value();
     }catch(const LocatedError&){throw;}catch(const Error& e){throw LocatedError(e.what(),at?at:line);}
+}
+[[gnu::noinline]] V frame_execute(const lvm::P& p,ReusableBodyFrame& frame){
+    const auto& s=frame.scope;bool discard=true;
+    int at=0;try{
+    using O=lvm::Op;
+    boost::container::small_vector<RegisterValue,8> stack;
+    auto pop=[&](){if(stack.empty())throw Error("LVM register stack underflow");auto v=std::move(stack.back());stack.pop_back();return v;};
+    ++lvm_register_execs;
+    size_t pc=0;
+    while(pc<p->ins.size()){
+        task_control::tick();
+        const auto& i=p->ins[pc++];++lvm_instructions;if(i.line){at=i.line;line=i.line;lumino_debug::statement(i.line,s);}
+        switch(i.op){
+        case O::Const:stack.emplace_back(i.constant);break;
+        case O::Load:stack.emplace_back(read_binding(p,i,s));break;
+        case O::LoadLocal:throw Error("invalid generic frame local opcode");
+        case O::Binary:{auto b=pop(),a=pop();stack.push_back(register_binary(i,std::move(a),std::move(b)));break;}
+        case O::Unary:{
+            auto a=pop();
+            if(i.t=="NOT"||i.t=="!")stack.push_back(RegisterValue::boolean(!a.test()));
+            else if(i.t=="BNOT")stack.emplace_back(integer(~asint(std::move(a).value())));
+            else if(i.t=="+")stack.push_back(std::move(a));
+            else if(a.tag==LVSId::Float)stack.push_back(RegisterValue::floating(-a.real()));
+            else stack.emplace_back(op("-",integer_small(0),std::move(a).value()));
+            break;
+        }
+        case O::Truth:{auto a=pop();stack.push_back(RegisterValue::boolean(a.test()));break;}
+        case O::Jump:pc=i.target;break;
+        case O::JumpFalse:if(!stack.back().test())pc=i.target;break;
+        case O::JumpTrue:if(stack.back().test())pc=i.target;break;
+        case O::Pop:pop();break;
+        case O::Format:{
+            if(i.count>stack.size())throw Error("LVM register stack underflow");
+            auto base=stack.size()-i.count;string out;
+            for(size_t j=base;j<stack.size();++j)stack[j].append_text(out);
+            stack.resize(base);stack.emplace_back(text(std::move(out)));break;
+        }
+        case O::Store:{auto rhs=pop();store_register(i,resolve_binding(p,i,s),std::move(rhs));break;}
+        case O::CompoundName:{auto rhs=pop();compound_register(i,resolve_binding(p,i,s),std::move(rhs));break;}
+        case O::Declare:{auto rhs=pop();frame_declare_register(frame,i,std::move(rhs));break;}
+        case O::Signal:throw Jump{i.t,i.u,i.count?std::move(pop()).value():val()};
+        case O::Nop:break;
+        default:throw Error("invalid register bytecode");
+        }
+    }
+    if(stack.empty())return discard?V{}:val();
+    return std::move(stack.back()).value();
+    }catch(const LocatedError&){throw;}catch(const Error& e){throw LocatedError(e.what(),at?at:line);}
+}
+[[gnu::noinline]] string loop_frame(const lvm::P& body,ReusableBodyFrame& frame,const string& k){
+    task_control::tick();
+    try{gc_maybe();frame_execute(body,frame);}
+    catch(Jump& j){if((j.target.empty()||j.target==k)&&(j.k=="break"||j.k=="continue"))return j.k;throw;}
+    return "";
+}
+// Keep the cold frame-specific machinery out of the hot generic dispatcher.
+[[gnu::noinline,gnu::cold]] void reusable_while(const lvm::Instruction& i,const S& s){
+    ReusableBodyFrame frame(scope(s));
+    while(condition(i.blocks[0],s)){
+        auto r=loop_frame(i.blocks[1],frame,"while");frame.recycle();if(r=="break")break;lumino_debug::statement(i.line,s);
+    }
+}
+[[gnu::noinline,gnu::cold]] void reusable_for(const lvm::Instruction& i,const S& q){
+    ReusableBodyFrame frame(scope(q));
+    while(condition(i.blocks[1],q)){
+        auto r=loop_frame(i.blocks[3],frame,"for");frame.recycle();if(r=="break")break;execute_statement(i.blocks[2],q);lumino_debug::statement(i.line,q);
+    }
 }
 static V register_check(V v,const string& type){
     if(type=="any"||(type=="int"&&v->is_integer())||
@@ -1297,12 +1424,14 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
             if(i.op==O::While){
                 bool reuse=lvm::scope_free(i.blocks[1]);
                 SlotCacheGuard guard(active_bindings,s,i.blocks[0],reuse&&lvm::foreach_scope_reusable(i.blocks[0])&&lvm::foreach_scope_reusable(i.blocks[1]));
-                while(condition(i.blocks[0],s)){if(loop(i.blocks[1],reuse?s:scope(s),"while",reuse)=="break")break;lumino_debug::statement(i.line,s);}
+                if(!reuse&&!clvs_external_native&&!lumino_debug::active()&&reusable_flat_frame(i.blocks[1])) [[unlikely]] {reusable_while(i,s);}
+                else while(condition(i.blocks[0],s)){if(loop(i.blocks[1],reuse?s:scope(s),"while",reuse)=="break")break;lumino_debug::statement(i.line,s);}
             }else{
                 auto q=scope(s);execute_statement(i.blocks[0],q);bool reuse=lvm::scope_free(i.blocks[3]);
                 {
                     SlotCacheGuard guard(active_bindings,q,i.blocks[1],reuse&&lvm::foreach_scope_reusable(i.blocks[1])&&lvm::foreach_scope_reusable(i.blocks[2])&&lvm::foreach_scope_reusable(i.blocks[3]));
-                    while(condition(i.blocks[1],q)){if(loop(i.blocks[3],reuse?q:scope(q),"for",reuse)=="break")break;execute_statement(i.blocks[2],q);lumino_debug::statement(i.line,q);}
+                    if(!reuse&&!clvs_external_native&&!lumino_debug::active()&&reusable_flat_frame(i.blocks[3])) [[unlikely]] {reusable_for(i,q);}
+                    else while(condition(i.blocks[1],q)){if(loop(i.blocks[3],reuse?q:scope(q),"for",reuse)=="break")break;execute_statement(i.blocks[2],q);lumino_debug::statement(i.line,q);}
                 }
                 q->cleanup();
             }

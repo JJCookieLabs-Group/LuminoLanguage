@@ -15,3 +15,14 @@ Two broader experiments (using RegisterValue for every operand stack, and changi
 - Separate Linux allocation-event diagnostic (includes setup and verification, not peak memory): integer and dynamic recurrence 102,115 → 2,117 each, float recurrence 102,157 → 2,159. Source scope declarations, classes, Unicode and collection iteration remain future phases.
 
 Full paired benchmark, full CTest and cross-platform validation are required before accepting this candidate as the completed first phase. `tests/benchmarks/compare_generic261.py` compares equal work across all three VM switches, records min/median/max and raw output, and asserts all results. The `generic261-perf.yml` workflow runs it with the fixed base commit. No release or installer is published by this workflow.
+
+## Final cross-platform validation
+
+[GitHub Actions 51903315213](https://github.com/JJCookieLabs-Group/LuminoLanguage/actions/runs/51903315213): both OS passed 118 CTests and every benchmark assertion. Five paired measurements, median in ms:
+
+| OS | Generic baseline → candidate | Typed baseline → candidate | Optimized baseline → candidate |
+|---|---:|---:|---:|
+| Windows | 26973.63 → 26986.97 | 19716.16 → 19744.54 | 130.39 → 127.14 |
+| Linux | 10683.88 → 10699.51 | 5542.86 → 5530.46 | 115.37 → 119.14 |
+
+Generic integer recurrence: Windows 37.179 → 27.007 ms, Linux 27.352 → 18.521 ms. Targeted improvement confirmed; full duel roughly neutral. Native Windows and LPM routing checks passed.

@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          ref: 7dc90f9f958b7816bdd6aab6358401acb2df8bc7
+          ref: 51b66ad135eb4c42b3c52b342077d59e5f3d0d47
           path: baseline
       - name: Linux dependencies
         if: runner.os == 'Linux'

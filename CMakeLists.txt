@@ -302,3 +302,13 @@ if(BUILD_TESTING)
   set_tests_properties(generic_phase1_generic PROPERTIES ENVIRONMENT "LUMINO_LEGACY=0;LUMINO_VM=0;LUMINO_LVM_LOCAL=0;LUMINO_CLVS=1")
   set_tests_properties(generic_phase1_typed PROPERTIES ENVIRONMENT "LUMINO_LEGACY=0;LUMINO_VM=1;LUMINO_LVM_LOCAL=0;LUMINO_CLVS=1")
 endif()
+
+# Generic Phase 2: recycled flat lexical frames and guarded fallback semantics.
+if(BUILD_TESTING)
+  foreach(mode generic typed optimized)
+    add_test(NAME generic_phase2_${mode} COMMAND lumino "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/generic_phase2_frames.lmno")
+    set_tests_properties(generic_phase2_${mode} PROPERTIES TIMEOUT 20 ENVIRONMENT "LUMINO_LEGACY=0;LUMINO_VM=1;LUMINO_LVM_LOCAL=1;LUMINO_CLVS=1")
+  endforeach()
+  set_tests_properties(generic_phase2_generic PROPERTIES ENVIRONMENT "LUMINO_LEGACY=0;LUMINO_VM=0;LUMINO_LVM_LOCAL=0;LUMINO_CLVS=1")
+  set_tests_properties(generic_phase2_typed PROPERTIES ENVIRONMENT "LUMINO_LEGACY=0;LUMINO_VM=1;LUMINO_LVM_LOCAL=0;LUMINO_CLVS=1")
+endif()
