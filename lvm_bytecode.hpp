@@ -5,12 +5,13 @@
 namespace lvm {
 // Generic bytecode stays dynamically typed. Decode the *operator*, not
 // the operand type, once at compilation time.
-enum class ScalarOp:uint8_t {Other,Add,Sub,Mul,Div,Mod,FloorDiv,BitAnd,BitOr,BitXor,Eq,Ne,Lt,Le,Gt,Ge};
+enum class ScalarOp:uint8_t {Other,Add,Sub,Mul,Div,Mod,FloorDiv,BitAnd,BitOr,BitXor,Eq,Ne,Lt,Le,Gt,Ge,LShift,RShift};
 inline ScalarOp scalar_op(const string& o){
     using B=ScalarOp;
     if(o=="+")return B::Add;if(o=="-")return B::Sub;if(o=="*")return B::Mul;
     if(o=="/")return B::Div;if(o=="%")return B::Mod;if(o=="/%")return B::FloorDiv;
     if(o=="BAND")return B::BitAnd;if(o=="BOR")return B::BitOr;if(o=="XOR")return B::BitXor;
+    if(o=="LSHIFT")return B::LShift;if(o=="RSHIFT")return B::RShift;
     if(o=="==")return B::Eq;if(o=="!=")return B::Ne;if(o=="<")return B::Lt;
     if(o=="<=")return B::Le;if(o==">")return B::Gt;if(o==">=")return B::Ge;
     return B::Other;

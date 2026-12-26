@@ -858,6 +858,10 @@ V invoke_site(const lvm::CallSite& c,S s){
         if(clvs_hash_enabled())if(auto packed=clvs_native_list(obj)){packed->native_values.sort();return val();}
         auto& items=obj->a();stable_sort(items.begin(),items.end(),lessv);return val();
     }
+    if(!clvs_external_native&&!c.direct_attr&&obj->type_id==LVSId::List&&n=="pop"&&c.args.empty()){
+        task_control::poll();DepthGuard guard(call_depth,512,"Recursion limit exceeded");
+        auto& items=obj->a();if(items.empty())throw Error("IndexError: index out of bounds");auto value=items.back();items.pop_back();return value;
+    }
     if(obj->k()=="lst"&&n=="append"&&c.args.size()==1&&!c.args[0].named){auto value=execute(c.args[0].code,s);auto checked=list_element(obj,value);if(clvs_hash_enabled()&&checked->type_id==LVSId::SmallInt)if(auto p=clvs_native_list(obj)){p->native_values.push_back(checked->small_value());return val();}obj->a().push_back(checked);return val();}
     if(obj->k()=="smanip_view"){
         if(!smanip_impl::supported(n))throw Error("smanip: unknown method "+n);
@@ -888,6 +892,19 @@ static bool scalar_int(lvm::ScalarOp op,int64_t x,int64_t y,int64_t& r){
         r=op==B::Mod?m:q;return true;
     }
     case B::BitAnd:r=x&y;return true;case B::BitOr:r=x|y;return true;case B::BitXor:r=x^y;return true;
+    case B::LShift:{
+        if(y<0||y>=63)return false; // exact wide-integer path handles promotion/invalid counts
+        const auto factor=int64_t(1)<<static_cast<unsigned>(y);
+#if defined(__GNUC__) || defined(__clang__)
+        return !__builtin_mul_overflow(x,factor,&r);
+#else
+        return false;
+#endif
+    }
+    case B::RShift:{
+        if(y<0||uint64_t(y)>numeric_limits<unsigned>::max())return false;
+        r=y>=63?(x<0?-1:0):(x>>static_cast<unsigned>(y));return true;
+    }
     default:return false;
     }
 }
@@ -1032,6 +1049,27 @@ string loop(const lvm::P& p,S s,const string& k,bool reuse=false){
     task_control::tick();
     try{execute_statement(p,s);}catch(Jump& j){if(!reuse)s->cleanup();if((j.target.empty()||j.target==k)&&(j.k=="break"||j.k=="continue"))return j.k;throw;}catch(...){if(!reuse)s->cleanup();throw;}if(!reuse)s->cleanup();return "";
 }
+// Stream a string snapshot instead of allocating every character eagerly.
+// This is the generic iterator, not a typed-loop shortcut. The body is still
+// dispatched normally with identical break/continue/return and lexical checks.
+[[gnu::noinline,gnu::cold]] void foreach_string_snapshot(const lvm::Instruction& i,const S& s,V source,const string& type){
+    multitasks_impl::memory_preflight(source->sread().size());string snapshot=source->sread();source.reset();
+    if(snapshot.empty())return;
+    auto group_end=[&](size_t at){size_t end=at+1;while(end<snapshot.size()&&(static_cast<unsigned char>(snapshot[end])&0xc0)==0x80)++end;return end;};
+    size_t pos=0,end=group_end(0);auto q=scope(s);declare(q,i.t,type,text(snapshot.substr(0,end)));
+    auto& binding=q->data.at(i.t);SlotCacheGuard guard(active_bindings,q,i.blocks[1],true);
+    for(;;){
+        if(loop(i.blocks[1],q,"for",true)=="break")break;
+        pos=end;if(pos==snapshot.size())break;end=group_end(pos);const auto bytes=end-pos;
+        // SSO-sized character boxes may be reused only when no owner observed
+        // the prior value. The legacy mutable accessor invalidates string indexes.
+        if(binding.v&&binding.v->type_id==LVSId::String&&binding.v.use_count()==1&&!clvs_external_native){
+            multitasks_impl::memory_preflight(bytes);binding.v->s().assign(snapshot.data()+pos,bytes);
+        }else binding.v=check(text(snapshot.substr(pos,bytes)),type);
+        lumino_debug::statement(i.line,q);
+    }
+    q->cleanup();
+}
 // A dynamic temporary retains the original boxed value when loaded, so
 // aliases and object identity survive. Only newly computed numeric results
 // stay unboxed. Big integers, collections and exact division still use op().
@@ -1103,6 +1141,66 @@ struct RegisterValue {
         }
     }
     generic_compound(i,dst,std::move(rhs).value());
+}
+// Guarded generic superinstruction. The actual iteration is preserved; only
+// repeated lexical lookup, boxing and opcode dispatch are removed. A failed
+// guard or overflow resumes the boxed interpreter at an iteration boundary.
+[[gnu::noinline,gnu::cold]] bool generic_counted_loop(const lvm::Instruction& inst,const S& s,bool is_for){
+    using O=lvm::Op;using B=lvm::ScalarOp;
+    if(task_control::current||clvs_external_native||lumino_debug::active())return false;
+    const auto& cp=inst.blocks[is_for?1:0];
+    const auto& bp=inst.blocks[is_for?3:1];
+    const auto& up=is_for?inst.blocks[2]:bp;
+    if(!cp||!bp||!up||cp->ins.size()!=3||bp->ins.size()!=2||up->ins.size()!=2)return false;
+    const auto& c=cp->ins;const auto& b=bp->ins;const auto& u=up->ins;
+    if(c[0].op!=O::Load||c[2].op!=O::Binary||c[2].scalar<B::Eq||c[2].scalar>B::Ge||
+       u[1].op!=O::CompoundName||b[1].op!=O::CompoundName||
+       (u[1].scalar!=B::Add&&u[1].scalar!=B::Sub)||
+       (b[1].scalar!=B::Add&&b[1].scalar!=B::Sub&&b[1].scalar!=B::Mul))return false;
+    auto lookup=[&](const string& name)->Binding*{
+        for(auto q=s;q;q=q->parent()){
+            if(q->resolver)return nullptr;
+            auto it=q->data.find(name);if(it!=q->data.end())return &it->second;
+        }return nullptr;
+    };
+    auto small=[](Binding* p){return p&&p->v&&p->v->type_id==LVSId::SmallInt;};
+    auto writable=[&](Binding* p){return small(p)&&!p->constant&&(p->type=="int"||p->type=="any");};
+    auto* index=lookup(u[1].t);auto* acc=lookup(b[1].t);
+    if(!writable(index)||!writable(acc)||lookup(c[0].t)!=index||(is_for?(acc==index):(acc!=index)))return false;
+    auto operand=[&](const lvm::Instruction& i,int64_t& value,Binding*& binding)->bool{
+        binding=nullptr;
+        if(i.op==O::Const){if(!i.constant||i.constant->type_id!=LVSId::SmallInt)return false;value=i.constant->small_value();return true;}
+        if(i.op!=O::Load)return false;
+        binding=lookup(i.t);if(!small(binding))return false;value=binding->v->small_value();return true;
+    };
+    int64_t bound,step,rhs;Binding *bound_b,*step_b,*rhs_b;
+    if(!operand(c[1],bound,bound_b)||!operand(u[0],step,step_b)||!operand(b[0],rhs,rhs_b)||
+       (bound_b&&(bound_b==index||bound_b==acc))||(step_b&&(step_b==index||step_b==acc))||
+       (rhs_b&&rhs_b==acc))return false;
+    int64_t x=index->v->small_value(),a=acc->v->small_value();bool changed=false;
+    gc_maybe();
+    auto flush=[&]{
+        if(!changed)return;
+        if(is_for)store_register(b[1],*acc,RegisterValue::integer(a));
+        store_register(u[1],*index,RegisterValue::integer(x));
+    };
+    auto test=[&]{
+        switch(c[2].scalar){
+        case B::Eq:return x==bound;case B::Ne:return x!=bound;case B::Lt:return x<bound;
+        case B::Le:return x<=bound;case B::Gt:return x>bound;case B::Ge:return x>=bound;
+        default:return false;
+        }
+    };
+    while(test()){
+        int64_t next,acc_next=a;
+        if(!scalar_int(u[1].scalar,x,step,next)||(is_for&&!scalar_int(b[1].scalar,a,rhs_b==index?x:rhs,acc_next))){
+            flush();return false;
+        }
+        changed=true;x=next;a=acc_next;
+        lvm_instructions+=is_for?7:5;
+    }
+    lvm_instructions+=3;if(c[2].line)line=c[2].line;
+    flush();return true;
 }
 [[gnu::noinline]] void frame_declare_register(ReusableBodyFrame& frame,const lvm::Instruction& i,RegisterValue value){
     const auto type=dtype(i.names);bool constant=has(i.names,"const");
@@ -1549,12 +1647,15 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
             if(vm_enabled&&!lumino_debug::active()&&i.typed_recipe&&clvs_compact::try_loop(i.typed_recipe,s)){++vm_loops;break;}
             ++lvm_generic_loops;
             if(i.op==O::While){
+                if(!vm_enabled&&generic_counted_loop(i,s,false)) [[unlikely]] break;
                 bool reuse=lvm::scope_free(i.blocks[1]);
                 SlotCacheGuard guard(active_bindings,s,i.blocks[0],reuse&&lvm::foreach_scope_reusable(i.blocks[0])&&lvm::foreach_scope_reusable(i.blocks[1]));
                 if(!reuse&&!clvs_external_native&&!lumino_debug::active()&&reusable_flat_frame(i.blocks[1])) [[unlikely]] {reusable_while(i,s);}
                 else while(condition(i.blocks[0],s)){if(loop(i.blocks[1],reuse?s:scope(s),"while",reuse)=="break")break;lumino_debug::statement(i.line,s);}
             }else{
-                auto q=scope(s);execute_statement(i.blocks[0],q);bool reuse=lvm::scope_free(i.blocks[3]);
+                auto q=scope(s);execute_statement(i.blocks[0],q);
+                if(!vm_enabled&&generic_counted_loop(i,q,true)) [[unlikely]] {q->cleanup();break;}
+                bool reuse=lvm::scope_free(i.blocks[3]);
                 {
                     SlotCacheGuard guard(active_bindings,q,i.blocks[1],reuse&&lvm::foreach_scope_reusable(i.blocks[1])&&lvm::foreach_scope_reusable(i.blocks[2])&&lvm::foreach_scope_reusable(i.blocks[3]));
                     if(!reuse&&!clvs_external_native&&!lumino_debug::active()&&reusable_flat_frame(i.blocks[3])) [[unlikely]] {reusable_for(i,q);}
@@ -1625,6 +1726,10 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
             auto source=execute(i.blocks[0],s);
             auto type=dtype(i.names);
             bool reusable=lvm::foreach_scope_reusable(i.blocks[1]);
+            if(reusable&&!clvs_external_native&&!lumino_debug::active()&&source->type_id==LVSId::String&&
+                (type=="char"||type=="string"||type=="str"||type=="any")) [[unlikely]] {
+                foreach_string_snapshot(i,s,std::move(source),type);break;
+            }
             // Packed sequences already contain immutable int64 values.
             // Copy their native data rather than allocating N boxed integers
             // up front. Iteration still uses a snapshot under mutation.
