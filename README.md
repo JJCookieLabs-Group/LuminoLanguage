@@ -1,4 +1,24 @@
-# Lumino — Native programming language
+# Lumino 2.4.55 — native development snapshot
+
+> Historical source snapshot for the `native-2.4.55-lvm` branch; not a current release or a stability guarantee.
+
+`Lumino` · `C++17` · `Historical branch` · `.lmno` · `LVM` · `LVS` · `LPM`
+
+[Language reference](LANGUAGE.md) · [Programming guide](Guide-Lumino.md) · [Package manager](LPM.md) · [Examples](examples/) · [Changelog](CHANGELOG.md)
+
+## Downloads
+
+- **[Download this historical source snapshot (.zip)](https://github.com/JJCookieLabs-Group/LuminoLanguage/archive/e0fec5ccc3dcc8b51383c0aaf63e07848e04c449.zip)** — pinned to the original source commit; build instructions below.
+- [Official Lumino website and current downloads](https://luminolanguage.github.io/) · [Windows runtime installer](https://luminolanguage.github.io/installer.ps1) — newer version, separate from this branch.
+- [GitHub Actions](https://github.com/JJCookieLabs-Group/LuminoLanguage/actions) — historical build status; artifacts can expire.
+
+## Package documentation
+
+[API.md](docs/packages/API.md) · [FILEMGR.md](docs/packages/FILEMGR.md) · [OS.md](docs/packages/OS.md) · [SMANIP.md](docs/packages/SMANIP.md) · [RESCON.md](docs/packages/RESCON.md) · [WEBSITE.md](docs/packages/WEBSITE.md) · [LGUI.md](docs/packages/LGUI.md)
+
+## Historical usage and build notes
+
+The original branch documentation follows. Historical version labels, CI claims and feature limitations reflect the original snapshot, not fresh validation.
 
 **Lumino 2.4.55 development snapshot** · Native C++17 runtime · LuminoVM (LVM) · Lumino Value System (LVS) · `.lmno` programs
 
@@ -18,7 +38,7 @@ lumlan.cprint("Hello, \f{name}!\n")
 
 Save as `hello.lmno` and run `lumino hello.lmno` (or `.\dist\lumino.exe hello.lmno` in Windows PowerShell when using the local build).
 
-**[Run Lumino online](https://jjcookielabs.github.io/index.html)** — select the published 2.4.51 C++ WebAssembly engine. The [repository editor](playground/) is a separate static editor. Browser execution has virtual files and restricted system capabilities.
+**[Official online Playground](https://luminolanguage.github.io/playground/)** — hosts newer runtime versions; this historical snapshot may not be selectable. The [repository editor](playground/) is a separate static editor. Browser execution has virtual files and restricted system capabilities.
 
 ## What makes this branch interesting?
 
@@ -77,9 +97,9 @@ The extension source is under [`vscode-extension/`](vscode-extension/). On trust
 - **[Programming guide (French, 2.4.51)](Guide-Lumino.md)** — learn syntax step by step.
 - **[Language reference](LANGUAGE.md)** — expressions, data, functions and modules.
 - **[Playground](playground/)** and [playground instructions](playground/README.md).
-- **[VM & values](LVS.md)** · **[Resource control](RESCON.md)** · **[Package manager](LPM.md)**.
-- [File manager](FILEMGR.md) · [OS](OS.md) · [String manipulation](SMANIP.md).
-- [lumWebsite](WEBSITE.md) · [HTTP client](API.md) · [Native SDK](NATIVE-SDK.md).
+- **[VM & values](LVS.md)** · **[Resource control](docs/packages/RESCON.md)** · **[Package manager](LPM.md)**.
+- [File manager](docs/packages/FILEMGR.md) · [OS](docs/packages/OS.md) · [String manipulation](docs/packages/SMANIP.md).
+- [lumWebsite](docs/packages/WEBSITE.md) · [HTTP client](docs/packages/API.md) · [Native SDK](NATIVE-SDK.md).
 - [Version history](CHANGELOG.md) · [Native compatibility](NATIVE.md).
 
 ## Modules and packages
@@ -116,6 +136,6 @@ The registry and installation must actually be configured; package availability 
 **Repository:** [JJCookieLabs-Group/LuminoLanguage](https://github.com/JJCookieLabs-Group/LuminoLanguage) · [This branch](https://github.com/JJCookieLabs-Group/LuminoLanguage/tree/native-2.4.55-lvm)
 
 ### 2.4.55
-New `string.smanip.encode(encoding)` method: Base64/Base64url, Hex, UTF-8/16/32, ASCII and Latin-1. See [SMANIP.md](SMANIP.md).
+New `string.smanip.encode(encoding)` method: Base64/Base64url, Hex, UTF-8/16/32, ASCII and Latin-1. See [SMANIP.md](docs/packages/SMANIP.md).
 
 **Syntax convenience (2.4.55):** `function("f",(x))` now accepts a single argument without a trailing comma. The original `(x,)` spelling remains valid; ordinary tuples are unchanged.
