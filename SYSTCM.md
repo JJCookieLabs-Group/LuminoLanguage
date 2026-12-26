@@ -45,3 +45,65 @@ for deterministic Unicode output, configure the child to emit UTF-8.
 
 Use only commands that you intend to run. The module executes with the
 current user's permissions and is not a security sandbox.
+
+## C-like native memory
+
+A base pointer is an **opaque integer handle**, not a raw machine address.
+`ptrAdd` creates a tuple containing the allocation handle and byte offset.
+These pointers are checked on every use. The module does not permit reading
+or writing arbitrary addresses, other processes, or freed allocations.
+
+~~~lumino
+addm //systcm,Console//
+#[systcm,Console]#.init()
+var p:(int)=systcm.malloc(16)
+systcm.store32(p,42)
+var q:(tuple)=systcm.ptrAdd(p,4)
+systcm.storeF32(q,3.5)
+Console.println(systcm.load32(p), " ", systcm.loadF32(q))
+systcm.free(p)
+~~~
+
+- `malloc(size)` / `alloc(size)`, `calloc(count,size)` allocate zero-filled
+  memory (uninitialized memory is intentionally not exposed).
+- `realloc(p,size)` preserves existing bytes and zero-extends; it returns a
+  NEW base handle and invalidates the old allocation and all its pointers.
+  `free(p)` accepts only the base pointer. Both reject stale pointers.
+- `memSize(p)` gives remaining accessible bytes; `memStats()` gives allocated
+  bytes, allocation count and budget.
+- `ptrAdd(p,signed_offset)` permits one-past-end pointer but it cannot be
+  dereferenced. `ptrDiff(a,b)` is valid only inside the same allocation.
+- `load8/16/32/64` or `loadU8/16/32/64` return unsigned integers.
+  `loadI8/16/32/64` return signed two's-complement integers. `store8/16/32/64`
+  accepts signed negative or unsigned positive values representable in that
+  width, otherwise raises an error. All use little-endian byte order.
+- `loadF32/F64` and `storeF32/F64` read/write IEEE-754 floats.
+- `memcpy(dest,src,n)` and `memmove(dest,src,n)` safely copy overlapping
+  buffers; `memset(dest,byte,n)` fills a region.
+- `readBytes(p,n)` returns bytes; `writeBytes(p,bytes_or_integer_list)` writes
+  raw bytes. Transfers are limited to 1 MiB per call.
+- `readString(p,n)` / `writeString(p,text)` read/write raw string bytes; no
+  automatic NUL. `strlen(p)` measures bytes until the first zero terminator.
+  `readCString(p)` / `writeCString(p,text)` use a bounded NUL terminator;
+  embedded NUL or a missing terminator is an error.
+
+Per module instance limits: 16 MiB per buffer, 64 MiB total, 1024 allocations.
+An allocation is automatically released with its native module state.
+
+## Owned asynchronous processes
+
+- `spawn(program, argv, timeout_ms=30000, cwd="")` or
+  `spawnShell(command, timeout_ms=30000, cwd="")` returns a job handle.
+- `poll(id)` returns a dictionary with `state` and `done`, and upon completion
+  `code` or `error`. `wait(id)` returns the captured process result.
+- `cancel(id)` requests termination of that owned process group; it returns
+  TRUE only for a newly requested cancellation. A canceled result has
+  `cancelled=TRUE`, `code=125`. Normal timeout remains code 124.
+- `release(id)` removes a completed job; `jobCount()` returns active and
+  retained-completed jobs. Maximum eight retained jobs per module instance.
+- `pid()` returns the current Lumino process identifier.
+- The module cancels its own unfinished jobs on teardown. No API accepts an
+  arbitrary foreign process ID for termination.
+
+There are 54 public names, including aliases. Process APIs remain unavailable
+in browser WASM; C-like memory operations are bounded native buffers.

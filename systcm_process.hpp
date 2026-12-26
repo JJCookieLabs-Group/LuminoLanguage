@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -31,7 +32,7 @@ constexpr size_t max_capture=8*1024*1024;
 constexpr long long max_timeout_ms=600000;
 struct Result {
     long long code=0;
-    bool timed_out=false,out_truncated=false,err_truncated=false;
+    bool timed_out=false,cancelled=false,out_truncated=false,err_truncated=false;
     std::string out,err;
     double elapsed_ms=0;
 };
@@ -44,7 +45,7 @@ inline void append(std::string& dst,bool& truncated,const char* data,size_t n){
     dst.append(data,keep);if(keep<n)truncated=true;
 }
 #if defined(__EMSCRIPTEN__)
-inline Result execute(const std::string&,const std::vector<std::string>&,long long,const std::string&,bool){
+inline Result execute(const std::string&,const std::vector<std::string>&,long long,const std::string&,bool,const std::atomic<bool>*){
     throw std::runtime_error("systcm is not available in a browser");
 }
 #elif defined(_WIN32)
@@ -116,7 +117,7 @@ inline void normalize_text(std::string& s){
     if(m<=0)return;std::string result(m,'\0');
     if(WideCharToMultiByte(CP_UTF8,0,w.data(),n,result.data(),m,nullptr,nullptr))s=std::move(result);
 }
-inline Result execute(const std::string& program,const std::vector<std::string>& args,long long timeout,const std::string& cwd,bool shell){
+inline Result execute(const std::string& program,const std::vector<std::string>& args,long long timeout,const std::string& cwd,bool shell,const std::atomic<bool>* cancel=nullptr){
     auto start=Clock::now();Result r;
     auto exe=shell?system_shell():program_path(wide(program));
     std::wstring cmd=quote(exe);
@@ -157,14 +158,14 @@ inline Result execute(const std::string& program,const std::vector<std::string>&
         auto state=WaitForSingleObject(process.value,0);
         if(state==WAIT_FAILED)winfail("WaitForSingleObject");
         if(state==WAIT_OBJECT_0&&!out_r.valid()&&!err_r.valid())break;
-        if(Clock::now()>=deadline){
-            r.timed_out=true;TerminateJobObject(job.value,124);WaitForSingleObject(process.value,5000);
+        if((cancel&&cancel->load())||Clock::now()>=deadline){
+            r.cancelled=cancel&&cancel->load();r.timed_out=!r.cancelled;TerminateJobObject(job.value,r.cancelled?125:124);WaitForSingleObject(process.value,5000);
             drain(out_r,r.out,r.out_truncated);drain(err_r,r.err,r.err_truncated);break;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
     DWORD code=0;if(!GetExitCodeProcess(process.value,&code))winfail("GetExitCodeProcess");
-    r.code=r.timed_out?124:static_cast<long long>(code);
+    r.code=r.cancelled?125:r.timed_out?124:static_cast<long long>(code);
     normalize_text(r.out);normalize_text(r.err);
     r.elapsed_ms=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
     return r;
@@ -196,7 +197,7 @@ inline void drain(FD& f,std::string& dst,bool& truncated){
         posixfail("read pipe",errno);
     }
 }
-inline Result execute(const std::string& program,const std::vector<std::string>& args,long long timeout,const std::string& cwd,bool shell){
+inline Result execute(const std::string& program,const std::vector<std::string>& args,long long timeout,const std::string& cwd,bool shell,const std::atomic<bool>* cancel=nullptr){
     auto start=Clock::now();Result r;
     std::vector<std::string> argv;
     if(shell)argv={"/bin/sh","-c",program};else{argv.push_back(program);argv.insert(argv.end(),args.begin(),args.end());}
@@ -235,8 +236,8 @@ inline Result execute(const std::string& program,const std::vector<std::string>&
             if(w==pid)child.reaped=true;else if(w<0&&errno!=EINTR){if(errno==ECHILD)child.reaped=true;posixfail("waitpid",errno);}
         }
         if(child.reaped&&out_r.value<0&&err_r.value<0)break;
-        if(Clock::now()>=deadline){
-            r.timed_out=true;kill(-pid,SIGKILL);
+        if((cancel&&cancel->load())||Clock::now()>=deadline){
+            r.cancelled=cancel&&cancel->load();r.timed_out=!r.cancelled;kill(-pid,SIGKILL);
             if(!child.reaped){
                 while(waitpid(pid,&status,0)<0&&errno==EINTR){}
                 child.reaped=true;
@@ -247,16 +248,17 @@ inline Result execute(const std::string& program,const std::vector<std::string>&
         int rc=poll(fds,2,2);
         if(rc<0&&errno!=EINTR)posixfail("poll",errno);
     }
-    r.code=r.timed_out?124:WIFEXITED(status)?WEXITSTATUS(status):WIFSIGNALED(status)?128+WTERMSIG(status):125;
+    r.code=r.cancelled?125:r.timed_out?124:WIFEXITED(status)?WEXITSTATUS(status):WIFSIGNALED(status)?128+WTERMSIG(status):125;
     r.elapsed_ms=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
     return r;
 }
 #endif
-inline Result run(const std::string& program,const std::vector<std::string>& args,long long timeout,const std::string& cwd,bool shell){
+inline Result run(const std::string& program,const std::vector<std::string>& args,long long timeout,const std::string& cwd,bool shell,const std::atomic<bool>* cancel=nullptr){
     validate(program);validate(cwd,true);
     if(timeout<1||timeout>max_timeout_ms)throw std::runtime_error("timeout must be 1..600000 milliseconds");
     if(args.size()>4096)throw std::runtime_error("too many arguments");
     size_t size=program.size()+cwd.size();for(const auto&a:args){validate(a,true);size+=a.size();if(size>1024*1024)throw std::runtime_error("argument list too large");}
-    return execute(program,args,timeout,cwd,shell);
+    if(cancel&&cancel->load()){Result r;r.cancelled=true;r.code=125;return r;}
+    return execute(program,args,timeout,cwd,shell,cancel);
 }
 }
