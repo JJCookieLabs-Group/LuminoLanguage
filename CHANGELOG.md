@@ -1,3 +1,13 @@
+## 2.6.2 — Stable (2026-12-26)
+
+- Integrate systcm (64 public names): owned process execution and asynchronous jobs, bounded native memory handles, typed integer/float access, OS-backed randomness, atomic writes and advisory file locks.
+- Introduce compact contiguous byte storage for native producers, slicing, equality, copying, file I/O, encoding and multitasks transfer; legacy SDK access can materialize values on demand.
+- Fix process-group cleanup, truncated UTF-8 capture, child working-directory executable resolution and filesystem traversal through symbolic links.
+- Include the experimental 2.6.1 Typed VM improvements and existing LPM version-aware package routing.
+- Engine validation: Windows and Linux runtime tests, LPM routing, VS Code extension tests and three VM configurations passed on commit 7acafe739ed8aed7c7ded4bdec617d6d4e97d5d1.
+- Linux CI binary requires glibc 2.43; use a source build on older distributions. The VSIX is independent of the runtime. Stable downloads include SHA-256 manifests (not Authenticode signatures).
+- Preserve 2.6.0 and older branches; new development starts from the stable 2.6.2 snapshot.
+
 ## 2.6.0 — Stable
 
 - Adopt the validated local-register LVM, native loops and packed collection optimizations, with generic fallback preserving semantics.

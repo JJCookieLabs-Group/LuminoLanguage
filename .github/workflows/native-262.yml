@@ -1,8 +1,8 @@
-name: Lumino 2.6.2 experimental native validation
+name: Lumino 2.6.2 stable native validation
 on:
   workflow_dispatch:
   push:
-    branches: [native-2.6.2]
+    branches: [main, native-2.6.2]
 permissions:
   contents: read
 concurrency:
