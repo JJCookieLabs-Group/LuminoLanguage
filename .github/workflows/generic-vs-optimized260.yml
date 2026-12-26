@@ -44,7 +44,11 @@ jobs:
         run: |
           cmake -S engine -B engine/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
           cmake --build engine/build --target lumino --parallel 1
-          for dll in libstdc++-6.dll libgcc_s_seh-1.dll libwinpthread-1.dll; do cp "$(g++ -print-file-name=$dll)" engine/build/; done
+          # Use the actual UCRT64 runtime directory, not GCC\x27s library lookup for DLLs.
+          test -d "$MINGW_PREFIX/bin"
+          cygpath -w "$MINGW_PREFIX/bin" >> "$GITHUB_PATH"
+          objdump -p engine/build/lumino.exe | grep "DLL Name:"
+          engine/build/lumino.exe --version
       - name: Run benchmark (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -57,6 +61,8 @@ jobs:
         env:
           PYTHONUTF8: '1'
         run: |
+          & engine/build/lumino.exe --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python benchmark-generic260/benchmark260.py engine/build/lumino.exe --samples 3 --output vm-results.json --duel engine/tests/benchmarks/duel260.lmno | Tee-Object vm-results.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-Content vm-results.txt | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
