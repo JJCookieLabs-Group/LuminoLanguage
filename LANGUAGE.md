@@ -105,7 +105,7 @@ See `examples/selective_modules.lmno` for both modes.
 
 ## File management
 
-`addm //filemgr//` registers the standard file manager. Use `filemgr.init()` for full loading or `from #filemgr# use {function("read",[path])}` for a selective call. See [FILEMGR.md](FILEMGR.md) for all 34 functions and their behavior. Relative paths refer to the current working directory.
+`addm //filemgr//` registers the standard file manager. Use `filemgr.init()` for full loading or `from #filemgr# use {function("read",[path])}` for a selective call. See [FILEMGR.md](docs/packages/FILEMGR.md) for all 34 functions and their behavior. Relative paths refer to the current working directory.
 
 ## Commands
 

@@ -1,4 +1,24 @@
-# Lumino 2.1 — Experimental
+# Lumino 2.1 — Python edition
+
+> Historical source snapshot for the `python-2.1-lumino` branch; not a current release or a stability guarantee.
+
+`Lumino` · `Python runtime` · `Historical branch` · `.lmno`
+
+[Language reference](LANGUAGE.md) · [Programming guide](Guide-Lumino.md) · [Examples](examples/) · [Changelog](CHANGELOG.md)
+
+## Downloads
+
+- **[Download this historical source snapshot (.zip)](https://github.com/JJCookieLabs-Group/LuminoLanguage/archive/e51e04ec212a87f0e0c1d6056479ab986e4df854.zip)** — pinned to the original source commit; build instructions below.
+- [Official Lumino website and current downloads](https://luminolanguage.github.io/) · [Windows runtime installer](https://luminolanguage.github.io/installer.ps1) — newer version, separate from this branch.
+- [GitHub Actions](https://github.com/JJCookieLabs-Group/LuminoLanguage/actions) — historical build status; artifacts can expire.
+
+## Package documentation
+
+[FILEMGR.md](docs/packages/FILEMGR.md)
+
+## Historical usage and build notes
+
+The original branch documentation follows. Historical version labels, CI claims and feature limitations reflect the original snapshot, not fresh validation.
 
 A general-purpose modular programming language by JJCookieLabs.
 
@@ -12,7 +32,7 @@ A general-purpose modular programming language by JJCookieLabs.
 
 [Native engine documentation](https://github.com/JJCookieLabs-Group/LuminoLanguage/blob/native-2.3/NATIVE.md) · [Windows builds (GitHub Actions)](https://github.com/JJCookieLabs-Group/LuminoLanguage/actions)
 
-The native preview supports five built-in modules; lumWebsite, HTTP and the API client have not been ported yet. This main branch preserves the Python 2.1 source. The Marketplace extension has its own version and release cycle.
+The native preview supports five built-in modules; lumWebsite, HTTP and the API client have not been ported yet. This historical branch preserves the Python 2.1 source. The Marketplace extension has its own version and release cycle.
 
 ## Try the number guessing game
 
@@ -92,7 +112,7 @@ assert(math.sqrt(36)==6)
 - `math`: mathematical functions
 - `random`: random numbers and choices
 - `time`: time, dates and timing
-- `filemgr`: 34 file, directory, binary and path functions (see [FILEMGR.md](FILEMGR.md))
+- `filemgr`: 34 file, directory, binary and path functions (see [FILEMGR.md](docs/packages/FILEMGR.md))
 
 Lumino 2.1 adds experimental classes with independent instances, constructors and single inheritance, custom modules, modifiers, type inference, short functions, extra types, operators and control flow. See [LANGUAGE.md](LANGUAGE.md) for all syntax and limitations. Planned modules include `graphics`, `graphics3d`, `lumGame` and `lumWebsite`. The C++ runtime and C# graphics backend are future goals. Windows compilation and the VS Code extension have not been tested in their native environment.
 

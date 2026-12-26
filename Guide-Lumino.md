@@ -251,7 +251,7 @@ assert(math.sqrt(36)==6)
 
 Les modules personnalisés peuvent être placés à côté du programme principal ou dans son dossier `modules/`. Un alias se déclare avec `addm //myutils// as //m//`. L’accès sélectif utilise une portée temporaire si le module n’a pas déjà été initialisé ; les objets conservés et les bibliothèques Python peuvent rester en mémoire.
 
-Pour les fonctions de fichiers, consulte [FILEMGR.md](https://github.com/JJCookieLabs/LuminoLanguage/blob/main/FILEMGR.md).
+Pour les fonctions de fichiers, consulte [FILEMGR.md](docs/packages/FILEMGR.md).
 
 ## 11. Classes (expérimental)
 
