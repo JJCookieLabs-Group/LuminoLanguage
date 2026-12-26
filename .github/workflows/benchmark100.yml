@@ -1,0 +1,50 @@
+name: Benchmark 100 language targets (Lumino 2.6.1)
+on:
+  push:
+    branches: [benchmark-general-2.5.11-32]
+    paths: ['.github/workflows/benchmark100.yml','benchmark100/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ENGINE_SHA: 394b6dc45960e02b3619a8e40fe33690dfcf289e
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 394b6dc45960e02b3619a8e40fe33690dfcf289e
+          path: engine
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libboost-dev libcurl4-openssl-dev libssl-dev ninja-build
+      - name: Compile frozen Lumino 2.6.1 release build
+        run: |
+          test "$(git -C engine rev-parse HEAD)" = "$ENGINE_SHA"
+          cmake -S engine -B engine/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build engine/build --target lumino --parallel 2
+          engine/build/lumino --version
+      - name: Run common verified recurrence across 100 targets
+        run: |
+          set -o pipefail
+          python3 benchmark100/run.py engine/build/lumino --install --samples 3 --out results100 | tee results100.log
+      - name: Publish report in Actions
+        if: always()
+        run: |
+          if [ -f results100/report.md ]; then cat results100/report.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: benchmark100-results
+          path: |
+            results100/results.json
+            results100/results.csv
+            results100/report.md
+            results100.log
+            benchmark100/cases.py
+            benchmark100/run.py
