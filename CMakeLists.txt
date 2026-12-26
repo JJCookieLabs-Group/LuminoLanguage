@@ -294,3 +294,5 @@ if(BUILD_TESTING)
     set_tests_properties(module_cli PROPERTIES ENVIRONMENT "LUMINO_LEGACY=0" TIMEOUT 60)
   endif()
 endif()
+
+install(FILES docs/packages/LGUI.md DESTINATION docs/packages)

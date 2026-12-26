@@ -1,15 +1,17 @@
 # Module and package documentation
 
-[← Back to Lumino](../../README.md) · [Current language syntax](../../SYNTAX_260.md) · [LPM](../../LPM.md)
+[← Back to Lumino](../../README.md)
 
-| Module | Documentation | Availability |
-|---|---|---|
-| `Console` | [Console](CONSOLE.md) | Built in (2.6) |
-| `filemgr` | [File manager](FILEMGR.md) | Built in |
-| `OS` | [Operating system](OS.md) | Built in; native host required for OS operations |
-| `smanip` | [String manipulation](SMANIP.md) | Built in |
-| `multitasks` | [Multitasking](MULTITASKS.md) | Built in on native runtimes |
-| `rescon` | [Resource control](RESCON.md) | Built in; native host metrics |
-| `lumWebsite` | [Website development](WEBSITE.md) · [HTTP API client](API.md) | External native package, matching ABI required |
+| Module / package | Documentation |
+|---|---|
+| HTTP client (external lumWebsite) | [API.md](API.md) |
+| Console | [CONSOLE.md](CONSOLE.md) |
+| File manager | [FILEMGR.md](FILEMGR.md) |
+| LGUI Windows GUI module (historical API) | [LGUI.md](LGUI.md) |
+| Native multitasking | [MULTITASKS.md](MULTITASKS.md) |
+| Operating system | [OS.md](OS.md) |
+| Resource monitoring | [RESCON.md](RESCON.md) |
+| String manipulation | [SMANIP.md](SMANIP.md) |
+| lumWebsite external module | [WEBSITE.md](WEBSITE.md) |
 
-Some of these technical documents retain their historical version labels and examples. For current 2.6.0 source syntax, use the [programming guide](../../Guide-Lumino-2.6.0.md) and [syntax reference](../../SYNTAX_260.md). External packages are distributed through the [Lumino Package Registry](https://github.com/LuminoLanguage/LuminoPackageRegistry).
+These documents retain their original release context. Native external modules require the matching runtime and ABI. [Package registry](https://github.com/LuminoLanguage/LuminoPackageRegistry).
