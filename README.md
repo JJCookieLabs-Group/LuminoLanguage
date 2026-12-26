@@ -99,3 +99,7 @@ lpm verify
 | [Earlier inherited README](docs/history/README-before-docs.md) | [Native build notes](NATIVE.md) |
 
 This documentation-only revision preserves the original runtime sources, binaries and extension package version. Build and CI status must be verified independently.
+
+---
+
+**Tags:** `lumino` · `programming-language` · `historical` · `package-manager` · `cpp23` · `bytecode-vm`
