@@ -273,3 +273,8 @@ if(BUILD_TESTING)
     set_tests_properties(alpha2_console PROPERTIES ENVIRONMENT "LUMINO_LEGACY=0" TIMEOUT 30)
   endif()
 endif()
+
+if(BUILD_TESTING AND Python3_Interpreter_FOUND)
+  add_test(NAME runtime_contract_260 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_runtime_contract260.py" $<TARGET_FILE:lumino>)
+  set_tests_properties(runtime_contract_260 PROPERTIES ENVIRONMENT "LUMINO_LEGACY=0" TIMEOUT 90)
+endif()

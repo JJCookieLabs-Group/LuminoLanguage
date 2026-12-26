@@ -213,6 +213,7 @@ slow:
 V execute_local(const V& f,std::span<const V> args){
     using O=lvm_local::Op;using K=lvm_local::Kind;using B=lvm_local::Bin;using T=lvm_local::Type;using C=lvm_local::Cell;
     const auto& code=*f->bytecode()->local_code;
+    size_t pc=0;try{
     gc_maybe();
     if(code.direct_unique){
         auto [src,item_type]=*code.direct_unique;
@@ -261,7 +262,7 @@ V execute_local(const V& f,std::span<const V> args){
     // stable inline temp owners suffice; other sites materialize normally.
     optional<std::array<lvm_local::NativeTemp,2>> temporaries;size_t temporary_count=0;
     for(size_t j=0;j<args.size();++j){C v;v.put(args[j]);r[j].coerce(v,code.types[j]);}
-    size_t pc=0;auto scope=f->scope();
+    auto scope=f->scope();
     // Count register ops locally rather than a global increment per dispatch.
     uint64_t ops=0,local_loops=0,native_loops=0;
     while(pc<code.ins.size()){
@@ -391,6 +392,13 @@ V execute_local(const V& f,std::span<const V> args){
         }
     }
     lvm_local_ops+=ops;throw Error("invalid local register program");
+    }catch(const LocatedError&){throw;}catch(const Error& e){
+        int at=0;if(!code.ins.empty()){
+            size_t j=pc?min(pc-1,code.ins.size()-1):0;
+            for(;;){if(code.ins[j].line){at=code.ins[j].line;break;}if(!j)break;--j;}
+        }
+        throw LocatedError(e.what(),at?at:line);
+    }
 }
 
 // Fuse a counted bytecode loop whose only statement is a guarded call and
