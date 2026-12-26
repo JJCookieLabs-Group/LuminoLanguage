@@ -1,0 +1,8 @@
+{
+  "name": "systcm",
+  "version": "2.6.2",
+  "type": "internal",
+  "implementation": "builtin",
+  "protected": true,
+  "description": "Native System Command Module"
+}

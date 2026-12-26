@@ -7,7 +7,7 @@ const {aliases}=require('./language');
 const {modules}=require('./members.json');
 const keywords='addm as from use load var dynamique function class extends self super return if else for while in break continue pass try except finally default switch case raise assert exit enum lambda AND OR NOT TRUE FALSE VOID NULL tmp global const BAND BOR XOR BNOT LSHIFT RSHIFT'.split(' ');
 const types='int float string str bool lst dct list dict tuple set complex byte bytes char any'.split(' ');
-const names=['Console','math','multitasks'];
+const names=['Console','math','multitasks','systcm'];
 function simpleCandidates(source,prefix){
  const alias=aliases(source),member=prefix.match(/\b([A-Za-z_]\w*)\.\w*$/);
  if(member){

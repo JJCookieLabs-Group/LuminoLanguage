@@ -1,8 +1,8 @@
 {
   "name": "lumino-syntax",
   "displayName": "Lumino Language",
-  "description": "Lumino syntax highlighting, basic completion, Run and debugging with an installed Lumino 2.6.0 engine.",
-  "version": "2.6.0",
+  "description": "Lumino syntax highlighting, basic completion, Run and debugging with an installed Lumino 2.6.2 engine.",
+  "version": "2.6.2",
   "publisher": "jjcookielabs",
   "engines": {
     "vscode": "^1.85.0"

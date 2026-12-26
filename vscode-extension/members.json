@@ -255,6 +255,15 @@
       "setMemoryLimit",
       "memoryUsage",
       "memoryPeak"
+    ],
+    "systcm": [
+      "available",
+      "run",
+      "shell",
+      "cmd",
+      "exec",
+      "execute",
+      "system"
     ]
   },
   "docs": {

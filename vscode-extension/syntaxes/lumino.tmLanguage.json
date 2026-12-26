@@ -90,7 +90,7 @@
     },
     {
       "name": "support.module.lum",
-      "match": "\\b(Console|pkgExtension|multitasks)\\b"
+      "match": "\\b(Console|pkgExtension|multitasks|systcm)\\b"
     },
     {
       "name": "keyword.control.lum",
