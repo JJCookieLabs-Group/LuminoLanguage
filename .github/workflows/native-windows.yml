@@ -4,11 +4,18 @@ on:
   push:
     paths:
       - 'lumino.cpp'
+      - 'lumino.rc'
+      - 'lumino.ico'
       - 'filemgr.hpp'
       - 'native*.hpp'
+      - 'clvs_string_index.hpp'
+      - 'multitasks.hpp'
+      - 'console_module.hpp'
       - 'smanip.hpp'
       - 'rescon.hpp'
       - 'lumino_vm.hpp'
+      - 'lvm_local.hpp'
+      - 'lvm_local_runtime.inc'
       - 'lvm_bytecode.hpp'
       - 'lce.hpp'
       - 'lvm_compact.hpp'
@@ -19,6 +26,7 @@ on:
       - 'os_module.hpp'
       - 'website_plugin.cpp'
       - 'scripts/**'
+      - 'install-runtime.ps1'
       - 'vscode-extension/**'
       - 'website.hpp'
       - 'website_api.hpp'
@@ -26,14 +34,21 @@ on:
       - 'tests/test_rc2_oracle.py'
       - 'tests/test_rc4_oracle.py'
       - 'tests/test_multi_modules.py'
+      - 'tests/test_from_load.py'
       - 'examples/httpserver.lmno'
       - 'lpm.cpp'
+      - 'lpr_versions.hpp'
+      - 'tests/test_lpr_routing.py'
+      - 'tests/test_lpr_versions.cpp'
+      - 'tests/test_runtime_contract260.py'
+      - 'tests/test_lvm_local.py'
       - 'lpm_paths.hpp'
       - 'tests/lpm-test.cmake'
       - 'tests/run-filemgr.cmake'
       - 'CMakeLists.txt'
       - 'tests/native/**'
       - 'tests/benchmarks/**'
+      - 'tests/audit/**'
       - '.github/workflows/native-windows.yml'
 permissions:
   contents: read
@@ -63,16 +78,38 @@ jobs:
           cmake --install build --prefix dist
           ./dist/lumino.exe --version
           ./dist/lumino.exe --benchmark
-          ./dist/lumino.exe tests/benchmarks/benchmark.lmno
+          LUMINO_LEGACY=1 ./dist/lumino.exe tests/benchmarks/benchmark.lmno
           LUMINO_VM=0 ./dist/lumino.exe --benchmark
           ./dist/lpm.exe --version
           objdump -p dist/lpm.exe | grep 'DLL Name'
           objdump -p dist/lumino.exe | grep 'DLL Name' || true
       - name: RC4 oracle and native website integration tests
+        env:
+          LUMINO_LEGACY: '1'
         shell: pwsh
         run: |
+          python tests/benchmarks/strings2511.py dist/lumino.exe --samples 3
+          if ($LASTEXITCODE -ne 0) { throw 'LVM 2.5.11 string tests failed' }
+          python tests/benchmarks/execution2510.py dist/lumino.exe --samples 3
+          if ($LASTEXITCODE -ne 0) { throw 'LVM 2.5.10 register execution tests failed' }
+          python tests/benchmarks/slots259.py dist/lumino.exe --samples 3
+          if ($LASTEXITCODE -ne 0) { throw 'LVM 2.5.9 name slots tests failed' }
+          python tests/benchmarks/generic258.py dist/lumino.exe --samples 3
+          if ($LASTEXITCODE -ne 0) { throw 'LVM 2.5.8 generic tests failed' }
+          python tests/benchmarks/perf257.py dist/lumino.exe
+          if ($LASTEXITCODE -ne 0) { throw 'LVM 2.5.7 parity tests failed' }
+          python tests/benchmarks/audit_lvm.py dist/lumino.exe --require-optimized
+          if ($LASTEXITCODE -ne 0) { throw 'LVM performance audit failed' }
+          python tests/audit/edge_audit.py dist/lumino.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Edge audit failed' }
+          python tests/audit/stress_edge.py dist/lumino.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Stress audit failed' }
           python tests/test_multi_modules.py dist/lumino.exe
           if ($LASTEXITCODE -ne 0) { throw 'Multi-module syntax tests failed' }
+          python tests/test_from_load.py dist/lumino.exe
+          if ($LASTEXITCODE -ne 0) { throw 'from-load tests failed' }
+          python tests/audit/extreme_v256.py dist/lumino.exe
+          if ($LASTEXITCODE -ne 0) { throw '2.5.6 extreme audit failed' }
           python tests/test_rc4_oracle.py dist/lumino.exe
           if ($LASTEXITCODE -ne 0) { throw 'RC4 oracle failed' }
           python tests/test_website_native.py dist/lumino.exe dist/lpm.exe dist/native-build/lumWebsite.dll
@@ -84,20 +121,87 @@ jobs:
           name: Lumino-optional-lumWebsite-windows-x64
           path: external-artifacts/
           if-no-files-found: error
-      - name: Test VS Code single-file execution
-        shell: pwsh
-        run: node scripts/test_vscode_single_file.js
-      - name: Package tested VS Code extension
+      - name: Test alpha2 Console
         shell: pwsh
         run: |
-          python scripts/package_vsix.py dist lumino-syntax-2.5.0.vsix
-          if ($LASTEXITCODE -ne 0) { throw 'VSIX packaging failed' }
+          python tests/test_console_alpha2.py dist/lumino.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Console tests failed' }
+      - name: Test thin VS Code manifest
+        shell: pwsh
+        run: node scripts/test_vscode_single_file.js
+      - name: Test external-runtime debugger
+        shell: pwsh
+        run: node scripts/test_lumino_debug_adapter.js dist/lumino.exe
+      - name: Test alpha2 source scaffolds and LPM
+        shell: pwsh
+        run: node scripts/test_alpha2_tools.js dist/lumino.exe dist/lpm.exe
+      - name: Test version-aware package routing
+        shell: pwsh
+        run: |
+          python tests/test_lpr_routing.py dist/lpm.exe
+          if ($LASTEXITCODE -ne 0) { throw "LPM routing test failed" }
+      - name: Verify the embedded runtime Play icon
+        shell: pwsh
+        run: python scripts/test_windows_icon.py dist/lumino.exe lumino.ico
+      - name: Test runtime-only installer without modifying runner PATH
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'lumino-runtime-windows-x64.zip'
+          python scripts/package_runtime.py dist $zip
+          if ($LASTEXITCODE -ne 0) { throw 'Runtime archive creation failed' }
+          ./scripts/test_runtime_installer.ps1 -Zip $zip
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-VSIX-2.5.0-windows-x64
-          path: lumino-syntax-2.5.0.vsix
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Lumino-2.5.0-Optimized-LVM-windows-x64
+          name: Lumino-2.6.0-windows-x64
           path: dist/
+
+  vsix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check language manifest and debugger contract
+        run: |
+          node scripts/test_vscode_single_file.js
+          node scripts/test_lumino_debug_adapter.js
+      - name: Package platform-neutral extension (no engine build)
+        run: python3 scripts/package_vsix.py lumino-syntax-2.6.0.vsix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumino-VSIX-2.6.0
+          path: lumino-syntax-2.6.0.vsix
+          if-no-files-found: error
+  publish-runtime:
+    # Publish only tested runtime downloads on the explicitly requested branch.
+    if: github.ref == 'refs/heads/vsix'
+    needs: [windows-x64, vsix]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumino-2.6.0-windows-x64
+          path: runtime-dist
+      - name: Publish runtime archive and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          remote_head=$(git ls-remote origin refs/heads/vsix | awk '{print $1}')
+          if [[ "$remote_head" != "$GITHUB_SHA" ]]; then
+            echo "Branch has advanced; skipping publication for this older run."
+            exit 0
+          fi
+          python3 scripts/package_runtime.py runtime-dist downloads/lumino-runtime-windows-x64.zip
+          git add -- downloads/lumino-runtime-windows-x64.zip downloads/lumino-runtime-windows-x64.zip.sha256
+          if git diff --cached --quiet; then
+            echo "Runtime downloads already match."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Publish tested Lumino 2.6.0 Windows runtime downloads"
+          # Non-forced push rejects a newer remote commit even if it races the check.
+          git push origin HEAD:refs/heads/vsix

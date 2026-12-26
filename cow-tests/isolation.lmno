@@ -1,0 +1,59 @@
+addm //Console, multitasks, time, rescon//
+#[Console, multitasks, time, rescon]#.init()
+list data:(int)=[]
+for(var i:(int)=0,i<8192,i++):{data.append(i*i%997)}
+var alias:(lst)=data
+dict nested
+nested["shared"]=data
+tuple fixed:(int)=(11,22,33)
+function reader(; return:(int)):{
+    time.sleep(0.10)
+    assert(data[0]==0 AND data[1]==1 AND data[8191]==8191*8191%997)
+    assert(alias[0]==0 AND nested["shared"][0]==0)
+    assert(fixed[2]==33)
+    rescon.gc_collect()
+    return data.len()
+}
+function mutator(n:(int); return:(lst)):{
+    assert(data[0]==0 AND data.len()==8192)
+    data[0]=n
+    assert(alias[0]==n AND nested["shared"][0]==n)
+    alias.append(n+1)
+    assert(data.len()==8193)
+    rescon.gc_collect()
+    return data
+}
+function materializer(; return:(int)):{
+    data.reverse()
+    assert(data[8191]==0)
+    data.clear()
+    assert(alias.len()==0)
+    return 17
+}
+var r:(int)=multitasks.thread(reader,())
+var a:(int)=multitasks.thread(mutator,(50001,))
+var b:(int)=multitasks.thread(mutator,(60001,))
+var c:(int)=multitasks.thread(materializer,())
+data[0]=99999
+data.append(123456)
+multitasks.start(r)
+multitasks.start(a)
+multitasks.start(b)
+multitasks.start(c)
+data[1]=88888
+multitasks.joinAll()
+assert(multitasks.result(r)==8192 AND multitasks.result(c)==17)
+var aa:(lst)=multitasks.result(a)
+var bb:(lst)=multitasks.result(b)
+assert(aa[0]==50001 AND aa[8192]==50002)
+assert(bb[0]==60001 AND bb[8192]==60002)
+aa[0]=123
+aa.append(321)
+assert(multitasks.result(a)[0]==50001 AND multitasks.result(a).len()==8193)
+assert(bb[0]==60001 AND data[0]==99999 AND data[1]==88888 AND data[8192]==123456)
+multitasks.release(r)
+multitasks.release(a)
+multitasks.release(b)
+multitasks.release(c)
+assert(multitasks.active().len()==0)
+Console.println("COW_ISOLATION_OK")

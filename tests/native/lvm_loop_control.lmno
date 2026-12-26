@@ -1,0 +1,118 @@
+addm //lumlan, rescon//
+#[lumlan, rescon]#.init()
+var before:(int)=rescon.vm_loops()
+var a:(int)=1
+while (1):{
+    a++
+    if (a==1000):{
+        break
+    }
+}
+assert(a==1000)
+var b:(int)=0
+var count:(int)=0
+while (TRUE):{
+    b++
+    if (b==10):{
+        break:<"while">
+    }
+    if (b%2==0):{
+        continue
+    }
+    count++
+}
+assert(count==5)
+assert(b==10)
+var total:(int)=0
+for (var i:(int)=0,i<10,i++):{
+    if (i%2==0):{
+        continue:<"for">
+    }
+    total+=i
+    if (i==7):{
+        break
+    }
+}
+assert(total==16)
+
+var outer:(int)=0
+var visits:(int)=0
+while (TRUE):{
+    outer++
+    for (var j:(int)=0,j<5,j++):{
+        visits++
+        if (outer==3):{
+            break:<"while">
+        }
+        if (j==1):{
+            continue:<"while">
+        }
+    }
+}
+assert(outer==3)
+assert(visits==5)
+
+var checks:(int)=0
+for (var k:(int)=0,k<4,k++):{
+    var inner:(int)=0
+    while (TRUE):{
+        inner++
+        if (k==1):{
+            continue:<"for">
+        }
+        if (k==3):{
+            break:<"for">
+        }
+        if (inner==2):{
+            break
+        }
+        checks++
+    }
+    checks+=10
+}
+assert(checks==22)
+
+var zero:(int)=0
+while (0):{
+    zero++
+}
+while (FALSE):{
+    zero++
+}
+assert(zero==0)
+
+var big:(int)=9223372036854775806
+while (TRUE):{
+    big++
+    if (big==9223372036854775810):{
+        break
+    }
+}
+assert(big==9223372036854775810)
+
+^ Unoptimized try/finally must still execute the cleanup before the jump. ^
+var cleanup:(int)=0
+while (TRUE):{
+    try:{
+        break
+    }
+    finally:{
+        cleanup++
+    }
+}
+assert(cleanup==1)
+var seqTotal:(int)=0
+for (item:(int) in [1,2,3,4]):{
+    if (item==2):{
+        continue
+    }
+    if (item==4):{
+        break
+    }
+    seqTotal+=item
+}
+assert(seqTotal==4)
+if (rescon.vm_enabled()):{
+    assert(rescon.vm_loops()-before>=8,"loop controls should retain typed specialization")
+}
+lumlan.cprint("[OK] loop control\n")

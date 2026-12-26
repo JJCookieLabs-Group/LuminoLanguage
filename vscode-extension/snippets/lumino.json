@@ -2,10 +2,10 @@
   "Main": {
     "prefix": "main",
     "body": [
-      "addm //lumlan//",
-      "lumlan.init()",
+      "addm //Console//",
+      "Console.init()",
       "",
-      "lumlan.cprint(\"${1:Hello World!}\\\\n\")"
+      "Console.println(\"${1:Hello World!}\")"
     ],
     "description": "Main"
   },
@@ -56,9 +56,9 @@
     "description": "For in"
   },
   "Function": {
-    "prefix": "defin",
+    "prefix": "function",
     "body": [
-      "lumlan.defin(\"${1:name}\",(${2:x:(int)}),${3:int}):{",
+      "function ${1:name}(${2:x:(int)}; return:(${3:int})):{",
       "    return ${4:x}",
       "}"
     ],
@@ -67,7 +67,8 @@
   "Selective module call": {
     "prefix": "from",
     "body": [
-      "from #${1:math}# use {function(\"${2:sqrt}\",(${3:25},))}"
+      "from //${1:mon_fichier}// load {${2:ordinary}}",
+      "${2:ordinary}()"
     ],
     "description": "Selective module call"
   },
@@ -80,9 +81,9 @@
     "description": "Import module"
   },
   "Print": {
-    "prefix": "cprint",
-    "body": "lumlan.cprint(${1:\"Hello\"})",
-    "description": "Print"
+    "prefix": "println",
+    "body": "Console.println(${1:\"Hello\"})",
+    "description": "Print with newline (import Console first)"
   },
   "Try": {
     "prefix": "try",
@@ -131,13 +132,13 @@
   },
   "Function call": {
     "prefix": "fncall",
-    "body": "function(\"${1:name}\",(${2:value},))",
-    "description": "Call a named function with a one-element tuple"
+    "body": "${1:name}(${2:value})",
+    "description": "Call an ordinary function"
   },
   "No-argument call": {
     "prefix": "fncall0",
-    "body": "function(\"${1:name}\",())",
-    "description": "Call a named function with an empty tuple"
+    "body": "${1:name}()",
+    "description": "Call an ordinary function with no arguments"
   },
   "String to dictionary": {
     "prefix": "dictparse",
@@ -156,5 +157,10 @@
       "$0"
     ],
     "description": "Parse a list from text"
+  },
+  "Dynamic variable": {
+    "prefix": "dynamique",
+    "body": "dynamique ${1:name}=${2:0}",
+    "description": "Mutable initialized any variable"
   }
 }

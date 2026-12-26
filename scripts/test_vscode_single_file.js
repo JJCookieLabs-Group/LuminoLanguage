@@ -25,28 +25,62 @@ if(process.platform!=='win32'){
  const r=cp.spawnSync(command.shellPath,command.shellArgs,{cwd:command.cwd,input:'\n',encoding:'utf8'});
  assert.equal(r.status,7);assert.match(r.stdout,/a & b ' 中文/);assert.match(r.stdout,/Exit code: 7/);
 }
-const commands=new Map(),event=()=>({dispose(){}}),terminalCalls=[],taskCalls=[];
-let folder,closed,saveCount=0,stopped=0,trust=true,dirty=true;
-const file=path.resolve('example & test.lmno');
-const doc={languageId:'lumino',uri:{scheme:'file',fsPath:file},get isDirty(){return dirty;},async save(){saveCount++;dirty=false;return true;}};
-const mock={
- workspace:{get isTrusted(){return trust;},getConfiguration:()=>({get:(k,d)=>k==='checkOnType'||k==='autoAddToPath'?false:d}),getWorkspaceFolder:()=>folder,textDocuments:[],onDidOpenTextDocument:event,onDidChangeTextDocument:event,onDidSaveTextDocument:event,onDidCloseTextDocument:event,onDidGrantWorkspaceTrust:event,onDidChangeConfiguration:event},
- window:{activeTextEditor:{document:doc},createOutputChannel:()=>({appendLine(){},dispose(){}}),showWarningMessage(){},showErrorMessage(e){throw Error(e);},createTerminal(o){terminalCalls.push(o);return {show(){},dispose(){stopped++;}};},onDidCloseTerminal(fn){closed=fn;return event();}},
- languages:{createDiagnosticCollection:()=>({dispose(){}}),registerCompletionItemProvider:event,registerHoverProvider:event,registerDefinitionProvider:event},
- commands:{registerCommand(n,f){commands.set(n,f);return event();},executeCommand(){}},
- Uri:{file:fsPath=>({fsPath})},env:{},CompletionItemKind:{},TaskRevealKind:{Always:1},TaskPanelKind:{New:1},
- Task:class{constructor(def,scope,name,source,execution){Object.assign(this,{def,scope,name,source,execution});}},
- ProcessExecution:class{constructor(exe,args,opts){Object.assign(this,{exe,args,opts});}},
- tasks:{executeTask(t){taskCalls.push(t);return t;},onDidStartTask:event,onDidEndTask:event}
-};
-const original=Module._load;Module._load=function(n,...rest){return n==='vscode'?mock:original.call(this,n,...rest);};
-try{require('../vscode-extension/extension').activate({extensionPath:process.cwd(),subscriptions:[]});}finally{Module._load=original;}
+// The thin extension exposes only the Run command, not task providers.
+const meta=require('../vscode-extension/package.json');
+assert.equal(meta.preview,false);
+assert.deepEqual(Object.keys(meta.contributes.configuration.properties),['lumino.executablePath']);
+for(const obsolete of ['keybindings','snippets'])assert.equal(meta.contributes[obsolete],undefined);
+assert.equal(meta.contributes.commands.length,1);
+assert.equal(meta.contributes.commands[0].command,'lumino.runFile');
+assert.equal(meta.contributes.commands[0].icon,'$(play)');
+assert.equal(meta.contributes.menus['editor/title'][0].command,'lumino.runFile');
+assert.match(meta.contributes.menus['editor/title'][0].when,/isWorkspaceTrusted/);
+assert.deepEqual(meta.contributes.breakpoints,[{language:'lumino'}]);
+assert.deepEqual(meta.contributes.languages[0].icon,{light:'./images/logo.png',dark:'./images/logo.png'});
+assert.equal(meta.contributes.iconThemes[0].id,'lumino-files');
+const fileIcons=JSON.parse(require('node:fs').readFileSync(path.join(__dirname,'../vscode-extension/images/lumino-icon-theme.json'),'utf8'));
+assert.deepEqual(fileIcons.fileExtensions,{lmno:'_lmno'});
+assert.equal(fileIcons.languageIds,undefined);
+assert.equal(fileIcons.showLanguageModeIcons,true);
+const debug=meta.contributes.debuggers[0];
+assert.equal(debug.type,'lumino');
+assert.equal(debug.initialConfigurations[0].program,'${file}');
+assert.equal(meta.luminoRuntimeVersion,undefined);
+console.log('Thin VS Code language/debugger manifest and repository-only standalone helpers passed.');
+
+// Drive the registered command exactly as the editor button does.
 (async()=>{
- await commands.get('lumino.run')();
- assert.equal(saveCount,1);assert.equal(terminalCalls.length,1);assert.equal(taskCalls.length,0);assert.equal(terminalCalls[0].cwd,path.dirname(file));
- await commands.get('lumino.stop')();assert.equal(stopped,1);
- folder={uri:{fsPath:path.dirname(file)}};await commands.get('lumino.run')();assert.equal(taskCalls.length,1);assert.deepEqual(taskCalls[0].execution.args,[file]);
- folder=undefined;trust=false;await commands.get('lumino.run')();assert.equal(terminalCalls.length,1);
- trust=true;await commands.get('lumino.repl')();assert.equal(terminalCalls.length,2);
- console.log('Standalone file, workspace tasks, trust, saving, REPL and stop tests passed.');
-})().catch(e=>{console.error(e);process.exitCode=1;});
+ const fs=require('node:fs'),os=require('node:os');
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'lumino-run-'));
+ let handler,terminals=[],messages=[],saves=0,shows=0,configured='';
+ const p=path.join(tmp,"a & b ' 中文.LMNO");
+ fs.writeFileSync(p,'from #Console# use {println(42)}');
+ const doc={languageId:'lumino',uri:{scheme:'file',fsPath:p},isDirty:true,save:async()=>{saves++;return true;}};
+ const v={workspace:{isTrusted:true,getConfiguration:()=>({get:()=>configured})},
+  window:{activeTextEditor:{document:doc},showWarningMessage:m=>messages.push(m),showErrorMessage:m=>messages.push(m),
+   createTerminal:o=>{terminals.push(o);return{show:()=>shows++};}},
+  commands:{registerCommand:(id,h)=>{assert.equal(id,'lumino.runFile');handler=h;return{};}},
+  languages:{registerCompletionItemProvider:()=>({})},
+  debug:{registerDebugConfigurationProvider:()=>({}),registerDebugAdapterDescriptorFactory:()=>({})}};
+ const load=Module._load;
+ Module._load=function(id,...args){return id==='vscode'?v:load.call(this,id,...args);};
+ try{require('../vscode-extension/extension').activate({subscriptions:[]});}finally{Module._load=load;}
+ try{
+  await handler();assert.equal(saves,1);assert.equal(shows,1);assert.equal(terminals[0].cwd,tmp);
+  configured=process.execPath;doc.isDirty=false;await handler();
+  assert.equal(saves,1);assert.equal(shows,2);
+  assert.deepEqual(terminals[1],S.options('Run '+path.basename(p),configured,[p],tmp));
+  v.workspace.isTrusted=false;await handler();assert.equal(shows,2);assert.match(messages.pop(),/Trust/);
+  v.workspace.isTrusted=true;doc.isDirty=true;doc.save=async()=>false;await handler();assert.equal(shows,2);
+  doc.isDirty=false;doc.uri.scheme='untitled';await handler();assert.equal(shows,2);assert.match(messages.pop(),/saved/);
+  doc.uri.scheme='file';doc.languageId='plaintext';await handler();assert.equal(shows,2);assert.match(messages.pop(),/saved/);
+  // Real shell execution, with Unicode and metacharacters, stdin, exit status.
+  const probe=path.join(tmp,'probe.js');
+  fs.writeFileSync(probe,'const fs=require("fs");if(!fs.existsSync(process.argv[2]))process.exit(8);const b=Buffer.alloc(1);if(fs.readSync(0,b,0,1,null)!==1||b[0]!==88)process.exit(9);console.log("RUN_PROBE_OK");process.exit(7)');
+  const opts=S.options('Run',process.execPath,[probe,p],tmp);
+  const r=cp.spawnSync(opts.shellPath,opts.shellArgs,{cwd:opts.cwd,input:'X\n\n',encoding:'utf8',timeout:15000});
+  assert.equal(r.status,7,r.stdout+'\n'+r.stderr);
+  assert.match(r.stdout,/RUN_PROBE_OK/);assert.match(r.stdout,/Exit code: 7/);
+  console.log('RUN_BUTTON_OK trust, save, single-file, custom runtime, arguments, stdin, exit status.');
+ }finally{fs.rmSync(tmp,{recursive:true,force:true});}
+})().catch(error=>{console.error(error);process.exitCode=1;});

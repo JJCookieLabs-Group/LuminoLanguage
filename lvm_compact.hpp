@@ -1,3 +1,4 @@
+#include "task_control.hpp"
 #pragma once
 // Compact speculative scalar loop execution. The public boxed CLVS remains
 // unchanged. Only operations on shadow scalar slots and fixed-size list cells
@@ -28,7 +29,7 @@ struct Plan {
     bool unbox(const V& v,Value16& out){switch(v->type_id){
         case LVSId::SmallInt:out=Value16::integer_value(v->small_value());return true;
         case LVSId::Bool:out=Value16::boolean(v->b());return true;
-        case LVSId::String:out=Value16::string_value(intern(v->s()));return true;
+        case LVSId::String:out=Value16::string_value(intern(v->sread()));return true;
         case LVSId::Void:out=Value16();return true;
         default:return false;}}
     V box(const Value16& v){switch(v.type){case LVSId::SmallInt:return integer_small(v.integer);case LVSId::Bool:return make_lumino_bool(v.integer);case LVSId::String:return text(v.str->first);default:return val();}}
@@ -61,9 +62,10 @@ struct Plan {
         auto d=n->a()[0];if(d->names!=vector<string>{"int"}||d->a().size()!=1||lookup(d->t))return false;size_t init;if(!expression(d->a()[0],init))return false;size_t counter=add({},nullptr,LVSId::SmallInt);names.emplace(d->t,counter);code.push_back({Op::Move,counter,init});size_t top=code.size(),x;if(!expression(n->a()[1],x))return false;size_t branch=code.size();code.push_back({Op::Branch,0,x});for(auto& st:n->a()[3]->a())if(!statement(st))return false;if(!statement(n->a()[2]))return false;code.push_back({Op::Jump,top});code[branch].d=code.size();code.push_back({Op::Halt});return wanted&&code.size()<=512;}
     bool store(size_t dst,Value16 v){auto& slot=slots[dst];if(slot.constraint!=LVSId::Unset&&slot.constraint!=v.type)return false;slot.value=v;slot.dirty=true;return true;}
     bool index(size_t c,const Value16& x,size_t& pos){if(x.type!=LVSId::SmallInt)return false;int64_t i=x.integer,n=static_cast<int64_t>(sequences[c].values.size());if(i<0)i+=n;if(i<0||i>=n)return false;pos=static_cast<size_t>(i);return true;}
-    bool execute(){
+    template<bool Controlled>
+    bool execute_impl(){
 #if defined(__GNUC__) || defined(__clang__)
-        size_t pc=0,steps=0;while(pc<code.size()&&++steps<=10000000){const auto& i=code[pc++];size_t pos;
+        size_t pc=0,steps=0;while(pc<code.size()&&++steps<=10000000){if constexpr(Controlled)task_control::tick();const auto& i=code[pc++];size_t pos;
             switch(i.op){
             case Op::Halt:return true;
             case Op::Jump:pc=i.d;break;
@@ -85,6 +87,7 @@ struct Plan {
 #endif
         return false;
     }
+    bool execute(){return task_control::current?execute_impl<true>():execute_impl<false>();}
     void commit(){// Box all results before changing any public binding.
         vector<pair<V*,V>> writes;
         for(auto& slot:slots)if(slot.binding&&slot.dirty)writes.push_back({&slot.binding->v,box(slot.value)});

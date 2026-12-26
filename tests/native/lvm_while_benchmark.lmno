@@ -1,0 +1,19 @@
+addm //lumlan, time, rescon//
+#[lumlan, time, rescon]#.init()
+var a:(int)=1
+var before:(int)=rescon.vm_loops()
+var generic:(int)=rescon.lvm_generic_loops()
+var start:(float)=time.start()
+while (1):{
+    a++
+    if (a==100000000):{
+        break
+    }
+}
+var elapsed:(float)=time.end(start)
+assert(a==100000000)
+assert(rescon.vm_loops()==before+1)
+assert(rescon.lvm_generic_loops()==generic)
+lumlan.cprint("Time: ",elapsed," seconds\n")
+lumlan.cprint("Optimized: ",rescon.vm_loops()-before,"\n")
+lumlan.cprint("Generic: ",rescon.lvm_generic_loops()-generic,"\n")

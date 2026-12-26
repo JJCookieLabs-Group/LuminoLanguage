@@ -3,24 +3,101 @@ void require(bool ok){if(!ok)throw Error("compact CLVS storage regression");}
 int main(){
     auto d=val("dct");auto p=clvs_packed_dict(d);require(p&&p->packed);
     for(int64_t i=0;i<1000;++i)p->put(i,2*i);
-    require(p->dense_mode&&p->locate(100)==100&&clvs_collection_size(d)==1000);
-    require(p->sequential&&p->dense_values.size()==1000&&p->order.empty()&&p->occupied.empty()&&p->positions.empty());
-    auto clone=d->clone();auto cp=clvs_packed_dict(clone);require(cp&&cp->sequential&&cp->order.empty());
-    cp->put(1003,23);cp->put(1001,13);cp->put(1000,11);
-    require(!cp->sequential&&cp->dense_mode&&cp->count()==1003&&cp->locate(1003)==1000&&cp->locate(1001)==1001&&cp->locate(1000)==1002);
+    require(p->data->dense_mode&&p->locate(100)==100&&clvs_collection_size(d)==1000);
+    require(p->data->sequential&&p->data->dense_values.size()==1000&&p->data->order.empty()&&p->data->occupied.empty()&&p->data->positions.empty());
+    auto clone=d->clone();auto cp=clvs_packed_dict(clone);require(cp&&cp->data==p->data&&cp->data->sequential&&cp->data->order.empty());
+    cp->put(1003,23);require(cp->data!=p->data);cp->put(1001,13);cp->put(1000,11);
+    require(!cp->data->sequential&&cp->data->dense_mode&&cp->count()==1003&&cp->locate(1003)==1000&&cp->locate(1001)==1001&&cp->locate(1000)==1002);
     require(!cp->contains_key(1002)&&!p->contains_key(1003)&&p->count()==1000);
     auto& entries=clone->dict();require(entries.size()==1003&&entries[1000].first->i()==1003&&entries[1001].first->i()==1001&&entries[1002].first->i()==1000);
-    p->put(-5,99);require(!p->dense_mode&&indexv(d,integer(100))->i()==200);
+    p->put(-5,99);require(!p->data->dense_mode&&indexv(d,integer(100))->i()==200);
     require(indexv(d,integer(-5))->i()==99);
+    auto sparse_copy=d->clone();auto sc=clvs_packed_dict(sparse_copy);
+    require(sc&&sc->data==p->data);
+    int64_t number=0;require(sc->get(-5,number)&&number==99&&sc->data==p->data);
+    auto ptr=sc->value_ptr(-5);require(ptr&&sc->data!=p->data);*ptr=123;
+    require(indexv(d,integer(-5))->i()==99&&indexv(sparse_copy,integer(-5))->i()==123);
+    auto material_copy=d->clone();auto mc=clvs_packed_dict(material_copy);
+    require(mc&&mc->data==p->data);
+    material_copy->dict();require(!mc->packed&&p->packed&&p->get(-5,number)&&number==99);
     dictput(d,num(100.0),integer(42));require(!p->packed&&indexv(d,integer(100))->i()==42&&clvs_collection_size(d)==1001);
     auto s=val("set");auto q=clvs_packed_set(s);require(q&&q->packed);for(int i=0;i<20;++i){clvs_set_add_small(s,i);clvs_set_add_small(s,i);}
     require(clvs_collection_size(s)==20&&contains(s,integer(12))&&!contains(s,integer(50)));
+    auto set_copy=s->clone();auto sq=clvs_packed_set(set_copy);require(sq&&sq->data==q->data);sq->put(99,0);require(sq->data!=q->data&&!q->contains_key(99)&&sq->contains_key(99));
     auto& a=s->a();require(!q->packed&&a.size()==20);a.push_back(integer(100));require(contains(s,integer(100)));
     auto l=clvs_runtime_sequence({integer(1),integer(2)},"lst");auto lp=clvs_native_list(l);require(lp&&lp->packed&&lp->native_values.size()==2);require(indexv(l,integer(1))->i()==2&&lp->packed);
     auto typed=check(l,"lst:int");auto tp=clvs_native_list(typed);require(tp&&tp->packed);require(check(typed,"lst:int")==typed);
     typed->a().push_back(integer(3));require(!tp->packed&&check(typed,"lst:int")==typed&&clvs_collection_size(typed)==3);
     auto t=check(clvs_runtime_sequence({integer(4),integer(5)},"tuple"),"tuple:int");auto pt=clvs_native_tuple(t);require(pt&&pt->packed&&pt->native_length==2);require(indexv(t,integer(-1))->i()==5&&pt->packed);
     auto view=clvs_sequence(t);require(!pt->packed&&view.size()==2&&view[0]->i()==4);require(check(t,"tuple:int")==t);
+    // Narrow storage, promotion and COW must preserve exact integer semantics.
+    CLVSIntBuffer b;
+    for(int64_t i=0;i<200000;++i)b.push_back(i^1);
+    require(std::holds_alternative<CLVSIntBuffer::Narrow>(*b.data)&&b.size()==200000);
+    auto snapshot=b;require(snapshot.data==b.data);
+    b.set(0,INT64_MIN);require(b.data!=snapshot.data&&std::holds_alternative<CLVSIntBuffer::Wide>(*b.data));
+    require(b.get(0)==INT64_MIN&&snapshot.get(0)==1&&snapshot.get(199999)==199998);
+    b.push_back(INT64_MAX);require(b.contains(INT64_MAX)&&!snapshot.contains(INT64_MAX));
+    CLVSIntBuffer run;
+    for(int64_t i=0;i<200000;++i)run.push_back(10-i*3);
+    require(std::holds_alternative<CLVSIntBuffer::Run>(*run.data)&&run.size()==200000);
+    auto run_snapshot=run;require(run.contains(10)&&run.contains(7)&&!run.contains(8));
+    run.sort();require(run.get(0)==10-199999*3&&run.get(199999)==10&&run_snapshot.get(0)==10);
+    run.set(1,123);require(std::holds_alternative<CLVSIntBuffer::Narrow>(*run.data)&&run.get(1)==123&&run_snapshot.get(1)==7);
+    CLVSIntBuffer extreme;extreme.push_back(0);extreme.push_back(INT64_MIN);
+    require(extreme.contains(INT64_MIN)&&!extreme.contains(INT64_MAX));
+    extreme.sort();require(extreme.get(0)==INT64_MIN&&extreme.get(1)==0);
+    extreme.push_back(INT64_MAX);require(extreme.get(2)==INT64_MAX);
+    CLVSIntBuffer repeat;for(int i=0;i<1000;++i)repeat.push_back(42);
+    require(repeat.contains(42)&&!repeat.contains(41)&&repeat.size()==1000);
+    auto narrow=clvs_runtime_sequence({integer(-5),integer(7)},"lst");
+    auto np=clvs_native_list(narrow);auto copied=narrow->clone();auto cp2=clvs_native_list(copied);
+    require(np&&cp2&&np->native_values.data==cp2->native_values.data);
+    np->native_values.push_back(INT64_MAX);
+    require(cp2->native_values.size()==2&&np->native_values.size()==3);
+    auto& materialized=narrow->a();require(materialized[2]->i()==INT64_MAX&&cp2->packed);
+    // Immutable string storage is shared; legacy references and internal
+    // appends detach, even if an old mutable reference is retained.
+    auto big=text(string(1024,'x'));
+    auto big1=big->clone(),big2=big1->clone();
+    auto& x=static_cast<LVSString&>(*big);
+    auto& x1=static_cast<LVSString&>(*big1);
+    auto& x2=static_cast<LVSString&>(*big2);
+    require(!x.frozen()&&x1.frozen()&&x2.frozen());
+    require(x.shared_payload()==x1.shared_payload()&&x1.shared_payload()==x2.shared_payload());
+    auto& held=big->s();held[0]='p';
+    auto newcopy=big->clone();held[1]='q';
+    require(newcopy->sread()[1]=='x'&&big->sread().substr(0,2)=="pq"&&big1->sread()[0]=='x');
+    clvs_append_string(big1,"!");require(big1->sread().size()==1025&&big2->sread().size()==1024);
+    big2->s()[1]='s';require(big1->sread()[1]=='x'&&big2->sread()[1]=='s');
+    // Flat scalar payloads share backing but never GC Value children. Read
+    // index/length/member lookup does not materialize; mutable APIs do.
+    auto mixed=val("lst");auto& old_items=mixed->a();
+    for(int i=0;i<64;i++){if(i%2)old_items.push_back(text("item"+to_string(i)));else old_items.push_back(integer(i));}
+    auto m1=clvs_flat_snapshot(mixed),m2=clvs_flat_snapshot(mixed);
+    require(m1&&m2&&clvs_frozen_flat(m1)==clvs_frozen_flat(m2));
+    require(clvs_collection_size(m1)==64&&indexv(m1,integer(1))->sread()=="item1"&&clvs_frozen_flat(m1));
+    // A once-exposed vector may be edited without another a() call.
+    old_items[0]=integer(100);
+    auto m3=clvs_flat_snapshot(mixed);require(m3&&clvs_frozen_flat(m3)!=clvs_frozen_flat(m1));
+    require(indexv(m3,integer(0))->i()==100&&indexv(m2,integer(0))->i()==0);
+    m1->a()[0]=integer(99);require(!clvs_frozen_flat(m1)&&indexv(m1,integer(0))->i()==99&&indexv(m2,integer(0))->i()==0);
+    auto shallow=m2->clone();require(!clvs_frozen_flat(m2)&&m2->a()[1]==shallow->a()[1]);
+    auto shared_leaf=old_items[0];require(!clvs_flat_snapshot(mixed));shared_leaf.reset();
+    auto dct=val("dct");
+    for(int i=0;i<64;i++)dictput(dct,text("k"+to_string(i)),num(i+.5));
+    auto d1=clvs_flat_snapshot(dct),d2=clvs_flat_snapshot(dct);
+    require(d1&&d2&&clvs_frozen_flat(d1)==clvs_frozen_flat(d2));
+    require(clvs_collection_size(d1)==64&&contains(d1,text("k2"))&&indexv(d1,text("k2"))->d()==2.5&&clvs_frozen_flat(d1));
+    dictput(d1,text("k2"),num(99.5));require(!clvs_frozen_flat(d1)&&indexv(d2,text("k2"))->d()==2.5);
+    dictput(dct,text("k2"),num(42.5));auto d3=clvs_flat_snapshot(dct);
+    require(d3&&indexv(d3,text("k2"))->d()==42.5&&indexv(d2,text("k2"))->d()==2.5);
+    auto st=gc_make<LVSTypedSet>("string");
+    for(int i=0;i<64;i++)clvs_set_add(st,text("value"+to_string(i)));
+    auto st1=clvs_flat_snapshot(st),st2=clvs_flat_snapshot(st);
+    require(st1&&st2&&clvs_frozen_flat(st1)==clvs_frozen_flat(st2)&&dynamic_cast<LVSTypedSet*>(st1.get())->element_type=="string");
+    require(contains(st1,text("value5"))&&clvs_frozen_flat(st1));
+    clvs_set_add(st1,text("other"));require(!clvs_frozen_flat(st1)&&contains(st1,text("other"))&&!contains(st2,text("other")));
     // Native SDK exposure still materializes the canonical legacy storage.
     auto native=val("dct");dictput(native,integer(1),integer(2));clvs_external_native=true;
     auto& raw=native->dict();raw[0].second=integer(7);require(indexv(native,integer(1))->i()==7);

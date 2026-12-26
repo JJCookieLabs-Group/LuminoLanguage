@@ -58,7 +58,7 @@ inline void encode_hex_text(const string& s,string& out){
 inline V encode(const string& s,const A& a){
     arity(a,1,1);
     if(a[0]->k()!="string")throw Error("TypeError: smanip.encode expects an encoding name (string)");
-    const string name=encoding_name(a[0]->s());
+    const string name=encoding_name(a[0]->sread());
     if(name=="base64"||name=="base64url"){
         string out;encode_base64_text(s,out,name=="base64url");return text(std::move(out));
     }
@@ -68,7 +68,7 @@ inline V encode(const string& s,const A& a){
     bool utf8=name=="utf8"||name=="utf8sig",ascii=name=="ascii"||name=="usascii",latin=name=="latin1"||name=="iso88591";
     bool utf16=name=="utf16"||name=="utf16le"||name=="utf16be";
     bool utf32=name=="utf32"||name=="utf32le"||name=="utf32be";
-    if(!utf8&&!ascii&&!latin&&!utf16&&!utf32)throw Error("ValueError: smanip.encode unknown encoding '"+a[0]->s()+"'");
+    if(!utf8&&!ascii&&!latin&&!utf16&&!utf32)throw Error("ValueError: smanip.encode unknown encoding '"+a[0]->sread()+"'");
     A out;
     auto byte=[&](unsigned b){out.push_back(integer(b&255));};
     auto unit=[&](unsigned u,unsigned width,bool be){
@@ -82,7 +82,7 @@ inline V encode(const string& s,const A& a){
         size_t start=i;unsigned cp=next_scalar(s,i);
         if(utf8){for(size_t j=start;j<i;++j)byte(static_cast<unsigned char>(s[j]));}
         else if(ascii||latin){
-            if(cp>(ascii?127u:255u))throw Error("UnicodeError: smanip.encode character at UTF-8 byte "+to_string(start)+" cannot be represented in "+a[0]->s());
+            if(cp>(ascii?127u:255u))throw Error("UnicodeError: smanip.encode character at UTF-8 byte "+to_string(start)+" cannot be represented in "+a[0]->sread());
             byte(cp);
         }else if(utf16){
             if(cp<=0xffff)unit(cp,2,be);
@@ -93,7 +93,7 @@ inline V encode(const string& s,const A& a){
 }
 
 inline V apply(V v,const string& n,const A& a){
-    const string& s=v->s();
+    const string& s=v->sread();
     if(n=="encode")return encode(s,a);
     if(conversion(n)){arity(a,0,0);return lumino_data::convert(s,n);}
     if(n=="len"){arity(a,0,0);return integer(string_group_count(s));}
@@ -112,7 +112,7 @@ inline V apply(V v,const string& n,const A& a){
     if(n=="upper"||n=="lower"||n=="capitalize"||n=="swapcase"){
         arity(a,0,0);string r=s;for(size_t i=0;i<r.size();++i){unsigned char c=r[i];r[i]=n=="upper"?upper(c):n=="lower"?lower(c):n=="capitalize"?(i==0?upper(c):lower(c)):(up(c)?lower(c):upper(c));}return text(r);
     }
-    if(n=="reverse"){arity(a,0,0);auto chars=iterable(v);string r;for(auto i=chars.rbegin();i!=chars.rend();++i)r+=(*i)->s();return text(r);}
+    if(n=="reverse"){arity(a,0,0);auto chars=iterable(v);string r;for(auto i=chars.rbegin();i!=chars.rend();++i)r+=(*i)->sread();return text(r);}
     if(n=="isdigit"||n=="isalpha"||n=="isalnum"||n=="isspace"||n=="islower"||n=="isupper"){
         arity(a,0,0);if(s.empty())return make_lumino_bool(false);bool seen=false;for(unsigned char c:s){bool u=up(c),l=low(c),d=digit(c);if(n=="islower"||n=="isupper"){if((n=="islower"&&u)||(n=="isupper"&&l))return make_lumino_bool(false);seen|=u||l;continue;}if(!(n=="isdigit"?d:n=="isalpha"?(u||l):n=="isalnum"?(u||l||d):space(c)))return make_lumino_bool(false);}return make_lumino_bool(n=="islower"||n=="isupper"?seen:true);
     }

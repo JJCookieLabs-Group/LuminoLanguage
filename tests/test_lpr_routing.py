@@ -9,7 +9,7 @@ with tempfile.TemporaryDirectory() as temp:
     dest.mkdir(parents=True)
     env=dict(os.environ,LPM_REGISTRY=str(reg),LUMINO_PACKAGES=str(root/"installed"))
     # Installation path is controlled by LPM's real environment convention.
-    env["LUMINO_HOME"]=str(root/"installed")
+    env["LUMINO_PACKAGE_DIR"]=str(root/"installed")
     candidates=[]
     for version,rg,file in [("1.9.0",">=2.3.0 <2.6.0","1.9.0.lmpkg"),("1.10.0",">=2.5.0 <2.6.0","1.10.0.lmpkg"),("1.10.0",">=2.6.0 <2.7.0","1.10.0-lm26.lmpkg")]:
         raw=json.dumps(dict(format="lmpkg-1",name="testpkg",version=version,lumino="2.3-dev1",runtime_range=rg,source="var x:(int)=1\n",dependencies={})).encode()

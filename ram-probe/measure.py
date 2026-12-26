@@ -1,0 +1,56 @@
+from pathlib import Path
+import json, os, re, statistics, subprocess, sys, tempfile
+exe=Path(sys.argv[1]).resolve()
+out=Path(sys.argv[2]).resolve();out.mkdir(parents=True,exist_ok=True)
+rows=[]
+def program(n,size):
+    return f'''
+addm //Console, multitasks, rescon, time//
+#[Console, multitasks, rescon, time]#.init()
+list data:(int)=[]
+for(var i:(int)=0,i<{size},i++):{{data.append(i)}}
+function work(; return:(int)):{{
+    time.sleep(1.0)
+    return data.len()
+}}
+function measure(s:(string); return:(VOID)):{{
+    Console.println("RAM ",s," ",rescon.memory()," ",rescon.memory_peak()," ",multitasks.active().len())
+}}
+measure("base")
+list ids:(int)=[]
+for(var i:(int)=0,i<{n},i++):{{ids.append(multitasks.thread(work,()))}}
+measure("created")
+for(var i:(int)=0,i<{n},i++):{{multitasks.start(ids[i])}}
+time.sleep(0.2)
+measure("running")
+multitasks.joinAll()
+for(var i:(int)=0,i<{n},i++):{{
+    assert(multitasks.result(ids[i])=={size})
+    multitasks.release(ids[i])
+}}
+measure("released")
+'''
+for mode in ("1","0"):
+    for size,counts in ((0,(0,1,2,4,8,16,32,64)),(200000,(0,1,4,8,16))):
+        for n in counts:
+            for trial in range(1,4):
+                with tempfile.TemporaryDirectory() as d:
+                    path=Path(d)/"measure.lmno";path.write_text(program(n,size),encoding="utf-8")
+                    p=subprocess.run([str(exe),str(path)],env=dict(os.environ,LUMINO_LEGACY="0",LUMINO_VM=mode),encoding="utf-8",errors="replace",capture_output=True,timeout=35)
+                    stages={k:dict(rss=int(r),peak=int(h),active=int(a)) for k,r,h,a in re.findall(r"^RAM (\w+) (\d+) (\d+) (\d+)$",p.stdout,re.M)}
+                    ok=p.returncode==0 and set(stages)=={"base","created","running","released"} and stages["running"]["active"]==n
+                    row=dict(mode="optimized" if mode=="1" else "generic",global_ints=size,workers=n,trial=trial,ok=ok,stages=stages,error=p.stderr if not ok else "")
+                    rows.append(row);print("RAM_RESULT",json.dumps(row),flush=True)
+                    (out/"results.json").write_text(json.dumps(rows,indent=2))
+summary=[]
+for mode in ("optimized","generic"):
+    for size,counts in ((0,(0,1,2,4,8,16,32,64)),(200000,(0,1,4,8,16))):
+        for n in counts:
+            group=[r for r in rows if r["ok"] and r["mode"]==mode and r["global_ints"]==size and r["workers"]==n]
+            if not group: continue
+            entry=dict(mode=mode,global_ints=size,workers=n,valid=len(group))
+            for stage in ("base","created","running","released"):
+                entry[stage]={field:int(statistics.median(r["stages"][stage][field] for r in group)) for field in ("rss","peak")}
+            summary.append(entry);print("RAM_SUMMARY",json.dumps(entry),flush=True)
+(out/"summary.json").write_text(json.dumps(summary,indent=2))
+sys.exit(1 if any(not r["ok"] for r in rows) else 0)

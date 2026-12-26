@@ -1,16 +1,22 @@
+#include "task_control.hpp"
 #pragma once
 // LVM typed register compiler for eligible side-effect-free loops and conditional blocks.
 #include "native_lvs.hpp"
 namespace lumino_vm {
+#if defined(__GNUC__) && !defined(__clang__)
+#define LUMINO_HOT __attribute__((optimize("O3")))
+#else
+#define LUMINO_HOT
+#endif
 inline bool enabled(){const char* e=std::getenv("LUMINO_VM");return !e||string(e)!="0";}
 // Detached specialization recipe. Constructed at the source compilation boundary.
 struct Recipe;using R=shared_ptr<Recipe>;
-struct Recipe {string kind,t;vector<R> children;vector<string> names;const string& k() const{return kind;}const vector<R>& a() const{return children;}};
+struct Recipe {string kind,t,u;vector<R> children;vector<string> names;const string& k() const{return kind;}const vector<R>& a() const{return children;}};
 inline R recipe(N n){
-    if(!n)return nullptr;auto r=make_shared<Recipe>();r->kind=n->k();r->t=n->t;r->names=n->names;
+    if(!n)return nullptr;auto r=make_shared<Recipe>();r->kind=n->k();r->t=n->t;r->u=n->u;r->names=n->names;
     for(auto& child:n->a())r->children.push_back(recipe(child));return r;
 }
-struct InlineFunction{vector<string> params;vector<R> defaults;R expression;};
+struct InlineFunction{bool direct_allowed=false;vector<string> params;vector<R> defaults;R expression,condition,alternate;string effect_field,effect_operator;};
 using InlineLookup=function<shared_ptr<const InlineFunction>(const V&)>;
 using MathUnary=double(*)(double);
 inline MathUnary math_unary(const string& name){
@@ -19,7 +25,7 @@ inline MathUnary math_unary(const string& name){
 }
 using Reg=lumino_lvs::IntRegister;
 using StringReg=lumino_lvs::StringValue;
-enum class Op:unsigned char {Move,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,Eq,Ne,Jump,Halt,StrMove,StrConcat,StrTrim,StrLTrim,StrRTrim,StrUpper,StrLower,StrCapitalize,StrSwapcase,StrReplace,StrFind,StrRFind,FloatMove,FloatAdd,FloatSub,FloatMul,FloatDiv,IntToFloat,FloatLess,FloatLessEq,FloatGreater,FloatGreaterEq,FloatEq,FloatNe,BoolMove,BoolNot,BoolFalseJump,BoolTrueJump,Mod,FloorDiv,BitAnd,BitOr,BitXor,AddJump,ListGetInt,ListAppendInt,ListSetInt,DictGetInt,DictSetInt,MathUnary,StrEq,StrNe,DictGetNumeric,DictSetNumeric,SetAddInt,SetContainsInt,SetNotContainsInt,StrLen,StrGetChar,ListGetString,ListAppendString,ListSetString,DictGetAddHint,DictGetAddStringHint,StrEncode64,StrEncode64Url,StrEncodeHex,ListGetAddHint,AddLoopLess,Nop};
+enum class Op:unsigned char {Move,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,Eq,Ne,Jump,Halt,StrMove,StrConcat,StrTrim,StrLTrim,StrRTrim,StrUpper,StrLower,StrCapitalize,StrSwapcase,StrReplace,StrFind,StrRFind,FloatMove,FloatAdd,FloatSub,FloatMul,FloatDiv,IntToFloat,FloatLess,FloatLessEq,FloatGreater,FloatGreaterEq,FloatEq,FloatNe,BoolMove,BoolNot,BoolFalseJump,BoolTrueJump,Mod,FloorDiv,BitAnd,BitOr,BitXor,AddJump,ListGetInt,ListAppendInt,ListSetInt,DictGetInt,DictSetInt,MathUnary,StrEq,StrNe,DictGetNumeric,DictSetNumeric,SetAddInt,SetContainsInt,SetNotContainsInt,StrLen,StrGetChar,ListGetString,ListAppendString,ListSetString,DictGetAddHint,DictGetAddStringHint,StrEncode64,StrEncode64Url,StrEncodeHex,ListGetAddHint,AddLoopLess,Nop,DictContainsInt,DictNotContainsInt,DictContainsString,DictNotContainsString,ListContainsInt,ListNotContainsInt,FloatNeg,MixedCompare,RatioII,RatioIF,RatioFI,StrClear,StrAppendInt,StrAppendFloat,StrAppendBool,ReturnValue,SetContainsString,SetNotContainsString,StrContains,StrNotContains};
 struct Instruction {
     Op op;uint32_t d,a,b,c;
     Instruction(Op op_,size_t d_=0,size_t a_=0,size_t b_=0,size_t c_=0):op(op_),d(static_cast<uint32_t>(d_)),a(static_cast<uint32_t>(a_)),b(static_cast<uint32_t>(b_)),c(static_cast<uint32_t>(c_)){
@@ -29,6 +35,11 @@ struct Instruction {
 struct Plan {
     S context;
     vector<Instruction> code;
+    V returned;
+    // Pending jumps are attached to the nearest matching lexical loop.
+    struct LoopControl {string kind;vector<size_t> breaks,continues;};
+    vector<LoopControl> loop_controls;
+
     vector<Reg> regs;
     vector<Binding*> bindings;
     vector<unsigned char> dirty;
@@ -36,6 +47,17 @@ struct Plan {
     vector<StringReg> strings;
     vector<Binding*> string_bindings;
     vector<unsigned char> string_dirty;
+    using StringIndex=CLVSStringIndex;
+    vector<StringIndex> string_indexes;
+    const StringIndex& string_index(size_t id){
+        auto& index=string_indexes[id];index.build(strings[id].value);return index;
+    }
+    size_t string_length(size_t id){return string_indexes[id].size(strings[id].value);}
+    void string_written(size_t id,size_t known=string::npos){multitasks_impl::memory_preflight(strings[id].value.size());string_dirty[id]=1;string_indexes[id].reset(known);}
+    void string_ascii_appended(size_t id,size_t old_bytes){
+        auto length=string_indexes[id].ascii_append_length(old_bytes,strings[id].value.size());
+        string_written(id,length);
+    }
     map<string,size_t> string_slots;
     vector<lumino_lvs::Float> floats;
     vector<Binding*> float_bindings;
@@ -51,34 +73,83 @@ struct Plan {
     vector<CLVSNativeIntTupleStorage*> packed_tuples;
     vector<unsigned char> sequence_kinds; // 0 empty/unconstrained, 1 integer, 2 string
     map<string,size_t> collection_slots;
+    // A lexical declaration hides every specialization of the outer name.
+    // The hidden registers remain alive for captured bindings and for use
+    // after the nested block. Only the name-to-register mapping changes.
+    set<string> lexical_locals;
+    struct LocalSlot {
+        string name;
+        bool was_local;
+        vector<pair<map<string,size_t>*,size_t>> saved;
+    };
+#if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize ("Os")
+#endif
+    void hide_local(const string& name,vector<LocalSlot>& scope){
+        LocalSlot local{name,lexical_locals.count(name)!=0,{}};
+        for(auto* table:{&slots,&string_slots,&float_slots,&bool_slots,&collection_slots}){
+            auto it=table->find(name);
+            if(it!=table->end()){local.saved.emplace_back(table,it->second);table->erase(it);}
+        }
+        lexical_locals.insert(name);scope.push_back(std::move(local));
+    }
+    void restore_locals(vector<LocalSlot>& scope){
+        for(auto it=scope.rbegin();it!=scope.rend();++it){
+            for(auto* table:{&slots,&string_slots,&float_slots,&bool_slots,&collection_slots})table->erase(it->name);
+            for(auto& saved:it->saved)saved.first->emplace(it->name,saved.second);
+            if(!it->was_local)lexical_locals.erase(it->name);
+        }
+    }
     InlineLookup inline_lookup;
     const map<string,size_t>* inline_slots=nullptr;
+    S inline_scope;
     vector<MathUnary> math_functions;
     bool smanip_ready;
+    vector<size_t> nested_snapshot_sources;size_t snapshot_serial=0;
     MathUnary resolve_math(R n){
         if(!n||n->k()!="call"||n->a().size()!=2)return nullptr;
         auto f=n->a()[0];if(f->k()!="attr"||f->a().size()!=1||f->a()[0]->k()!="name")return nullptr;
         auto name=f->a()[0]->t;if(slots.count(name))return nullptr;
-        auto b=lookup(name);if(!b||b->v->type_id!=LVSId::Module||b->v->s()!="math"||!b->v->ready())return nullptr;
+        auto b=lookup(name);if(!b||b->v->type_id!=LVSId::Module||b->v->sread()!="math"||!b->v->ready())return nullptr;
         auto s=b->v->scope();if(!s)return nullptr;auto i=s->data.find(f->t);
         if(i==s->data.end()||i->second.v->type_id!=LVSId::Native)return nullptr;
         return math_unary(f->t);
     }
     bool inline_call(R n,size_t& id){
-        if(inline_slots||!inline_lookup||!n||n->k()!="call"||n->a().size()!=3)return false;
-        auto f=n->a()[0];if(f->k()!="name"||f->t!="function")return false;
-        string name;if(!string_literal(n->a()[1],name)||slots.count(name))return false;
-        auto args=n->a()[2];if(args->k()!="tuple"&&args->k()!="argpack")return false;
+        if(inline_slots||!inline_lookup||!n||n->k()!="call"||n->a().empty())return false;
+        auto f=n->a()[0];if(f->k()!="name")return false;
+        string name=f->t;vector<R> args;bool direct=name!="function";
+        if(direct){args.assign(n->a().begin()+1,n->a().end());}
+        else {
+            name.clear();
+            if(n->a().size()!=3||!string_literal(n->a()[1],name))return false;
+            auto packed=n->a()[2];if(packed->k()!="tuple"&&packed->k()!="argpack")return false;
+            args=packed->a();
+        }
+        if(slots.count(name)||string_slots.count(name))return false;
         auto b=lookup(name);if(!b||b->v->type_id!=LVSId::Function)return false;
-        auto fn=inline_lookup(b->v);if(!fn||args->a().size()>fn->params.size())return false;
+        auto fn=inline_lookup(b->v);if(!fn||(direct&&!fn->direct_allowed)||!fn->effect_field.empty()||args.size()>fn->params.size())return false;
         map<string,size_t> locals;
-        for(size_t j=0;j<args->a().size();++j){size_t regid;if(!expression(args->a()[j],regid))return false;locals.emplace(fn->params[j],regid);}
-        inline_slots=&locals;
-        for(size_t j=args->a().size();j<fn->params.size();++j){size_t regid;if(!fn->defaults[j]||!expression(fn->defaults[j],regid)){inline_slots=nullptr;return false;}locals.emplace(fn->params[j],regid);}
-        bool ok=expression(fn->expression,id);inline_slots=nullptr;return ok;
+        for(size_t j=0;j<args.size();++j){size_t regid;if(!expression(args[j],regid))return false;locals.emplace(fn->params[j],regid);}
+        inline_slots=&locals;inline_scope=b->v->scope();
+        for(size_t j=args.size();j<fn->params.size();++j){size_t regid;if(!fn->defaults[j]||!expression(fn->defaults[j],regid)){inline_slots=nullptr;inline_scope.reset();return false;}locals.emplace(fn->params[j],regid);}
+        bool ok;
+        if(fn->condition){
+            vector<size_t> branches;size_t yes,no;
+            ok=false_branches(fn->condition,branches)&&expression(fn->expression,yes);
+            if(ok){
+                id=reg();code.push_back({Op::Move,id,yes});
+                size_t end=code.size();code.push_back({Op::Jump,0});
+                for(auto j:branches)code[j].d=code.size();
+                ok=expression(fn->alternate,no);
+                if(ok){code.push_back({Op::Move,id,no});code[end].d=code.size();}
+            }
+        }else ok=expression(fn->expression,id);
+        inline_slots=nullptr;inline_scope.reset();return ok;
     }
     bool resolve_collection(const string& name,size_t& id){
-        if(slots.count(name))return false;
+        if(slots.count(name)||string_slots.count(name))return false;
         auto found=collection_slots.find(name);if(found!=collection_slots.end()){id=found->second;return true;}
         auto b=lookup(name);if(!b)return false;auto v=b->v;
         // Aliases share the same collection object and native storage.
@@ -89,20 +160,23 @@ struct Plan {
         // A specialization is valid only for integer sequences or string->integer dictionaries.
         // No arbitrary calls or collection rebinding can occur in the same typed plan.
         unsigned char kind=0;
-        if((b->type=="lst"||b->type=="lst:int"||b->type=="lst:string"||b->type=="lst:str")&&v->type_id==LVSId::List){
-            auto typed=dynamic_cast<const LVSTypedList*>(v.get());if(typed){if(typed->element_type=="int")kind=1;else if(typed->element_type=="string"||typed->element_type=="str")kind=2;else return false;}
-            if(pl){if(pl->native_values.size()||typed)kind=1;}
+        if((b->type=="lst"||b->type=="lst:int"||b->type=="lst:string"||b->type=="lst:str"||b->type=="lst:any"||b->type=="any")&&v->type_id==LVSId::List){
+            auto typed=dynamic_cast<const LVSTypedList*>(v.get());if(typed){if(typed->element_type=="int")kind=1;else if(typed->element_type=="string"||typed->element_type=="str")kind=2;else if(typed->element_type!="any")return false;}
+            if(pl){if(pl->native_values.size()||(typed&&typed->element_type=="int"))kind=1;}
             else for(const auto& item:v->a()){unsigned char t=item->is_integer()?1:item->type_id==LVSId::String?2:0;if(!t||(kind&&kind!=t))return false;kind=t;}
-        }else if(v->type_id==LVSId::Tuple&&(b->type=="tuple"||b->type.compare(0,6,"tuple:")==0)){
+        }else if(v->type_id==LVSId::Tuple&&(b->type=="tuple"||b->type.compare(0,6,"tuple:")==0||b->type=="any")){
             if(pt)kind=1;else for(const auto& item:clvs_sequence(v)){unsigned char t=item->is_integer()?1:item->type_id==LVSId::String?2:0;if(!t||(kind&&kind!=t))return false;kind=t;}
         }else if(b->type=="dct"&&v->type_id==LVSId::Dict){
             if(!clvs_packed_dict(v))for(const auto& item:clvs_dict_entries(v))if(!item.second->is_integer())return false;
-        }else if(v->type_id==LVSId::Set&&(b->type=="set"||b->type=="set:int")){
-            auto typed=dynamic_cast<const LVSTypedSet*>(v.get());if(typed&&typed->element_type!="int")return false;
+        }else if(v->type_id==LVSId::Set&&(b->type=="set"||b->type=="set:int"||b->type=="set:string"||b->type=="set:str"||b->type=="set:any"||b->type=="any")){
+            auto typed=dynamic_cast<const LVSTypedSet*>(v.get());if(typed&&typed->element_type!="int"&&typed->element_type!="any"&&typed->element_type!="string"&&typed->element_type!="str")return false;
         }else return false;
         id=collections.size();collections.push_back(v);packed_tables.push_back(ph);packed_lists.push_back(pl);packed_tuples.push_back(pt);sequence_kinds.push_back(kind);collection_slots.emplace(name,id);return true;
     }
     bool require_sequence_kind(size_t c,unsigned char kind){if(sequence_kinds[c]&&sequence_kinds[c]!=kind)return false;sequence_kinds[c]=kind;return true;}
+#if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif
     static V box_int(const Reg& r){return r.wide()?integer(r.value()):integer_small(r.small.value);}
     static void unbox_int(Reg& r,const V& v){if(v->type_id==LVSId::SmallInt)r.set(v->small_value());else r.set(asint(v));}
     static size_t list_index(const Reg& index,size_t n){
@@ -111,27 +185,32 @@ struct Plan {
         if(j<0){if(n>static_cast<size_t>(INT64_MAX))throw Error("IndexError: index out of bounds");j+=static_cast<int64_t>(n);}
         if(j<0||static_cast<uint64_t>(j)>=n)throw Error("IndexError: index out of bounds");return static_cast<size_t>(j);
     }
+#if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize ("Os")
+#endif
     size_t freg(double v=0,Binding* b=nullptr){size_t id=floats.size();floats.push_back({v});float_bindings.push_back(b);float_dirty.push_back(0);return id;}
     size_t breg(bool v=false,Binding* b=nullptr){size_t id=bools.size();bools.push_back({v});bool_bindings.push_back(b);bool_dirty.push_back(0);return id;}
     Binding* lookup(const string& name){
+        if(lexical_locals.count(name))return nullptr;
         for(auto s=context;s;s=s->parent()){auto i=s->data.find(name);if(i!=s->data.end())return &i->second;if(s->resolver)return nullptr;}return nullptr;
     }
     bool resolve_float(const string& name,size_t& id){
         if(slots.count(name))return false;
         auto it=float_slots.find(name);if(it!=float_slots.end()){id=it->second;return true;}
-        auto b=lookup(name);if(!b||b->type!="float"||b->v->type_id!=LVSId::Float)return false;
+        auto b=lookup(name);if(!b||(b->type!="float"&&b->type!="any")||b->v->type_id!=LVSId::Float)return false;
         id=freg(b->v->d(),b);float_slots.emplace(name,id);return true;
     }
     bool resolve_bool(const string& name,size_t& id){
         if(slots.count(name))return false;
         auto it=bool_slots.find(name);if(it!=bool_slots.end()){id=it->second;return true;}
-        auto b=lookup(name);if(!b||b->type!="bool"||b->v->type_id!=LVSId::Bool)return false;
+        auto b=lookup(name);if(!b||(b->type!="bool"&&b->type!="any")||b->v->type_id!=LVSId::Bool)return false;
         id=breg(b->v->b(),b);bool_slots.emplace(name,id);return true;
     }
     string expr_type(R n){
         if(!n)return "";
         auto k=n->k();
-        if(k=="name"){if(slots.count(n->t))return "int";if(string_slots.count(n->t))return "string";auto b=lookup(n->t);if(!b)return "";auto t=b->type;return t=="str"?"string":t;}
+        if(k=="name"){if(inline_slots){size_t id;if(inline_slots->count(n->t)||resolve_capture(n->t,id))return "int";return "";}if(slots.count(n->t))return "int";if(string_slots.count(n->t))return "string";if(float_slots.count(n->t))return "float";if(bool_slots.count(n->t))return "bool";auto b=lookup(n->t);if(!b)return "";auto t=b->type;if(t=="any"&&b->v&&(b->v->is_integer()||b->v->type_id==LVSId::Float||b->v->type_id==LVSId::Bool||b->v->type_id==LVSId::String))return b->v->k();return t=="str"?"string":t;}
         if(k=="num")return n->t.find_first_of(".eE")==string::npos?"int":"float";
         if(k=="str"||k=="format")return "string";
         if(k=="literal")return n->t=="TRUE"||n->t=="FALSE"?"bool":"";
@@ -154,14 +233,23 @@ struct Plan {
             id=freg();size_t k=math_functions.size();math_functions.push_back(fn);code.push_back({Op::MathUnary,id,x,0,k});return true;
         }
         if(n->k()=="name")return resolve_float(n->t,id);
-        if(n->k()=="num"){try{id=freg(stod(n->t));return true;}catch(...){return false;}}
+        if(n->k()=="num"){try{id=freg(parse_float(n->t));return true;}catch(...){return false;}}
         if(n->k()=="un"&&n->a().size()==1&&(n->t=="+"||n->t=="-")){
             size_t x;if(!float_expression(n->a()[0],x))return false;if(n->t=="+"){id=x;return true;}
-            id=freg();auto zero=freg(0.0);code.push_back({Op::FloatSub,id,zero,x});return true;
+            id=freg();code.push_back({Op::FloatNeg,id,x});return true;
         }
         if(n->k()!="bin"||n->a().size()!=2)return false;
         Op op;if(n->t=="+")op=Op::FloatAdd;else if(n->t=="-")op=Op::FloatSub;else if(n->t=="*")op=Op::FloatMul;else if(n->t=="/")op=Op::FloatDiv;else return false;
-        size_t x,y;if(!float_expression(n->a()[0],x)||!float_expression(n->a()[1],y))return false;
+        size_t x,y;
+        if(op==Op::FloatDiv){
+            bool xi=expr_type(n->a()[0])=="int",yi=expr_type(n->a()[1])=="int";
+            if(xi||yi){
+                if(!(xi?expression(n->a()[0],x):float_expression(n->a()[0],x))||
+                   !(yi?expression(n->a()[1],y):float_expression(n->a()[1],y)))return false;
+                id=freg();code.push_back({xi?(yi?Op::RatioII:Op::RatioIF):Op::RatioFI,id,x,y});return true;
+            }
+        }
+        if(!float_expression(n->a()[0],x)||!float_expression(n->a()[1],y))return false;
         id=freg();code.push_back({op,id,x,y});return true;
     }
     bool bool_expression(R n,size_t& id){
@@ -182,29 +270,47 @@ struct Plan {
         return false;
     }
     bool float_statement(R n,size_t dst){
-        if(float_bindings[dst]->constant)return false;Op op;
+        if(float_bindings[dst]&&float_bindings[dst]->constant)return false;
+        if(float_bindings[dst]&&float_bindings[dst]->type=="any"&&n->t=="="&&expr_type(n->a()[1])!="float")return false;Op op;
         if(n->t=="=")op=Op::FloatMove;else if(n->t=="+=")op=Op::FloatAdd;else if(n->t=="-=")op=Op::FloatSub;else if(n->t=="*=")op=Op::FloatMul;else if(n->t=="/=")op=Op::FloatDiv;else return false;
-        size_t src;if(!float_expression(n->a()[1],src))return false;
+        size_t src;
+        if(op==Op::FloatDiv&&expr_type(n->a()[1])=="int"){
+            if(!expression(n->a()[1],src))return false;code.push_back({Op::RatioFI,dst,dst,src});return true;
+        }
+        size_t first=code.size(),first_reg=floats.size();
+        if(!float_expression(n->a()[1],src))return false;
+        // Write the final arithmetic result directly to the destination.
+        // Earlier operations still execute in their original order.
+        if(op==Op::FloatMove&&src>=first_reg&&code.size()>first&&code.back().d==src&&!float_bindings[src]){
+            auto& last=code.back();switch(last.op){
+                case Op::FloatAdd:case Op::FloatSub:case Op::FloatMul:case Op::FloatDiv:
+                case Op::FloatNeg:case Op::IntToFloat:case Op::MathUnary:
+                case Op::RatioII:case Op::RatioIF:case Op::RatioFI:
+                    last.d=static_cast<uint32_t>(dst);return true;
+                default:break;
+            }
+        }
         code.push_back({op,dst,op==Op::FloatMove?src:dst,src});return true;
     }
     bool bool_statement(R n,size_t dst){
-        if(bool_bindings[dst]->constant||n->t!="=")return false;size_t src;if(!bool_expression(n->a()[1],src))return false;
+        if((bool_bindings[dst]&&bool_bindings[dst]->constant)||n->t!="=")return false;size_t src;if(!bool_expression(n->a()[1],src))return false;
         code.push_back({Op::BoolMove,dst,src});return true;
     }
     explicit Plan(S s,bool ready,InlineLookup inliner={}):context(std::move(s)),inline_lookup(std::move(inliner)),smanip_ready(ready){}
     size_t strreg(string value={},Binding* b=nullptr){
-        size_t id=strings.size();strings.push_back({std::move(value)});string_bindings.push_back(b);string_dirty.push_back(0);return id;
+        size_t id=strings.size();strings.push_back({std::move(value)});string_bindings.push_back(b);string_dirty.push_back(0);string_indexes.emplace_back();return id;
     }
     bool resolve_string(const string& name,size_t& id){
         // A loop counter shadows any external binding of the same name.
         if(slots.count(name))return false;
         auto it=string_slots.find(name);if(it!=string_slots.end()){id=it->second;return true;}
+        if(lexical_locals.count(name))return false;
         for(auto s=context;s;s=s->parent()){
             auto i=s->data.find(name);
             if(i!=s->data.end()){
                 auto& b=i->second;
-                if((b.type!="string"&&b.type!="str")||b.v->k()!="string")return false;
-                id=strreg(b.v->s(),&b);string_slots.emplace(name,id);return true;
+                if((b.type!="string"&&b.type!="str"&&b.type!="any")||b.v->k()!="string")return false;
+                id=strreg(b.v->sread(),&b);string_slots.emplace(name,id);return true;
             }
             if(s->resolver)return false;
         }
@@ -221,6 +327,29 @@ struct Plan {
         if(!n)return false;
         if(n->k()=="name")return resolve_string(n->t,id);
         string literal;if(string_literal(n,literal)){id=strreg(std::move(literal));return true;}
+        if(n->k()=="format"){
+            // Build the real interpolated string in a reusable register. Each
+            // supported expression is evaluated once, in source order. No
+            // speculative execution or length-only shortcut.
+            id=strreg();code.push_back({Op::StrClear,id});
+            for(const auto& part:n->a()){
+                const auto type=expr_type(part);size_t value;
+                if(type=="int"){
+                    if(!expression(part,value))return false;
+                    code.push_back({Op::StrAppendInt,id,value});
+                }else if(type=="float"){
+                    if(!float_expression(part,value))return false;
+                    code.push_back({Op::StrAppendFloat,id,value});
+                }else if(type=="bool"){
+                    if(!bool_expression(part,value))return false;
+                    code.push_back({Op::StrAppendBool,id,value});
+                }else if(type=="string"){
+                    if(!string_expression(part,value))return false;
+                    code.push_back({Op::StrConcat,id,id,value});
+                }else return false; // arbitrary values retain generic formatting
+            }
+            return true;
+        }
         if(n->k()=="index"&&n->a().size()==2){size_t c,key,src;
             if(n->a()[0]->k()=="name"&&resolve_collection(n->a()[0]->t,c)){
                 auto type=collections[c]->type_id;if((type!=LVSId::List&&type!=LVSId::Tuple)||!require_sequence_kind(c,2)||!expression(n->a()[1],key))return false;
@@ -269,21 +398,48 @@ struct Plan {
     bool string_statement(R n,size_t dst){
         if(string_bindings[dst]&&string_bindings[dst]->constant)return false;
         if(n->t!="="&&n->t!="+=")return false;
-        size_t src;if(!string_expression(n->a()[1],src))return false;
+        const auto& rhs=n->a()[1];
+        // x = x + suffix can use the same in-place append as x += suffix.
+        // The entire suffix is evaluated into its register first. Do not
+        // rewrite arbitrary destinations or expressions with side effects.
+        if(n->t=="="&&rhs->k()=="bin"&&rhs->t=="+"&&rhs->a().size()==2&&
+           rhs->a()[0]->k()=="name"&&rhs->a()[0]->t==n->a()[0]->t){
+            size_t left,right;
+            if(!resolve_string(rhs->a()[0]->t,left)||left!=dst||!string_expression(rhs->a()[1],right))return false;
+            code.push_back({Op::StrConcat,dst,dst,right});return true;
+        }
+        size_t src;if(!string_expression(rhs,src))return false;
         code.push_back({n->t=="="?Op::StrMove:Op::StrConcat,dst,n->t=="="?src:dst,src});
         return true;
     }
     size_t reg(cpp_int value=0,Binding* b=nullptr){
         size_t id=regs.size();regs.emplace_back();regs.back().set(std::move(value));bindings.push_back(b);dirty.push_back(0);return id;
     }
+    size_t binding_reg(Binding* b){
+        for(size_t j=0;j<bindings.size();++j)if(bindings[j]==b)return j;
+        return reg(b->v->i(),b);
+    }
+    bool resolve_capture(const string& name,size_t& id){
+        // Resolve in the definition's scope, not the caller's loop locals.
+        for(auto s=inline_scope;s;s=s->parent()){
+            auto it=s->data.find(name);
+            if(it!=s->data.end()){
+                auto& b=it->second;if(b.type!="int"||b.v->k()!="int")return false;
+                id=binding_reg(&b);return true;
+            }
+            if(s->resolver)return false;
+        }
+        return false;
+    }
     bool resolve(const string& name,size_t& id){
         auto it=slots.find(name);if(it!=slots.end()){id=it->second;return true;}
+        if(lexical_locals.count(name))return false;
         for(auto s=context;s;s=s->parent()){
             auto i=s->data.find(name);
             if(i!=s->data.end()){
                 auto& b=i->second;
-                if(b.type!="int"||b.v->k()!="int")return false;
-                id=reg(b.v->i(),&b);slots.emplace(name,id);return true;
+                if((b.type!="int"&&b.type!="any")||b.v->k()!="int")return false;
+                id=binding_reg(&b);slots.emplace(name,id);return true;
             }
             if(s->resolver)return false;
         }
@@ -298,11 +454,11 @@ struct Plan {
     bool expression(R n,size_t& id){
         if(!n)return false;
         if(n->k()=="name"){
-            if(inline_slots){auto i=inline_slots->find(n->t);if(i==inline_slots->end())return false;id=i->second;return true;}
+            if(inline_slots){auto i=inline_slots->find(n->t);if(i==inline_slots->end())return resolve_capture(n->t,id);id=i->second;return true;}
             return resolve(n->t,id);
         }
         cpp_int v;if(literal(n,v)){id=reg(std::move(v));return true;}
-        if(n->k()=="call"&&n->a().size()==3&&n->a()[0]->k()=="name"&&n->a()[0]->t=="function")return inline_call(n,id);
+        if(n->k()=="call"&&!n->a().empty()&&n->a()[0]->k()=="name")return inline_call(n,id);
         if(n->k()=="index"&&n->a().size()==2&&n->a()[0]->k()=="name"){
             size_t c,key;if(!resolve_collection(n->a()[0]->t,c))return false;
             if(collections[c]->type_id==LVSId::List||collections[c]->type_id==LVSId::Tuple){if(!require_sequence_kind(c,1)||!expression(n->a()[1],key))return false;id=reg();code.push_back({Op::ListGetInt,id,c,key});}
@@ -331,13 +487,52 @@ struct Plan {
     }
     bool condition(R n,size_t& branch){
         if(!n)return false;
-        if(n->k()=="bin"&&n->a().size()==2&&(n->t=="in"||n->t=="NOT in")&&n->a()[1]->k()=="name"){
-            size_t c,x;if(!resolve_collection(n->a()[1]->t,c)||collections[c]->type_id!=LVSId::Set||!expression(n->a()[0],x))return false;
-            branch=code.size();code.push_back({n->t=="in"?Op::SetContainsInt:Op::SetNotContainsInt,0,c,x});return true;}
+        // The same lookup handles direct membership and a temporary dict.keys()
+        // list, whose pure argument cannot mutate the dictionary.
+        R target,key;bool positive=true,keys_only=false;
+        if(n->k()=="bin"&&n->a().size()==2&&(n->t=="in"||n->t=="NOT in")){
+            target=n->a()[1];key=n->a()[0];positive=n->t=="in";
+        }else if(n->k()=="call"&&n->a().size()==2){
+            auto member=n->a()[0];
+            if(member->k()=="attr"&&member->t=="contains"&&member->a().size()==1){
+                target=member->a()[0];key=n->a()[1];
+                if(target->k()=="call"&&target->a().size()==1){
+                    auto f=target->a()[0];
+                    if(f->k()=="attr"&&f->t=="keys"&&f->a().size()==1){target=f->a()[0];keys_only=true;}
+                }
+            }
+        }
+        if(target&&target->k()=="name"){
+            if(!keys_only&&expr_type(target)=="string"&&expr_type(key)=="string"){
+                size_t hay,needle;if(!string_expression(target,hay)||!string_expression(key,needle))return false;
+                branch=code.size();code.push_back({positive?Op::StrContains:Op::StrNotContains,0,hay,needle});return true;
+            }
+            size_t c,x;if(!resolve_collection(target->t,c))return false;
+            auto kind=collections[c]->type_id;Op op;
+            if(keys_only&&kind!=LVSId::Dict)return false;
+            if(kind==LVSId::Set&&expr_type(key)=="string"){
+                if(!string_expression(key,x))return false;op=positive?Op::SetContainsString:Op::SetNotContainsString;
+            }else if(kind==LVSId::Dict&&expr_type(key)=="string"){
+                if(!string_expression(key,x))return false;op=positive?Op::DictContainsString:Op::DictNotContainsString;
+            }else{
+                if(!expression(key,x))return false;
+                if(kind==LVSId::Set)op=positive?Op::SetContainsInt:Op::SetNotContainsInt;
+                else if(kind==LVSId::Dict)op=positive?Op::DictContainsInt:Op::DictNotContainsInt;
+                else if((kind==LVSId::List||kind==LVSId::Tuple)&&require_sequence_kind(c,1))op=positive?Op::ListContainsInt:Op::ListNotContainsInt;
+                else return false;
+            }
+            branch=code.size();code.push_back({op,0,c,x});return true;
+        }
         if(n->k()=="bin"&&n->a().size()==2&&has({"<","<=",">",">=","==","!="},n->t)){
             auto l=expr_type(n->a()[0]),r=expr_type(n->a()[1]);bool fp=l=="float"||r=="float";
             if(l=="string"&&r=="string"&&(n->t=="=="||n->t=="!=")){size_t x,y;if(!string_expression(n->a()[0],x)||!string_expression(n->a()[1],y))return false;branch=code.size();code.push_back({n->t=="=="?Op::StrEq:Op::StrNe,0,x,y});return true;}
             if((l!="int"&&l!="float")||(r!="int"&&r!="float"))return false;
+            if(l!=r){
+                size_t x,y;bool reversed=l=="float";
+                if(!expression(n->a()[reversed?1:0],x)||!float_expression(n->a()[reversed?0:1],y))return false;
+                unsigned cmp=n->t=="<"?0:n->t=="<="?1:n->t==">"?2:n->t==">="?3:n->t=="=="?4:5;
+                branch=code.size();code.push_back({Op::MixedCompare,0,x,y,cmp+(reversed?8:0)});return true;
+            }
             Op op;if(n->t=="<")op=fp?Op::FloatLess:Op::Less;else if(n->t=="<=")op=fp?Op::FloatLessEq:Op::LessEq;else if(n->t==">")op=fp?Op::FloatGreater:Op::Greater;else if(n->t==">=")op=fp?Op::FloatGreaterEq:Op::GreaterEq;else if(n->t=="==")op=fp?Op::FloatEq:Op::Eq;else op=fp?Op::FloatNe:Op::Ne;
             size_t x,y;if(fp){if(!float_expression(n->a()[0],x)||!float_expression(n->a()[1],y))return false;}else if(!expression(n->a()[0],x)||!expression(n->a()[1],y))return false;
             branch=code.size();code.push_back({op,0,x,y});return true;
@@ -347,22 +542,79 @@ struct Plan {
     bool false_branches(R n,vector<size_t>& branches){
         if(n&&n->k()=="bin"&&n->t=="AND"&&n->a().size()==2)
             return false_branches(n->a()[0],branches)&&false_branches(n->a()[1],branches);
+        if(n&&n->k()=="bin"&&n->t=="OR"&&n->a().size()==2){
+            vector<size_t> left_false;
+            if(!false_branches(n->a()[0],left_false))return false;
+            auto done=code.size();code.push_back({Op::Jump,0});
+            for(auto j:left_false)code[j].d=code.size();
+            if(!false_branches(n->a()[1],branches))return false;
+            code[done].d=code.size();return true;
+        }
+        // A constant condition requires no per-iteration truth test.
+        cpp_int number;
+        if(literal(n,number)||(n&&n->k()=="literal"&&(n->t=="TRUE"||n->t=="FALSE"||n->t=="VOID"||n->t=="NULL"))){
+            bool yes=n->k()=="literal"?n->t=="TRUE":number!=0;
+            if(!yes){branches.push_back(code.size());code.push_back({Op::Jump,0});}
+            return true;
+        }
         size_t branch;if(!condition(n,branch))return false;branches.push_back(branch);return true;
+    }
+    bool inline_method(R e){
+        if(!inline_lookup||!e||e->k()!="call"||e->a().size()!=1)return false;
+        auto m=e->a()[0];if(m->k()!="attr"||m->a().size()!=1||m->a()[0]->k()!="name"||has({"del","cscan","cscann"},m->t))return false;
+        auto name=m->a()[0]->t;if(slots.count(name)||string_slots.count(name))return false;
+        auto b=lookup(name);if(!b||b->v->type_id!=LVSId::Instance)return false;
+        auto obj=b->v;auto sc=obj->scope();if(!sc||sc->resolver)return false;
+        auto method=sc->data.find(m->t);if(method==sc->data.end()||method->second.v->type_id!=LVSId::Function)return false;
+        auto f=method->second.v;if(f->scope()!=sc)return false;
+        auto self=sc->data.find("self");if(self==sc->data.end()||self->second.v!=obj)return false;
+        auto fn=inline_lookup(f);if(!fn||fn->effect_field.empty())return false;
+        auto field=sc->data.find(fn->effect_field);
+        if(field==sc->data.end()||field->second.type!="int"||field->second.constant||!field->second.v->is_integer())return false;
+        size_t dst=binding_reg(&field->second),src;
+        // Only a literal RHS is accepted: no additional reads, calls or side effects.
+        cpp_int value;if(!literal(fn->expression,value))return false;src=reg(std::move(value));
+        Op op;if(fn->effect_operator=="+=")op=Op::Add;else if(fn->effect_operator=="-=")op=Op::Sub;else if(fn->effect_operator=="*=")op=Op::Mul;else if(fn->effect_operator=="=")op=Op::Move;else return false;
+        code.push_back({op,dst,op==Op::Move?src:dst,src});return true;
     }
     bool statement(R n){
         if(!n)return false;if(n->k()=="pass")return true;
         if(n->k()=="for"||n->k()=="while")return compile_loop(n,false);
+        if(n->k()=="each")return compile_each(n,false);
+        if(n->k()=="jump"&&n->t=="return"){
+            if(n->a().size()>1)return false;
+            if(n->a().empty()||(n->a()[0]->k()=="literal"&&n->a()[0]->t=="VOID")){
+                code.push_back({Op::ReturnValue,0,0});return true;
+            }
+            auto v=n->a()[0];auto t=expr_type(v);size_t id;
+            if(t=="int"&&expression(v,id)){code.push_back({Op::ReturnValue,1,id});return true;}
+            if(t=="bool"&&bool_expression(v,id)){code.push_back({Op::ReturnValue,2,id});return true;}
+            if(t=="float"&&float_expression(v,id)){code.push_back({Op::ReturnValue,3,id});return true;}
+            if(t=="string"&&string_expression(v,id)){code.push_back({Op::ReturnValue,4,id});return true;}
+            return false;
+        }
+        if(n->k()=="jump"&&(n->t=="break"||n->t=="continue")){
+            for(auto it=loop_controls.rbegin();it!=loop_controls.rend();++it){
+                if(!n->u.empty()&&it->kind!=n->u)continue;
+                auto& pending=n->t=="break"?it->breaks:it->continues;
+                pending.push_back(code.size());code.push_back({Op::Jump,0});return true;
+            }
+            // A targeted exit can cross an unsupported enclosing loop; let
+            // the generic engine propagate that signal instead of guessing.
+            return false;
+        }
+
         if(n->k()=="if"){
             vector<size_t> ends;
             for(size_t i=0;i<n->a().size();i+=2){
                 vector<size_t> branches;bool test=bool(n->a()[i]);if(test&&!false_branches(n->a()[i],branches))return false;
                 for(auto& st:n->a()[i+1]->a())if(!statement(st))return false;
-                if(test){ends.push_back(code.size());code.push_back({Op::Jump,0});for(auto branch:branches)code[branch].d=code.size();}
+                if(test){if(i+2<n->a().size()){ends.push_back(code.size());code.push_back({Op::Jump,0});}for(auto branch:branches)code[branch].d=code.size();}
             }
             for(size_t j:ends)code[j].d=code.size();return true;
         }
         if(n->k()=="expr"&&n->a().size()==1){
-            auto e=n->a()[0];if(e->k()!="call"||e->a().size()!=2)return false;
+            auto e=n->a()[0];if(e->k()=="call"&&e->a().size()==1)return inline_method(e);if(e->k()!="call"||e->a().size()!=2)return false;
             auto fn=e->a()[0];if(fn->k()!="attr"||(fn->t!="append"&&fn->t!="add")||fn->a().size()!=1||fn->a()[0]->k()!="name")return false;
             size_t c,src;if(!resolve_collection(fn->a()[0]->t,c))return false;
             if(collections[c]->type_id==LVSId::List&&fn->t=="append"&&expr_type(e->a()[1])=="string"){
@@ -370,7 +622,11 @@ struct Plan {
             }
             if(!expression(e->a()[1],src))return false;
             if(collections[c]->type_id==LVSId::List&&fn->t=="append"){if(!require_sequence_kind(c,1))return false;code.push_back({Op::ListAppendInt,c,src});}
-            else if(collections[c]->type_id==LVSId::Set)code.push_back({Op::SetAddInt,c,src});else return false;return true;
+            else if(collections[c]->type_id==LVSId::Set){
+                auto typed=dynamic_cast<const LVSTypedSet*>(collections[c].get());
+                if(typed&&typed->element_type!="int"&&typed->element_type!="any")return false;
+                code.push_back({Op::SetAddInt,c,src});
+            }else return false;return true;
         }
         if(n->k()=="assign"&&n->t=="="&&n->a().size()==2&&n->a()[0]->k()=="index"){
             auto lhs=n->a()[0];if(lhs->a().size()!=2||lhs->a()[0]->k()!="name")return false;
@@ -414,48 +670,139 @@ struct Plan {
     bool compile_loop(R n,bool outer){
         bool isfor=n->k()=="for";
         if(!isfor&&n->k()!="while")return false;
+        vector<LocalSlot> counter_scope;
         if(isfor){
             auto d=n->a()[0];cpp_int start;
-            if(d->names!=vector<string>{"int"}||d->a().size()!=1||!literal(d->a()[0],start))return false;
-            if(!outer&&(slots.count(d->t)||string_slots.count(d->t)||lookup(d->t)))return false;
-            if(outer)slots.emplace(d->t,reg(std::move(start)));
-            else {auto src=reg(std::move(start)),dst=reg();slots.emplace(d->t,dst);code.push_back({Op::Move,dst,src});}
+            if(d->names!=vector<string>{"int"}||d->a().size()!=1)return false;
+            if(literal(d->a()[0],start)){
+                hide_local(d->t,counter_scope);
+                if(outer)slots.emplace(d->t,reg(std::move(start)));
+                else {auto src=reg(std::move(start)),dst=reg();slots.emplace(d->t,dst);code.push_back({Op::Move,dst,src});}
+            }else{
+                size_t src;if(!expression(d->a()[0],src))return false;
+                hide_local(d->t,counter_scope);auto dst=reg();slots.emplace(d->t,dst);
+                code.push_back({Op::Move,dst,src});
+            }
         }
         size_t top=code.size();vector<size_t> branches;
         if(!false_branches(n->a()[isfor?1:0],branches))return false;
-        vector<string> locals;
+        loop_controls.push_back({isfor?"for":"while",{},{}});
+        set<string> declared;
+        vector<LocalSlot> locals;
         for(auto& st:n->a()[isfor?3:1]->a()){
             if(st->k()=="decl"){
-                if(st->a().size()!=1||slots.count(st->t)||string_slots.count(st->t)||lookup(st->t)||has(locals,st->t))return false;
+                if(st->a().size()!=1||!declared.insert(st->t).second)return false;
                 size_t src;
                 if(st->names==vector<string>{"int"}){
                     size_t first_reg=regs.size(),first=code.size();
                     if(!expression(st->a()[0],src))return false;
+                    hide_local(st->t,locals);
                     if(src>=first_reg&&code.size()>first&&code.back().d==src&&!bindings[src])slots.emplace(st->t,src);
                     else {auto dst=reg();slots.emplace(st->t,dst);code.push_back({Op::Move,dst,src});}
                 }
-                else if(st->names==vector<string>{"string"}||st->names==vector<string>{"str"}){if(!string_expression(st->a()[0],src))return false;auto dst=strreg();string_slots.emplace(st->t,dst);code.push_back({Op::StrMove,dst,src});}
-                else return false;locals.push_back(st->t);
+                else if(st->names==vector<string>{"string"}||st->names==vector<string>{"str"}){
+                    const auto first_reg=strings.size(),first=code.size();
+                    if(!string_expression(st->a()[0],src))return false;
+                    hide_local(st->t,locals);
+                    // A fresh string computation already has a private slot.
+                    // A literal or existing binding must still be copied.
+                    if(src>=first_reg&&code.size()>first&&code.back().d==src&&!string_bindings[src]){
+                        const auto op=code.back().op;
+                        if(op==Op::StrConcat||op==Op::StrClear||op==Op::StrAppendInt||op==Op::StrAppendFloat||op==Op::StrAppendBool){
+                            string_slots.emplace(st->t,src);continue;
+                        }
+                    }
+                    auto dst=strreg();string_slots.emplace(st->t,dst);code.push_back({Op::StrMove,dst,src});
+                }else if(st->names==vector<string>{"float"}){
+                    if(!float_expression(st->a()[0],src))return false;
+                    hide_local(st->t,locals);auto dst=freg();float_slots.emplace(st->t,dst);code.push_back({Op::FloatMove,dst,src,src});
+                }else if(st->names==vector<string>{"bool"}){
+                    if(!bool_expression(st->a()[0],src))return false;
+                    hide_local(st->t,locals);auto dst=breg();bool_slots.emplace(st->t,dst);code.push_back({Op::BoolMove,dst,src});
+                }else return false;
             }else if(!statement(st))return false;
         }
         // Body declarations are not in scope in the for update expression.
-        for(const auto& name:locals){slots.erase(name);string_slots.erase(name);}
+        restore_locals(locals);
+        // A for-continue must execute the update, unlike a while-continue.
+        size_t update=code.size();
         if(isfor&&!statement(n->a()[2]))return false;
-        // Fuse the final integer increment and the back-edge, retaining the
-        // original jump slot so existing branch targets remain valid.
-        if(isfor&&!code.empty()&&code.back().op==Op::Add){auto& last=code.back();last.op=code[top].op==Op::Less?Op::AddLoopLess:Op::AddJump;last.c=static_cast<uint32_t>(top);}
+        // Retain original instruction positions for all patched jump targets.
+        // Only fuse an actual body/update add, never a condition instruction.
+        if(code.size()>top&&code.back().op==Op::Add&&(!isfor||code.size()>update)){
+            auto& last=code.back();
+            last.op=code[top].op==Op::Less?Op::AddLoopLess:Op::AddJump;
+            last.c=static_cast<uint32_t>(top);
+        }
         code.push_back({Op::Jump,top});
         for(auto branch:branches)code[branch].d=static_cast<uint32_t>(code.size());
-        if(!outer&&isfor)slots.erase(n->a()[0]->t);
+        for(auto jump:loop_controls.back().breaks)code[jump].d=static_cast<uint32_t>(code.size());
+        for(auto jump:loop_controls.back().continues)code[jump].d=static_cast<uint32_t>(isfor?update:top);
+        loop_controls.pop_back();
+        restore_locals(counter_scope);
         return true;
     }
-    bool compile(R n){if(!compile_loop(n,true))return false;code.push_back({Op::Halt});
+    static bool writes_name(const R& n,const string& name){
+        if(!n)return false;
+        if(n->k()=="assign"&&!n->a().empty()&&n->a()[0]->k()=="name"&&n->a()[0]->t==name)return true;
+        for(const auto& child:n->a())if(writes_name(child,name))return true;
+        return false;
+    }
+    bool compile_each(R n,bool outer=true){
+        if(n->a().size()!=3||n->a()[1]->k()!="name")return false;
+        auto d=n->a()[0];auto name=n->a()[1]->t;
+        if(lexical_locals.count(name)||slots.count(name)||string_slots.count(name))return false;
+        auto serial=to_string(snapshot_serial++);const string snapshot="\001snapshot"+serial,counter="\001counter"+serial;
+        auto b=lookup(name);if(!b)return false;
+        size_t length=0;auto entry_type=d->names;
+        if(outer&&b->v->type_id==LVSId::String&&(entry_type==vector<string>{"string"}||entry_type==vector<string>{"str"}||entry_type==vector<string>{"char"}||entry_type==vector<string>{"any"})){
+            if(entry_type==vector<string>{"char"}&&writes_name(n->a()[2],d->t))return false;
+            entry_type={"string"};
+            length=string_group_count(b->v->sread());string_slots.emplace(snapshot,strreg(b->v->sread()));
+        }else{
+            size_t c;if(!resolve_collection(name,c))return false;
+            if(!outer)nested_snapshot_sources.push_back(c);
+            auto v=collections[c];if(v->type_id!=LVSId::List&&v->type_id!=LVSId::Tuple&&v->type_id!=LVSId::Set)return false;
+            unsigned char kind=entry_type==vector<string>{"int"}?1:(entry_type==vector<string>{"string"}||entry_type==vector<string>{"str"})?2:0;
+            if(v->type_id==LVSId::Set){
+                if(!outer)return false;
+                for(const auto& item:clvs_sequence(v)){
+                    unsigned char t=item->is_integer()?1:item->type_id==LVSId::String?2:0;
+                    if(!t||(kind&&kind!=t))return false;kind=t;
+                }
+            }else if(entry_type==vector<string>{"any"})kind=sequence_kinds[c];
+            if(entry_type==vector<string>{"any"}&&kind)entry_type={kind==1?"int":"string"};
+            if(!kind||entry_type==vector<string>{"char"}||!require_sequence_kind(c,kind))return false;
+            // Snapshot even if the body mutates the source.
+            auto copy=v->type_id==LVSId::Set?clvs_runtime_sequence(clvs_sequence(v).copy(),"lst"):v->clone();
+            length=clvs_collection_size(copy);auto id=collections.size();
+            collections.push_back(copy);packed_tables.push_back(nullptr);
+            packed_lists.push_back(clvs_native_list(copy));packed_tuples.push_back(clvs_native_tuple(copy));
+            sequence_kinds.push_back(kind);collection_slots.emplace(snapshot,id);
+        }
+        if(length>static_cast<size_t>(INT64_MAX))return false;
+        auto make=[](string kind,string t,vector<R> children={},vector<string> names={}){
+            auto r=make_shared<Recipe>();r->kind=std::move(kind);r->t=std::move(t);r->children=std::move(children);r->names=std::move(names);return r;};
+        auto index=make("name",counter);
+        auto init=make("decl",counter,{make("num","0")},{"int"});
+        auto cond=make("bin","<",{index,make("num",to_string(length))});
+        auto update=make("assign","+=",{index,make("num","1")});
+        auto entry=make("decl",d->t,{make("index","",{make("name",snapshot),index})},entry_type);
+        auto body=make("block","",n->a()[2]->a());body->children.insert(body->children.begin(),entry);
+        bool ok=compile_loop(make("for","",{init,cond,update,body}),outer);
+        collection_slots.erase(snapshot);string_slots.erase(snapshot);return ok;
+    }
+    bool compile(R n){if(!(n->k()=="each"?compile_each(n):compile_loop(n,true)))return false;code.push_back({Op::Halt});
+        for(auto c:nested_snapshot_sources)for(const auto& i:code){
+            if((i.op==Op::ListSetInt||i.op==Op::ListSetString||i.op==Op::ListAppendInt||i.op==Op::ListAppendString)&&i.d==c)return false;
+            if(i.op==Op::ListGetAddHint&&i.a==c)return false;
+        }
         if(!strings.empty()){
             vector<unsigned char> written(strings.size(),0);
             for(const auto& i:code)switch(i.op){
                 case Op::StrMove:case Op::StrConcat:case Op::StrTrim:case Op::StrLTrim:case Op::StrRTrim:
                 case Op::StrUpper:case Op::StrLower:case Op::StrCapitalize:case Op::StrSwapcase:case Op::StrReplace:
-                case Op::StrEncode64:case Op::StrEncode64Url:case Op::StrEncodeHex:case Op::ListGetString:case Op::StrGetChar:written[i.d]=1;break;
+                case Op::StrEncode64:case Op::StrEncode64Url:case Op::StrEncodeHex:case Op::ListGetString:case Op::StrGetChar:case Op::StrClear:case Op::StrAppendInt:case Op::StrAppendFloat:case Op::StrAppendBool:written[i.d]=1;break;
                 default:break;
             }
             for(auto& i:code)if((i.op==Op::StrEq||i.op==Op::StrNe)&&!written[i.a]&&!written[i.b]){
@@ -465,6 +812,9 @@ struct Plan {
         }
         return true;
     }
+#if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif
     static int compare(const Reg& a,const Reg& b){
         if(!a.wide()&&!b.wide())return a.small.value<b.small.value?-1:a.small.value>b.small.value?1:0;
         auto x=a.value(),y=b.value();return x<y?-1:x>y?1:0;
@@ -502,20 +852,25 @@ struct Plan {
         else if(op==Op::BitAnd)dest.set(cpp_int(x&y));else if(op==Op::BitOr)dest.set(cpp_int(x|y));else if(op==Op::BitXor)dest.set(cpp_int(x^y));
         else {if(y==0)throw Error("ZeroDivisionError: division by zero");cpp_int q=x/y,r=x%y;if(r!=0&&((r<0)!=(y<0))){--q;r+=y;}dest.set(op==Op::Mod?r:q);}
     }
-    void execute_string(const Instruction& ins){
+    LUMINO_HOT void execute_string(const Instruction& ins){
         auto& dst=strings[ins.d].value;
         const auto& src=strings[ins.a].value;
         switch(ins.op){
-        case Op::StrMove:if(ins.d!=ins.a)dst=src;break;
+        case Op::StrMove:
+            if(ins.d==ins.a||dst==src)return;
+            dst=src;string_written(ins.d,string_indexes[ins.a].length);return;
         case Op::StrEncode64:case Op::StrEncode64Url:
             smanip_impl::encode_base64_text(src,dst,ins.op==Op::StrEncode64Url);break;
         case Op::StrEncodeHex:smanip_impl::encode_hex_text(src,dst);break;
         case Op::StrConcat:{
             const auto& rhs=strings[ins.b].value;
+            // Cache the count before changing the strings: dst may alias
+            // either input (including self-concatenation).
+            const auto length=string_indexes[ins.a].concat_length(src,rhs,string_indexes[ins.b]);
             if(ins.d==ins.a)dst.append(rhs);
             else if(ins.d==ins.b){auto temp=src+rhs;dst=std::move(temp);}
             else {dst.assign(src);dst.append(rhs);}
-            break;
+            string_written(ins.d,length);return;
         }
         case Op::StrTrim:case Op::StrLTrim:case Op::StrRTrim:{
             size_t p=ins.op==Op::StrRTrim?0:src.find_first_not_of(" \t\r\n");
@@ -540,7 +895,7 @@ struct Plan {
             dst=src;for(char& c:dst){unsigned char v=static_cast<unsigned char>(c);c=smanip_impl::up(v)?smanip_impl::lower(v):smanip_impl::upper(v);}break;
         default:throw Error("invalid string VM opcode");
         }
-        string_dirty[ins.d]=1;
+        string_written(ins.d);
     }
     void flush(){
         for(size_t i=0;i<regs.size();++i)if(bindings[i]&&dirty[i])bindings[i]->v=integer(regs[i].value());
@@ -548,12 +903,22 @@ struct Plan {
         for(size_t i=0;i<floats.size();++i)if(float_bindings[i]&&float_dirty[i])float_bindings[i]->v=num(floats[i].value);
         for(size_t i=0;i<bools.size();++i)if(bool_bindings[i]&&bool_dirty[i])bool_bindings[i]->v=make_lumino_bool(bools[i].value);
     }
+    void capture_return(const Instruction& ins){
+        switch(ins.d){
+            case 0:returned=val();break;
+            case 1:returned=box_int(regs[ins.a]);break;
+            case 2:returned=make_lumino_bool(bools[ins.a].value);break;
+            case 3:returned=num(floats[ins.a].value);break;
+            case 4:returned=text(strings[ins.a].value);break;
+            default:throw Error("invalid typed LVM return");
+        }
+    }
     bool tight_executed=false;
     // A checked native kernel for the common four-operation counted-loop shape.
     // The accumulator and counter stay in machine registers. If arithmetic
     // overflows, commit only completed iterations and resume at the exact
     // arithmetic instruction using the normal arbitrary-precision LVM.
-    template<Op O,int SourceMode>
+    template<Op O,int SourceMode,bool Controlled>
     bool tight_integer(const Instruction& body,const Instruction& inc,int64_t bound,size_t& pc){
 #if defined(__GNUC__) || defined(__clang__)
         auto counter=regs[inc.d].small.value,acc=regs[body.d].small.value;
@@ -578,6 +943,7 @@ struct Plan {
 #endif
         bool overflow=false;
         while(counter<bound){
+            if constexpr(Controlled){if((counter&255)==0)task_control::poll();}
             int64_t operand=SourceMode==1?counter:SourceMode==2?acc:source,result;
             if constexpr(O==Op::Add)overflow=__builtin_add_overflow(acc,operand,&result);
             else if constexpr(O==Op::Sub)overflow=__builtin_sub_overflow(acc,operand,&result);
@@ -593,17 +959,18 @@ struct Plan {
         return false;
 #endif
     }
-    template<Op O>
+    template<Op O,bool Controlled>
     bool tight_integer_dispatch(const Instruction& body,const Instruction& inc,int64_t bound,size_t& pc){
-        if(body.b==inc.d)return tight_integer<O,1>(body,inc,bound,pc);
-        if(body.b==body.d)return tight_integer<O,2>(body,inc,bound,pc);
-        return tight_integer<O,0>(body,inc,bound,pc);
+        if(body.b==inc.d)return tight_integer<O,1,Controlled>(body,inc,bound,pc);
+        if(body.b==body.d)return tight_integer<O,2,Controlled>(body,inc,bound,pc);
+        return tight_integer<O,0,Controlled>(body,inc,bound,pc);
     }
-    template<Op O>
+    template<Op O,bool Controlled>
     bool tight_float(const Instruction& body,const Instruction& inc,int64_t bound){
         auto counter=regs[inc.d].small.value;const auto initial=counter;
         double acc=floats[body.d].value,source=floats[body.b].value;
         while(counter<bound){
+            if constexpr(Controlled){if((counter&255)==0)task_control::poll();}
             double v=body.b==body.d?acc:source;
             if constexpr(O==Op::FloatAdd)acc+=v;
             else if constexpr(O==Op::FloatSub)acc-=v;
@@ -613,6 +980,7 @@ struct Plan {
         if(counter!=initial){floats[body.d].value=acc;regs[inc.d].small.value=counter;float_dirty[body.d]=dirty[inc.d]=1;}
         tight_executed=true;return true;
     }
+    template<bool Controlled>
     bool try_tight_loop(size_t& pc){
         if(code.size()!=5)return false;
         const auto& cond=code[0];const auto& body=code[1];const auto& inc=code[2];
@@ -620,26 +988,80 @@ struct Plan {
         if(regs[inc.d].wide()||regs[cond.b].wide()||regs[inc.b].wide()||regs[inc.b].small.value!=1)return false;
         if(body.d!=body.a)return false;
         auto bound=regs[cond.b].small.value;
-        if(body.op==Op::FloatAdd)return tight_float<Op::FloatAdd>(body,inc,bound);
-        if(body.op==Op::FloatSub)return tight_float<Op::FloatSub>(body,inc,bound);
-        if(body.op==Op::FloatMul)return tight_float<Op::FloatMul>(body,inc,bound);
+        if(body.op==Op::FloatAdd)return tight_float<Op::FloatAdd,Controlled>(body,inc,bound);
+        if(body.op==Op::FloatSub)return tight_float<Op::FloatSub,Controlled>(body,inc,bound);
+        if(body.op==Op::FloatMul)return tight_float<Op::FloatMul,Controlled>(body,inc,bound);
         if(body.op!=Op::Add&&body.op!=Op::Sub&&body.op!=Op::Mul)return false;
         if(body.d==inc.d||body.d==cond.b||body.d==inc.b||regs[body.d].wide()||regs[body.b].wide())return false;
-        if(body.op==Op::Add)return tight_integer_dispatch<Op::Add>(body,inc,bound,pc);
-        if(body.op==Op::Sub)return tight_integer_dispatch<Op::Sub>(body,inc,bound,pc);
-        return tight_integer_dispatch<Op::Mul>(body,inc,bound,pc);
+        if(body.op==Op::Add)return tight_integer_dispatch<Op::Add,Controlled>(body,inc,bound,pc);
+        if(body.op==Op::Sub)return tight_integer_dispatch<Op::Sub,Controlled>(body,inc,bound,pc);
+        return tight_integer_dispatch<Op::Mul,Controlled>(body,inc,bound,pc);
     }
-    bool execute_small(size_t& pc){
+    // General checked strided accumulation kernel. It accepts both signed
+    // directions and inclusive/exclusive bounds, including an initializer
+    // evaluated into a register before the loop. Never skips iterations;
+    // overflow resumes at the exact arithmetic/update opcode.
+    template<bool Controlled>
+    bool try_strided_loop(size_t& pc){
+#if defined(__GNUC__) || defined(__clang__)
+        if(code.size()!=5&&code.size()!=6)return false;
+        size_t top=code.size()-5;
+        const auto& test=code[top];const auto& body=code[top+1];const auto& inc=code[top+2];
+        if(test.op!=Op::Less&&test.op!=Op::LessEq&&test.op!=Op::Greater&&test.op!=Op::GreaterEq)return false;
+        if(test.d!=top+4||code[top+3].op!=Op::Jump||code[top+3].d!=top||code[top+4].op!=Op::Halt)return false;
+        if(inc.op!=Op::Add&&inc.op!=Op::Sub&&inc.op!=Op::AddJump&&inc.op!=Op::AddLoopLess)return false;
+        if((inc.op==Op::AddJump||inc.op==Op::AddLoopLess)&&inc.c!=top)return false;
+        if(inc.d!=inc.a||inc.d!=test.a||inc.b==inc.d||test.b==inc.d||body.d!=body.a||
+            body.d==inc.d||body.d==test.b||body.d==inc.b)return false;
+        if(body.op!=Op::Add&&body.op!=Op::Sub&&body.op!=Op::Mul)return false;
+        if(top&&(code[0].op!=Op::Move||code[0].d!=inc.d))return false;
+        if(regs[inc.d].wide()||regs[inc.b].wide()||regs[test.b].wide()||regs[body.d].wide()||regs[body.b].wide()||
+            (top&&regs[code[0].a].wide()))return false;
+        int64_t step=regs[inc.b].small.value;
+        if(inc.op==Op::Sub){if(step==INT64_MIN)return false;step=-step;}
+        bool up=test.op==Op::Less||test.op==Op::LessEq;
+        if((up&&step<=0)||(!up&&step>=0))return false;
+        int64_t counter=top?regs[code[0].a].small.value:regs[inc.d].small.value;
+        int64_t bound=regs[test.b].small.value,acc=regs[body.d].small.value,source=regs[body.b].small.value;
+        bool inclusive=test.op==Op::LessEq||test.op==Op::GreaterEq;
+        auto sync=[&]{regs[inc.d].set(counter);regs[body.d].set(acc);dirty[inc.d]=dirty[body.d]=1;};
+        auto pending=[&]{return up?(inclusive?counter<=bound:counter<bound):(inclusive?counter>=bound:counter>bound);};
+        uint64_t ticks=0;
+        try{
+            while(pending()){
+                if constexpr(Controlled){if((ticks++&255)==0)task_control::poll();}
+                int64_t rhs=body.b==inc.d?counter:body.b==body.d?acc:source,result;
+                bool overflow=body.op==Op::Add?__builtin_add_overflow(acc,rhs,&result):
+                    body.op==Op::Sub?__builtin_sub_overflow(acc,rhs,&result):__builtin_mul_overflow(acc,rhs,&result);
+                if(overflow){sync();pc=top+1;tight_executed=true;return false;}
+                acc=result;
+                if(__builtin_add_overflow(counter,step,&result)){sync();pc=top+2;tight_executed=true;return false;}
+                counter=result;
+            }
+        }catch(...){sync();throw;}
+        sync();tight_executed=true;return true;
+#else
+        return false;
+#endif
+    }
+    template<bool Controlled>
+    LUMINO_HOT bool execute_small(size_t& pc){
 #if defined(__GNUC__) || defined(__clang__)
         if(pc!=0)return false;
         for(auto& r:regs)if(r.wide())return false;
         for(const auto& i:code)switch(i.op){
         case Op::Move:case Op::Add:case Op::Sub:case Op::Mul:case Op::AddJump:case Op::AddLoopLess:case Op::Nop:case Op::Mod:case Op::FloorDiv:case Op::BitAnd:case Op::BitOr:case Op::BitXor:
-        case Op::Less:case Op::LessEq:case Op::Greater:case Op::GreaterEq:case Op::Eq:case Op::Ne:case Op::Jump:case Op::Halt:
-        case Op::BoolMove:case Op::BoolNot:case Op::BoolFalseJump:case Op::BoolTrueJump:break;
+        case Op::Less:case Op::LessEq:case Op::Greater:case Op::GreaterEq:case Op::Eq:case Op::Ne:case Op::Jump:case Op::Halt:case Op::ReturnValue:
+        case Op::BoolMove:case Op::BoolNot:case Op::BoolFalseJump:case Op::BoolTrueJump:
+        case Op::IntToFloat:case Op::MathUnary:
+        case Op::FloatMove:case Op::FloatAdd:case Op::FloatSub:case Op::FloatMul:case Op::FloatDiv:case Op::FloatNeg:
+        case Op::FloatLess:case Op::FloatLessEq:case Op::FloatGreater:case Op::FloatGreaterEq:case Op::FloatEq:case Op::FloatNe:
+        case Op::MixedCompare:case Op::RatioII:case Op::RatioIF:case Op::RatioFI:break;
+        case Op::StrMove:case Op::StrConcat:case Op::StrClear:case Op::StrAppendInt:
+        case Op::StrAppendFloat:case Op::StrAppendBool:case Op::StrLen:case Op::StrEq:case Op::StrNe:break;
         case Op::ListGetAddHint:case Op::ListGetInt:if(!(packed_lists[i.a]&&packed_lists[i.a]->packed)&&!(packed_tuples[i.a]&&packed_tuples[i.a]->packed))return false;break;
         case Op::ListSetInt:case Op::ListAppendInt:if(!packed_lists[i.d]||!packed_lists[i.d]->packed)return false;break;
-        case Op::DictGetAddHint:case Op::DictGetNumeric:case Op::SetContainsInt:case Op::SetNotContainsInt:if(!packed_tables[i.a]||!packed_tables[i.a]->packed)return false;break;
+        case Op::DictGetAddHint:case Op::DictGetNumeric:case Op::DictContainsInt:case Op::DictNotContainsInt:case Op::SetContainsInt:case Op::SetNotContainsInt:if(!packed_tables[i.a]||!packed_tables[i.a]->packed)return false;break;
         case Op::DictSetNumeric:case Op::SetAddInt:if(!packed_tables[i.d]||!packed_tables[i.d]->packed)return false;break;
         default:return false;}
         vector<int64_t> values;values.reserve(regs.size());for(auto& r:regs)values.push_back(r.small.value);
@@ -655,9 +1077,10 @@ struct Plan {
         auto sync=[&](){for(size_t j=0;j<regs.size();++j){if(bindings[j]&&regs[j].small.value!=values[j])dirty[j]=1;regs[j].small.value=values[j];}};
         auto write=[&](size_t j,int64_t v){values[j]=v;};
         auto index=[&](int64_t j,size_t n,size_t& pos){if(j<0)j+=static_cast<int64_t>(n);if(j<0||static_cast<uint64_t>(j)>=n)return false;pos=static_cast<size_t>(j);return true;};
-        try{for(;;){size_t cur=pc;const auto& i=code[pc++];int64_t x,y,r;size_t pos;
+        try{for(;;){if constexpr(Controlled)task_control::tick();size_t cur=pc;const auto& i=code[pc++];int64_t x,y,r;size_t pos;
             switch(i.op){
             case Op::Halt:sync();return true;
+            case Op::ReturnValue:sync();capture_return(i);return true;
             case Op::Jump:pc=i.d;break;
             case Op::Move:write(i.d,values[i.a]);break;
             case Op::Add:if(__builtin_add_overflow(values[i.a],values[i.b],&r)){sync();pc=cur;return false;}write(i.d,r);break;
@@ -680,16 +1103,57 @@ struct Plan {
             case Op::Less:if(values[i.a]>=values[i.b])pc=i.d;break;case Op::LessEq:if(values[i.a]>values[i.b])pc=i.d;break;
             case Op::Greater:if(values[i.a]<=values[i.b])pc=i.d;break;case Op::GreaterEq:if(values[i.a]<values[i.b])pc=i.d;break;
             case Op::Eq:if(values[i.a]!=values[i.b])pc=i.d;break;case Op::Ne:if(values[i.a]==values[i.b])pc=i.d;break;
+            case Op::IntToFloat:floats[i.d].value=static_cast<double>(values[i.a]);float_dirty[i.d]=1;break;
+            case Op::MathUnary:floats[i.d].value=math_functions[i.c](floats[i.a].value);float_dirty[i.d]=1;break;
+            case Op::FloatMove:floats[i.d].value=floats[i.a].value;float_dirty[i.d]=1;break;
+            case Op::FloatAdd:floats[i.d].value=floats[i.a].value+floats[i.b].value;float_dirty[i.d]=1;break;
+            case Op::FloatSub:floats[i.d].value=floats[i.a].value-floats[i.b].value;float_dirty[i.d]=1;break;
+            case Op::FloatMul:floats[i.d].value=floats[i.a].value*floats[i.b].value;float_dirty[i.d]=1;break;
+            case Op::FloatNeg:floats[i.d].value=-floats[i.a].value;float_dirty[i.d]=1;break;
+            case Op::FloatDiv:{
+                double a=floats[i.a].value,b=floats[i.b].value;
+                if(b==0.0)throw Error("ZeroDivisionError: division by zero");
+                floats[i.d].value=a/b;float_dirty[i.d]=1;break;
+            }
+            case Op::RatioII:case Op::RatioIF:case Op::RatioFI:{
+                bool xi=i.op!=Op::RatioFI,yi=i.op!=Op::RatioIF;
+                auto exact=[](int64_t n){return n>=-9007199254740992LL&&n<=9007199254740992LL;};
+                if((xi&&!exact(values[i.a]))||(yi&&!exact(values[i.b]))){sync();pc=cur;return false;}
+                double a=xi?static_cast<double>(values[i.a]):floats[i.a].value;
+                double b=yi?static_cast<double>(values[i.b]):floats[i.b].value;
+                if(b==0.0)throw Error("ZeroDivisionError: division by zero");
+                floats[i.d].value=a/b;float_dirty[i.d]=1;break;
+            }
+            case Op::FloatLess:case Op::FloatLessEq:case Op::FloatGreater:case Op::FloatGreaterEq:case Op::FloatEq:case Op::FloatNe:{
+                double a=floats[i.a].value,b=floats[i.b].value;
+                if(!std::isfinite(a)||!std::isfinite(b))throw Error("NCV comparing");
+                bool yes=i.op==Op::FloatLess?a<b:i.op==Op::FloatLessEq?!(b<a):i.op==Op::FloatGreater?b<a:i.op==Op::FloatGreaterEq?!(a<b):i.op==Op::FloatEq?a==b:a!=b;
+                if(!yes)pc=i.d;break;
+            }
+            case Op::MixedCompare:{
+                int c=compare_int_float(values[i.a],floats[i.b].value);
+                if(i.c&8)c=-c;
+                unsigned k=i.c&7;bool yes=k==0?c<0:k==1?c<=0:k==2?c>0:k==3?c>=0:k==4?c==0:c!=0;
+                if(!yes)pc=i.d;break;
+            }
             case Op::BoolMove:case Op::BoolNot:bools[i.d].value=i.op==Op::BoolMove?bools[i.a].value:!bools[i.a].value;bool_dirty[i.d]=1;break;
             case Op::BoolFalseJump:if(!bools[i.a].value)pc=i.d;break;case Op::BoolTrueJump:if(bools[i.a].value)pc=i.d;break;
+            case Op::StrMove:case Op::StrConcat:execute_string(i);break;
+            case Op::StrClear:strings[i.d].value.clear();string_written(i.d,0);break;
+            case Op::StrAppendInt:{auto old=strings[i.d].value.size();append_small_int(strings[i.d].value,values[i.a]);string_ascii_appended(i.d,old);break;}
+            case Op::StrAppendFloat:{auto old=strings[i.d].value.size();strings[i.d].value+=float_text(floats[i.a].value);string_ascii_appended(i.d,old);break;}
+            case Op::StrAppendBool:{auto old=strings[i.d].value.size();strings[i.d].value+=bools[i.a].value?"TRUE":"FALSE";string_ascii_appended(i.d,old);break;}
+            case Op::StrLen:write(i.d,static_cast<int64_t>(string_length(i.a)));break;
+            case Op::StrEq:if(strings[i.a].value!=strings[i.b].value)pc=i.d;break;
+            case Op::StrNe:if(strings[i.a].value==strings[i.b].value)pc=i.d;break;
             case Op::ListGetAddHint:{auto l=packed_lists[i.a];if(!l||!index(values[i.b],l->native_values.size(),pos)){sync();pc=cur;return false;}
-                auto old=l->native_values[pos];const auto& add=code[pc];auto rhs=add.b==i.d?old:values[add.b];
+                auto old=l->native_values.get(pos);const auto& add=code[pc];auto rhs=add.b==i.d?old:values[add.b];
                 if(__builtin_add_overflow(old,rhs,&r)){sync();pc=cur;return false;}
-                write(i.d,old);write(add.d,r);l->native_values[pos]=r;pc+=2;
+                write(i.d,old);write(add.d,r);l->native_values.set(pos,r);pc+=2;
                 if(pc<code.size()&&code[pc].op==Op::ListGetInt&&code[pc].a==i.a&&code[pc].b==i.b){write(code[pc].d,r);++pc;}
                 break;}
-            case Op::ListGetInt:{auto l=packed_lists[i.a];auto t=packed_tuples[i.a];size_t n=l?l->native_values.size():t->native_length;if(!index(values[i.b],n,pos)){sync();pc=cur;return false;}write(i.d,l?l->native_values[pos]:t->native_values[pos]);break;}
-            case Op::ListSetInt:{auto l=packed_lists[i.d];if(!index(values[i.a],l->native_values.size(),pos)){sync();pc=cur;return false;}l->native_values[pos]=values[i.b];break;}
+            case Op::ListGetInt:{auto l=packed_lists[i.a];auto t=packed_tuples[i.a];size_t n=l?l->native_values.size():t->native_length;if(!index(values[i.b],n,pos)){sync();pc=cur;return false;}write(i.d,l?l->native_values.get(pos):t->native_values.get(pos));break;}
+            case Op::ListSetInt:{auto l=packed_lists[i.d];if(!index(values[i.a],l->native_values.size(),pos)){sync();pc=cur;return false;}l->native_values.set(pos,values[i.b]);break;}
             case Op::ListAppendInt:packed_lists[i.d]->native_values.push_back(values[i.a]);break;
             case Op::DictGetAddHint:{
                 auto p=packed_tables[i.a]->value_ptr(values[i.b]);if(!p){sync();pc=cur;return false;}
@@ -702,7 +1166,7 @@ struct Plan {
             case Op::DictGetNumeric:{auto p=packed_tables[i.a];if(!p->get(values[i.b],r)){sync();pc=cur;return false;}write(i.d,r);break;}
             case Op::DictSetNumeric:packed_tables[i.d]->put(values[i.a],values[i.b]);break;
             case Op::SetAddInt:packed_tables[i.d]->put(values[i.a],0);break;
-            case Op::SetContainsInt:case Op::SetNotContainsInt:{bool yes=packed_tables[i.a]->contains_key(values[i.b]);if(yes!=(i.op==Op::SetContainsInt))pc=i.d;break;}
+            case Op::DictContainsInt:case Op::DictNotContainsInt:case Op::SetContainsInt:case Op::SetNotContainsInt:{bool yes=packed_tables[i.a]->contains_key(values[i.b]);if(yes!=(i.op==Op::SetContainsInt||i.op==Op::DictContainsInt))pc=i.d;break;}
             default:sync();pc=cur;return false;
             }
         }}catch(...){sync();throw;}
@@ -710,9 +1174,12 @@ struct Plan {
         return false;
 #endif
     }
-    void execute(){
-        size_t pc=0;if(try_tight_loop(pc))return;if(execute_small(pc))return;
+    template<bool Controlled>
+    LUMINO_HOT void execute_impl(){
+        if constexpr(Controlled)task_control::poll();
+        size_t pc=0;if(try_tight_loop<Controlled>(pc))return;if(pc==0&&try_strided_loop<Controlled>(pc))return;if(execute_small<Controlled>(pc))return;
         for(;;){
+            if constexpr(Controlled)task_control::tick();
             const auto& ins=code[pc++];
             switch(ins.op){
             case Op::Move:
@@ -726,13 +1193,33 @@ struct Plan {
             case Op::Mod:case Op::FloorDiv:case Op::BitAnd:case Op::BitOr:case Op::BitXor:
                 arithmetic(ins.op,regs[ins.d],regs[ins.a],regs[ins.b]);dirty[ins.d]=1;break;
             case Op::ListGetAddHint:case Op::ListGetInt:{auto pl=packed_lists[ins.a];auto pt=packed_tuples[ins.a];
-                if(pl&&pl->packed){regs[ins.d].set(pl->native_values[list_index(regs[ins.b],pl->native_values.size())]);dirty[ins.d]=1;break;}
-                if(pt&&pt->packed){regs[ins.d].set(pt->native_values[list_index(regs[ins.b],pt->native_length)]);dirty[ins.d]=1;break;}
+                if(pl&&pl->packed){regs[ins.d].set(pl->native_values.get(list_index(regs[ins.b],pl->native_values.size())));dirty[ins.d]=1;break;}
+                if(pt&&pt->packed){regs[ins.d].set(pt->native_values.get(list_index(regs[ins.b],pt->native_length)));dirty[ins.d]=1;break;}
                 auto items=clvs_sequence(collections[ins.a]);unbox_int(regs[ins.d],items[list_index(regs[ins.b],items.size())]);dirty[ins.d]=1;break;}
-            case Op::ListSetInt:{auto pl=packed_lists[ins.d];if(pl&&pl->packed&&!regs[ins.b].wide()){pl->native_values[list_index(regs[ins.a],pl->native_values.size())]=regs[ins.b].small.value;break;}auto& items=collections[ins.d]->a();items[list_index(regs[ins.a],items.size())]=box_int(regs[ins.b]);break;}
+            case Op::ListSetInt:{auto pl=packed_lists[ins.d];if(pl&&pl->packed&&!regs[ins.b].wide()){pl->native_values.set(list_index(regs[ins.a],pl->native_values.size()),regs[ins.b].small.value);break;}auto& items=collections[ins.d]->a();items[list_index(regs[ins.a],items.size())]=box_int(regs[ins.b]);break;}
             case Op::ListAppendInt:{auto pl=packed_lists[ins.d];if(pl&&pl->packed&&!regs[ins.a].wide())pl->native_values.push_back(regs[ins.a].small.value);else collections[ins.d]->a().push_back(box_int(regs[ins.a]));break;}
             case Op::SetAddInt:if(auto ph=packed_tables[ins.d];ph&&ph->packed&&!regs[ins.a].wide()){ph->put(regs[ins.a].small.value,0);break;}if(regs[ins.a].wide())clvs_set_add(collections[ins.d],box_int(regs[ins.a]));else clvs_set_add_small(collections[ins.d],regs[ins.a].small.value);break;
             case Op::SetContainsInt:case Op::SetNotContainsInt:{bool yes;if(auto ph=packed_tables[ins.a];ph&&ph->packed&&!regs[ins.b].wide())yes=ph->contains_key(regs[ins.b].small.value);else yes=(regs[ins.b].wide()?clvs_set_find(collections[ins.a],box_int(regs[ins.b])):clvs_set_find_small(collections[ins.a],regs[ins.b].small.value))!=clvs_missing;if(yes!=(ins.op==Op::SetContainsInt))pc=ins.d;break;}
+            case Op::DictContainsInt:case Op::DictNotContainsInt:{
+                auto v=collections[ins.a];auto& k=regs[ins.b];bool yes;
+                if(auto p=packed_tables[ins.a];p&&p->packed&&!k.wide())yes=p->contains_key(k.small.value);
+                else yes=(k.wide()?clvs_dict_find(v,box_int(k)):clvs_dict_find_small(v,k.small.value))!=clvs_missing;
+                if(yes!=(ins.op==Op::DictContainsInt))pc=ins.d;break;}
+            case Op::SetContainsString:case Op::SetNotContainsString:{
+                bool yes=clvs_set_find_string(collections[ins.a],strings[ins.b].value)!=clvs_missing;
+                if(yes!=(ins.op==Op::SetContainsString))pc=ins.d;break;}
+            case Op::StrContains:case Op::StrNotContains:{
+                bool yes=strings[ins.a].value.find(strings[ins.b].value)!=string::npos;
+                if(yes!=(ins.op==Op::StrContains))pc=ins.d;break;}
+            case Op::DictContainsString:case Op::DictNotContainsString:{
+                bool yes=clvs_dict_find_string(collections[ins.a],strings[ins.b].value)!=clvs_missing;
+                if(yes!=(ins.op==Op::DictContainsString))pc=ins.d;break;}
+            case Op::ListContainsInt:case Op::ListNotContainsInt:{
+                bool yes;auto& key=regs[ins.b];auto pl=packed_lists[ins.a];auto pt=packed_tuples[ins.a];
+                if(pl&&pl->packed&&!key.wide())yes=pl->native_values.contains(key.small.value);
+                else if(pt&&pt->packed&&!key.wide()){yes=pt->native_values.contains(key.small.value);}
+                else yes=contains(collections[ins.a],box_int(key));
+                if(yes!=(ins.op==Op::ListContainsInt))pc=ins.d;break;}
             case Op::DictGetAddHint:case Op::DictGetNumeric:{auto v=collections[ins.a];auto& k=regs[ins.b];if(!k.wide())if(auto p=packed_tables[ins.a];p&&p->packed){int64_t value;if(!p->get(k.small.value,value))throw Error("KeyError: "+to_string(k.small.value));regs[ins.d].set(value);dirty[ins.d]=1;break;}auto pos=k.wide()?clvs_dict_find(v,box_int(k)):clvs_dict_find_small(v,k.small.value);if(pos==clvs_missing)throw Error("KeyError: "+show(box_int(k)));unbox_int(regs[ins.d],clvs_dict_entries(v)[pos].second);dirty[ins.d]=1;break;}
             case Op::DictSetNumeric:if(!regs[ins.a].wide()&&!regs[ins.b].wide())if(auto p=packed_tables[ins.d];p&&p->packed){p->put(regs[ins.a].small.value,regs[ins.b].small.value);break;}if(regs[ins.a].wide())dictput(collections[ins.d],box_int(regs[ins.a]),box_int(regs[ins.b]));else clvs_dict_put_small(collections[ins.d],regs[ins.a].small.value,box_int(regs[ins.b]));break;
             case Op::DictGetAddStringHint:{
@@ -755,13 +1242,24 @@ struct Plan {
             }
             case Op::StrMove:case Op::StrConcat:case Op::StrTrim:case Op::StrLTrim:case Op::StrRTrim:case Op::StrUpper:case Op::StrLower:case Op::StrCapitalize:case Op::StrSwapcase:case Op::StrReplace:case Op::StrEncode64:case Op::StrEncode64Url:case Op::StrEncodeHex:
                 execute_string(ins);break;
-            case Op::ListGetString:{auto a=clvs_sequence(collections[ins.a]);strings[ins.d].value=a[list_index(regs[ins.b],a.size())]->s();string_dirty[ins.d]=1;break;}
+            case Op::ListGetString:{auto a=clvs_sequence(collections[ins.a]);strings[ins.d].value=a[list_index(regs[ins.b],a.size())]->sread();string_written(ins.d);break;}
             case Op::ListAppendString:collections[ins.d]->a().push_back(text(strings[ins.a].value));break;
             case Op::ListSetString:{auto& a=collections[ins.d]->a();a[list_index(regs[ins.a],a.size())]=text(strings[ins.b].value);break;}
-            case Op::StrGetChar:{const auto& s=strings[ins.a].value;auto& dst=strings[ins.d].value;
-                if(all_of(s.begin(),s.end(),[](unsigned char ch){return ch<0x80;})){auto j=list_index(regs[ins.b],s.size());dst.assign(1,s[j]);}
-                else {vector<size_t> positions;for(size_t j=0;j<s.size();){positions.push_back(j);++j;while(j<s.size()&&(static_cast<unsigned char>(s[j])&0xc0)==0x80)++j;}auto j=list_index(regs[ins.b],positions.size());auto start=positions[j],end=j+1<positions.size()?positions[j+1]:s.size();dst.assign(s,start,end-start);}string_dirty[ins.d]=1;break;}
-            case Op::StrLen:{const auto& s=strings[ins.a].value;size_t count=string_group_count(s);regs[ins.d].set(static_cast<int64_t>(count));dirty[ins.d]=1;break;}
+            case Op::StrGetChar:{const auto& value=strings[ins.a].value;auto& dst=strings[ins.d].value;
+                const auto& index=string_index(ins.a);
+                if(index.kind==1){auto j=list_index(regs[ins.b],value.size());char ch=value[j];dst.assign(1,ch);}
+                else {auto j=list_index(regs[ins.b],index.length);auto start=index.byte_offset(j,value.size()),width=index.byte_width(j,value.size());dst.assign(value,start,width);}
+                string_written(ins.d);break;}
+            case Op::StrClear:strings[ins.d].value.clear();string_written(ins.d,0);break;
+            case Op::StrAppendInt:{
+                auto& dest=strings[ins.d].value;const auto& value=regs[ins.a];auto old=dest.size();
+                if(value.wide())dest+=value.value().str();
+                else append_small_int(dest,value.small.value);
+                string_ascii_appended(ins.d,old);break;
+            }
+            case Op::StrAppendFloat:{auto old=strings[ins.d].value.size();strings[ins.d].value+=float_text(floats[ins.a].value);string_ascii_appended(ins.d,old);break;}
+            case Op::StrAppendBool:{auto old=strings[ins.d].value.size();strings[ins.d].value+=bools[ins.a].value?"TRUE":"FALSE";string_ascii_appended(ins.d,old);break;}
+            case Op::StrLen:{regs[ins.d].set(static_cast<int64_t>(string_length(ins.a)));dirty[ins.d]=1;break;}
             case Op::StrFind:case Op::StrRFind:{
                 const auto& s=strings[ins.a].value;const auto& p=strings[ins.b].value;
                 auto found=ins.op==Op::StrFind?s.find(p):s.rfind(p);
@@ -771,8 +1269,19 @@ struct Plan {
             case Op::IntToFloat:{auto& r=regs[ins.a];floats[ins.d].value=r.wide()?r.value().convert_to<double>():static_cast<double>(r.small.value);float_dirty[ins.d]=1;break;}
             case Op::MathUnary:floats[ins.d].value=math_functions[ins.c](floats[ins.a].value);float_dirty[ins.d]=1;break;
             case Op::FloatAdd:floats[ins.d].value=floats[ins.a].value+floats[ins.b].value;float_dirty[ins.d]=1;break;
+            case Op::FloatNeg:floats[ins.d].value=-floats[ins.a].value;float_dirty[ins.d]=1;break;
             case Op::FloatSub:floats[ins.d].value=floats[ins.a].value-floats[ins.b].value;float_dirty[ins.d]=1;break;
             case Op::FloatMul:floats[ins.d].value=floats[ins.a].value*floats[ins.b].value;float_dirty[ins.d]=1;break;
+            case Op::RatioII:case Op::RatioIF:case Op::RatioFI:{
+                bool xi=ins.op!=Op::RatioFI,yi=ins.op!=Op::RatioIF;
+                auto small_exact=[](const Reg& r){return !r.wide()&&r.small.value>=-9007199254740992LL&&r.small.value<=9007199254740992LL;};
+                if((!xi||small_exact(regs[ins.a]))&&(!yi||small_exact(regs[ins.b]))){
+                    double x=xi?static_cast<double>(regs[ins.a].small.value):floats[ins.a].value;
+                    double y=yi?static_cast<double>(regs[ins.b].small.value):floats[ins.b].value;
+                    if(y==0.0)throw Error("ZeroDivisionError: division by zero");floats[ins.d].value=x/y;
+                }else{auto x=xi?box_int(regs[ins.a]):num(floats[ins.a].value);auto y=yi?box_int(regs[ins.b]):num(floats[ins.b].value);floats[ins.d].value=exact_division(x,y);}
+                float_dirty[ins.d]=1;break;
+            }
             case Op::FloatMove:case Op::FloatDiv:{
                 double x=floats[ins.a].value,y=floats[ins.b].value;
                 if(ins.op==Op::FloatDiv&&y==0.0)throw Error("ZeroDivisionError: division by zero");
@@ -781,7 +1290,15 @@ struct Plan {
             }
             case Op::FloatLess:case Op::FloatLessEq:case Op::FloatGreater:case Op::FloatGreaterEq:case Op::FloatEq:case Op::FloatNe:{
                 double x=floats[ins.a].value,y=floats[ins.b].value;
+                if(!std::isfinite(x)||!std::isfinite(y))throw Error("NCV comparing");
                 bool yes=ins.op==Op::FloatLess?x<y:ins.op==Op::FloatLessEq?!(y<x):ins.op==Op::FloatGreater?y<x:ins.op==Op::FloatGreaterEq?!(x<y):ins.op==Op::FloatEq?x==y:x!=y;
+                if(!yes)pc=ins.d;break;
+            }
+            case Op::MixedCompare:{
+                auto& r=regs[ins.a];double f=floats[ins.b].value;
+                int c=r.wide()?compare_int_float(r.value(),f):compare_int_float(r.small.value,f);
+                if(ins.c&8)c=-c;
+                unsigned k=ins.c&7;bool yes=k==0?c<0:k==1?c<=0:k==2?c>0:k==3?c>=0:k==4?c==0:c!=0;
                 if(!yes)pc=ins.d;break;
             }
             case Op::BoolMove:case Op::BoolNot:bools[ins.d].value=ins.op==Op::BoolMove?bools[ins.a].value:!bools[ins.a].value;bool_dirty[ins.d]=1;break;
@@ -789,6 +1306,7 @@ struct Plan {
             case Op::BoolTrueJump:if(bools[ins.a].value)pc=ins.d;break;
             case Op::Jump:pc=ins.d;break;
             case Op::Halt:return;
+            case Op::ReturnValue:capture_return(ins);return;
             case Op::StrEq:if(strings[ins.a].value!=strings[ins.b].value)pc=ins.d;break;
             case Op::StrNe:if(strings[ins.a].value==strings[ins.b].value)pc=ins.d;break;
             case Op::Less:if(compare(regs[ins.a],regs[ins.b])>=0)pc=ins.d;break;
@@ -804,12 +1322,21 @@ struct Plan {
             }
         }
     }
+    void execute(){
+        // Select the cancellation-aware kernel once. The normal main-thread
+        // path contains no per-op TLS load or poll branch.
+        if(task_control::current)execute_impl<true>();
+        else execute_impl<false>();
+    }
 };
-inline bool try_loop(R n,S s,bool smanip_ready,InlineLookup inliner={},uint64_t* tight_count=nullptr){
+#undef LUMINO_HOT
+inline bool try_loop(R n,S s,bool smanip_ready,InlineLookup inliner={},uint64_t* tight_count=nullptr,V* returned=nullptr){
     Plan p(s,smanip_ready,std::move(inliner));if(!p.compile(n))return false;
     // Only pure, validated operations; no user calls or observable mid-loop scope changes.
     // Preserve completed external assignments even if an allocation throws.
     try{p.execute();}catch(...){p.flush();throw;}
-    p.flush();if(tight_count&&p.tight_executed)++*tight_count;return true;
+    p.flush();if(tight_count&&p.tight_executed)++*tight_count;if(p.returned){if(returned)*returned=std::move(p.returned);else throw Jump{"return","",std::move(p.returned)};}return true;
 }
 }
+
+

@@ -1,3 +1,22 @@
+## 2.6.0 — stable language/run/debugger extension
+
+- Add the ▶ Run Lumino File button and interactive terminal for saved .lmno files.
+
+- Keep syntax highlighting and basic autocomplete; add source debugging via an external installed Lumino engine.
+- No bundled executables, LPM, SDK or runtime DLLs. Remove package management, PATH editing, build tasks and automatic diagnostics from the extension.
+
+## 2.6.0-alpha2 (preview)
+
+- Native parser token positions with UTF-8 byte columns converted to editor UTF-16 ranges, including nested module lists and interpolations.
+- Contextual syntax and migration suggestions, safe type-alias quick fixes, and explicit handling of positionless errors.
+- Cancel pending and running checks on edits, close or configuration changes; debounce checks while typing and suppress stale results.
+- Autocomplete the new multitasks pool and channel APIs.
+
+## 2.5.13
+
+- Compact two-bit UTF-8 indexing in both LVM execution modes.
+- Faster generic string access, compact Unicode offsets and updated runtime distribution.
+
 ## 2.5.0 — Stable
 
 - Bundle the RC5-based 2.5.0 runtime on Windows x64 with matching LPM and SDK.

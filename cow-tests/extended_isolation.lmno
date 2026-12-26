@@ -1,0 +1,78 @@
+addm //Console, multitasks, rescon, time//
+#[Console, multitasks, rescon, time]#.init()
+var long_text:(string)="é🙂ab"*4096
+var old_text:(string)=long_text
+list mixed=[]
+dict lookup
+set tags
+for(var i:(int)=0,i<256,i++):{
+    mixed.append(i+1)
+    mixed.append("item\f{i}")
+    lookup["key\f{i}"]=i+100
+    tags.add("tag\f{i}")
+}
+var alias:(lst)=mixed
+dict nested
+nested["shared_list"]=mixed
+nested["shared_dict"]=lookup
+nested["shared_set"]=tags
+function read_payload(; return:(int)):{
+    time.sleep(0.05)
+    assert(long_text.len()==16384 AND old_text==long_text)
+    assert(mixed.len()==512 AND mixed[0]==1 AND mixed[1]=="item0")
+    assert(alias[0]==1 AND nested["shared_list"][1]=="item0")
+    assert(lookup["key0"]==100 AND nested["shared_dict"]["key1"]==101)
+    assert("tag0" in tags AND "tag1" in nested["shared_set"])
+    assert(NOT ("missing" in tags))
+    rescon.gc_collect()
+    return mixed.len()+lookup.len()+tags.len()
+}
+function mutate(n:(int); return:(dct)):{
+    long_text+="M"
+    assert(long_text.len()==16385 AND old_text.len()==16384)
+    mixed[0]=n
+    mixed.append("worker")
+    assert(alias[0]==n AND nested["shared_list"][0]==n)
+    lookup["key0"]=n
+    lookup["new"]=n+1
+    assert(nested["shared_dict"]["key0"]==n)
+    tags.add("worker")
+    tags.discard("tag0")
+    assert("worker" in nested["shared_set"] AND NOT ("tag0" in tags))
+    rescon.gc_collect()
+    dict result
+    result["list"]=mixed
+    result["dict"]=lookup
+    result["set"]=tags
+    result["text"]=long_text
+    return result
+}
+var r:(int)=multitasks.thread(read_payload,())
+var a:(int)=multitasks.thread(mutate,(50001,))
+var b:(int)=multitasks.thread(mutate,(60001,))
+long_text+="P"
+mixed[0]=123
+lookup["key0"]=456
+tags.add("parent")
+multitasks.start(r)
+multitasks.start(a)
+multitasks.start(b)
+multitasks.joinAll()
+assert(multitasks.result(r)==1024)
+var ra:(dct)=multitasks.result(a)
+var rb:(dct)=multitasks.result(b)
+assert(ra["list"][0]==50001 AND rb["list"][0]==60001)
+assert(ra["dict"]["key0"]==50001 AND rb["dict"]["new"]==60002)
+assert(ra["text"].len()==16385 AND ra["text"][-1]=="M")
+ra["list"][0]=88888
+ra["dict"]["key0"]=77777
+ra["set"].clear()
+var again:(dct)=multitasks.result(a)
+assert(again["list"][0]==50001 AND again["dict"]["key0"]==50001 AND "worker" in again["set"])
+assert(long_text[-1]=="P" AND old_text.len()==16384 AND mixed[0]==123 AND lookup["key0"]==456)
+assert("tag0" in tags AND "parent" in tags AND NOT ("worker" in tags))
+multitasks.release(r)
+multitasks.release(a)
+multitasks.release(b)
+rescon.gc_collect()
+Console.println("EXTENDED_COW_ISOLATION_OK")

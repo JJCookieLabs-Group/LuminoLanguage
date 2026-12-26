@@ -1,0 +1,58 @@
+addm //Console, multitasks, rescon, time//
+#[Console, multitasks, rescon, time]#.init()
+list payload=[1,"fresh"]
+function mutateThenFail(; return:(int)):{
+    addm //math,random,pkgExtension//
+    #[math,random,pkgExtension]#.init()
+    assert(math.sqrt(81)==9)
+    var pi:(float)=math.pi
+    pi+=10
+    assert(math.pi<4)
+    payload.append("worker only")
+    pkgExtension.defin("private worker method",(),return:(int)):{return 55}
+    assert(pkgExtension.method("private worker method",())==55)
+    random.seed(12345)
+    var ignored:(float)=random.random()
+    list cycle=[]
+    cycle.append(cycle)
+    for(var i:(int)=0,i<10,i++):{var a:(int)=i+1}
+    raise("expected isolated failure")
+    return 0
+}
+function clean(; return:(int)):{
+    assert(payload.len()==2 AND payload[1]=="fresh")
+    assert(NOT rescon.is_loaded("math"))
+    assert(NOT rescon.is_loaded("random"))
+    assert(NOT rescon.is_loaded("pkgExtension"))
+    assert(rescon.vm_loops()==0)
+    addm //math,random,pkgExtension//
+    #[math,random,pkgExtension]#.init()
+    assert(math.pi>3 AND math.pi<4)
+    var rejected:(bool)=FALSE
+    try:{pkgExtension.method("private worker method",())}except():{rejected=TRUE}
+    assert(rejected)
+    random.seed(12345)
+    var n:(float)=random.random()
+    assert(n>=0 AND n<1)
+    rescon.gc_collect()
+    return math.sqrt(81).int
+}
+assert(multitasks.poolLimit()==1)
+var failed:(int)=multitasks.thread(mutateThenFail,())
+multitasks.start(failed)
+multitasks.join(failed)
+assert(multitasks.status(failed)=="FAILED")
+assert(multitasks.getError(failed).contains("expected isolated failure"))
+multitasks.release(failed)
+for(var i:(int)=0,i<200,i++):{
+    var t:(int)=multitasks.thread(clean,())
+    multitasks.start(t)
+    multitasks.join(t)
+    assert(multitasks.status(t)=="DONE")
+    assert(multitasks.getError(t)=="")
+    assert(multitasks.result(t)==9)
+    multitasks.release(t)
+}
+assert(payload.len()==2)
+assert(multitasks.poolSize()==1)
+Console.println("RUNTIME_REUSE_OK")

@@ -1,3 +1,7 @@
+# Lumino 2.6.0
+
+The preview syntax is described in [SYNTAX_260.md](SYNTAX_260.md) and [CONSOLE.md](CONSOLE.md). The following reference describes 2.5 syntax; legacy scripts require `LUMINO_LEGACY=1` until migrated.
+
 > Lumino 2.5.0 Stable: RC5 HPE runtime. Native extensions require the matching SDK and toolchain.
 
 # Lumino 2.5.0 — Language reference
@@ -52,7 +56,7 @@ while (j<5):{j++}
 while (TRUE):{break:<"while">}
 ~~~
 
-Targeted `break` and `continue`, `switch/case/default`, `try/except/finally`, `raise`, `assert` and `enum` are available.
+Bare and targeted `break` and `continue`, `switch/case/default`, `try/except/finally`, `raise`, `assert` and `enum` are available.
 
 ## Named functions and tuple arguments
 
@@ -88,9 +92,22 @@ m.init()
 var pi:(float)=m.pi
 ~~~
 
-`addm` registers a module; `.init()` initializes it persistently; selective `from #module# use {...}` accesses members without full initialization when permitted. User modules can be placed beside the entry file or in `modules/`. Native OS-level unloading is not available.
+`addm` registers a module; `.init()` initializes it persistently; selective `from #module# use {...}` accesses members without full initialization when permitted. A preceding `addm` is optional for selective use; existing lexical module aliases take precedence over a direct module name. Neither selective form implicitly declares the module namespace. User modules can be placed beside the entry file or in `modules/`. Native OS-level unloading is not available.
 
 **Built-in modules in this branch:** `lumlan`, `math`, `random`, `time`, `filemgr`, `OS` (auto-initialized), `smanip` and `rescon`. `lumWebsite` is a **separately installed native package**, not a built-in module.
+
+### Selective eager imports: from-load (2.5.5)
+
+~~~lmno
+from //math// load {sqrt, sin, pi}
+from //lumlan// load {cprint}
+cprint(sqrt(81), "\n")
+cprint(pi, "\n")
+~~~
+
+`from //module// load {name1, name2, ...}` loads and initializes one module (once per runtime), then binds only the requested public members in the current lexical scope. There is no implicit module alias. Values and collections retain normal Lumino reference semantics; imported named functions are callable directly or through `function("name", (arguments,))`. The direct-call adapter is a native callable, not a new Lumino function declaration. A trailing comma is allowed. Empty lists, duplicate names, private names, unknown exports and conflicting local declarations are rejected. All member lookups succeed before any requested name is bound; module initialization may have side effects even if a member is missing. Import aliases and wildcards are not supported.
+
+This is eager rather than lazy: `from #module# use {...}` remains the lazy single-expression mechanism, and `addm` still binds the module itself. Syntax-specific module operations (such as `lumlan.defin`, `lumlan.cscan`, and string methods on `smanip`) continue to use their existing syntax.
 
 ### File and OS examples
 
@@ -154,7 +171,7 @@ No-argument `lumino` opens the interactive console. On Windows the binary is `lu
 
 ## Known limitations
 
-Native DLL/SO packages require the matching **private ABI v6 (RC5 HPE identifier)** and toolchain. They run with the user's privileges, and neither the loader nor `rescon` provides a security sandbox. `lumWebsite` supports local development HTTP, not production hosting. Unicode semantics and some Python-era behaviors are incomplete. See [NATIVE.md](NATIVE.md), [WEBSITE.md](WEBSITE.md) and [NATIVE-SDK.md](NATIVE-SDK.md).
+Native DLL/SO packages require the matching **private ABI revision 9 on this experimental alpha2 branch** (see NATIVE-SDK.md) and toolchain. They run with the user's privileges, and neither the loader nor `rescon` provides a security sandbox. `lumWebsite` supports local development HTTP, not production hosting. Unicode semantics and some Python-era behaviors are incomplete. See [NATIVE.md](NATIVE.md), [WEBSITE.md](WEBSITE.md) and [NATIVE-SDK.md](NATIVE-SDK.md).
 
 **Beginner-friendly walkthrough:** [Guide-Lumino.md — French 2.5.0](Guide-Lumino.md). **Static code playground:** [playground/](playground/).
 
@@ -177,7 +194,7 @@ for(i:(int)=0,i<10,i++):{
 
 The suffix `.default(expression)` declares a parameter fallback, evaluated when that argument is omitted using the existing default-argument semantics. The old `default(n:(int)=2)` syntax remains supported. The type notation `:(type)` is unchanged.
 
-A named return is checked against the enclosing function at parse time. `<"f">:return` returns without a value. Ordinary `return value` and `return` remain valid. For break and continue, the quoted target is either `"for"` or `"while"` and selects the nearest enclosing loop of that kind in the same function. The previous `break:<"for">` and `continue:<"while">` forms are retained. The change does not add arbitrary loop labels or bare break/continue.
+A named return is checked against the enclosing function at parse time. `<"f">:return` returns without a value. Ordinary `return value` and `return` remain valid. For break and continue, the quoted target is either `"for"` or `"while"` and selects the nearest enclosing loop of that kind in the same function. The previous `break:<"for">` and `continue:<"while">` forms are retained. Bare `break` and `continue` select the innermost enclosing loop, including foreach. A for-continue runs the update before the next test. Invalid targets and loop controls outside a loop are rejected. There are no arbitrary loop labels. Eligible loops compile these controls into direct typed LVM jumps; unsupported operations retain generic execution.
 
 ## Declaration shortcuts (2.4.53)
 
@@ -242,3 +259,13 @@ lumlan.cprint(m.sqrt(81), "\n")
 ~~~
 
 Both forms expand to the ordinary statements in left-to-right order, in the same scope. Aliases are optional; unlisted modules keep their original names. The group initializer uses the **bound names**, including aliases, and takes no arguments. Repeated initialization remains idempotent. Imports, initialization and failures retain the normal sequential behavior (no rollback). Empty lists, duplicates, unknown alias sources and conflicting bindings inside a list are rejected. The older `addm //math// as //m//` syntax remains supported. `#[...]#.init()` is a statement, not an expression.
+
+## Lumino 2.5.6 — numeric correctness and cycle collection
+
+- Integer division rounds the exact wide-integer ratio to binary64, instead of independently converting huge operands to infinity.
+- Subnormal float literals are accepted; float text is shortest round-trip binary64, preserving the decimal marker for whole floats.
+- NCV comparison also rejects non-finite complex components; traversed values inside collections are checked even when comparing a collection to itself.
+- Structural equality uses a work list and remembered pairs, so equal cyclic lists and dictionaries compare equal; unordered structural-key matching has a controlled nesting limit.
+- Slice bounds clamp before narrowing to int64. Repeating an empty string or list does not loop.
+- The conservative cycle collector supplements shared ownership, preserving reachable closures, class instances and containers. Opaque native captures are considered roots, and third-party native extensions disable automatic and explicit collection for safety.
+- `rescon.gc_collect()` returns the number of tracked graph nodes collected (values and scopes), `rescon.gc_enabled()` reports availability. These are not OS memory limits; allocator working sets need not immediately shrink.

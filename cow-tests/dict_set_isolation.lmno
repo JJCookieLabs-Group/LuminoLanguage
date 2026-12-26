@@ -1,0 +1,74 @@
+addm //Console, multitasks, rescon, time//
+#[Console, multitasks, rescon, time]#.init()
+dict dense
+dict sparse
+set items:(int)
+set plain
+for(var i:(int)=0,i<4000,i++):{
+    dense[i]=i*2
+    sparse[-i-1]=i+7
+    items.add(i)
+    plain.add(-i-1)
+}
+var alias:(dct)=dense
+dict outer
+outer["alias"]=dense
+function read_payload(; return:(int)):{
+    time.sleep(0.1)
+    assert(dense[7]==14 AND sparse[-8]==14 AND alias[7]==14 AND outer["alias"][7]==14)
+    assert(7 in items AND -8 in plain AND NOT (7000 in items))
+    rescon.gc_collect()
+    return dense.len()+sparse.len()+items.len()+plain.len()
+}
+function mutate(n:(int); return:(dct)):{
+    for(var i:(int)=0,i<5,i++):{
+        dense[i]=dense[i]+n
+        sparse[-i-1]=sparse[-i-1]+n
+    }
+    assert(alias[0]==n AND outer["alias"][0]==n AND sparse[-1]==n+7)
+    dense[5000]=n
+    sparse[100000000]=n
+    items.add(n)
+    plain.add(n)
+    assert(n in items AND n in plain)
+    rescon.gc_collect()
+    return dense
+}
+function materialize(; return:(int)):{
+    dense["mixed"]="value"
+    assert(alias["mixed"]=="value")
+    assert(dense.del(7)==14 AND NOT (7 in dense))
+    sparse.clear()
+    items.discard(7)
+    plain.add("mixed")
+    assert(sparse.len()==0 AND NOT (7 in items) AND "mixed" in plain)
+    return 17
+}
+var r:(int)=multitasks.thread(read_payload,())
+var a:(int)=multitasks.thread(mutate,(50001,))
+var b:(int)=multitasks.thread(mutate,(60001,))
+var c:(int)=multitasks.thread(materialize,())
+dense[7]=999
+sparse[-8]=888
+items.add(7000)
+plain.add(7000)
+multitasks.start(r)
+multitasks.start(a)
+multitasks.start(b)
+multitasks.start(c)
+dense[0]=444
+multitasks.joinAll()
+assert(multitasks.result(r)==16000 AND multitasks.result(c)==17)
+var aa:(dct)=multitasks.result(a)
+var bb:(dct)=multitasks.result(b)
+assert(aa[0]==50001 AND aa[5000]==50001 AND bb[0]==60001)
+aa[0]=123
+aa["other"]=456
+assert(multitasks.result(a)[0]==50001 AND multitasks.result(a).len()==4001)
+assert(dense[0]==444 AND dense[7]==999 AND sparse[-8]==888 AND 7000 in items AND 7000 in plain AND 7 in dense)
+assert(NOT ("mixed" in dense) AND NOT (50001 in items) AND NOT (5000 in dense))
+multitasks.release(r)
+multitasks.release(a)
+multitasks.release(b)
+multitasks.release(c)
+Console.println("COW_TABLE_ISOLATION_OK")

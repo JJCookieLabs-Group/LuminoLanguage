@@ -34,3 +34,80 @@ Tuples created by the runtime, including typed tuples, store their elements in a
 ## CLVS-ADT (2.5.0-rc2)
 
 Direct dense int64 values, occupancy bitmap and insertion order, with adaptive sparse hash fallback and legacy boxed storage for mixed values. The initial dense capacity is 16. The typed LVM supports fused integer and string-key updates with arbitrary-precision fallback. No Robin Hood implementation or global string interning is claimed. Native extensions must be rebuilt using the beta ABI.
+
+## 2.5.12 compact integer buffers
+
+Packed lists and tuples encode exact arithmetic runs (and repeated values) as start, step and length. Irregular values use signed 32-bit elements when representable, promote to signed 64-bit elements as needed, and retain arbitrary-precision fallback. Shallow copies and iteration snapshots share buffers until mutation; ordinary aliases still refer to the same collection object. The private native C++ ABI is revised: rebuild native modules against the matching SDK.
+
+## 2.6.0 — generalized register loops
+
+Integer loop initializers may be computed expressions, not only literals. A
+typed loop can return a scalar (integer, bool, string, float, or VOID) early;
+completed writes are flushed and the surrounding function's return contract
+and exception/finally handling still apply. The checked strided accumulation
+kernel supports signed steps and inclusive bounds with exact BigInt fallback
+on overflow, without folding a benchmark loop into a formula.
+
+Homogeneous sequence iteration may infer integer/string registers from an
+`any` element, including ordered set snapshots. Read-only char iteration
+over strings and string membership in a set/string can run in registers.
+Read-only typed char locals remain guarded; unsupported or mixed value
+operations use generic LVM. Simple `for(item in source){target.append(item)}`
+loops fuse when both lexical names resolve to built-in collections. They
+snapshot before mutation (including aliases), preserve input/target type
+checks, and check cancellation. Packed int collections transfer native
+values directly and packed set construction shares immutable COW backing
+without changing insertion order or isolation. Debug sessions keep generic
+statement execution. No bytecode or SDK layout change is required.
+
+
+## 2.6.0 — function-local register programs
+
+Ordinary strict-syntax functions with a checked subset of local operations
+now compile to a bounded, detached three-address program at function
+definition time. Small integers, booleans and floats are held inline;
+object values retain the normal LVS representation. Locals use numeric
+slots and do not allocate Scope maps. Arbitrary precision and mixed
+operations use the normal checked operators. The guarded call graph only
+uses known local-register functions and the original set constructor,
+with built-in collection methods and initialized math methods. Shadowed
+or lazy names, unsupported constructs, native extensions, worker tasks,
+and debugger sessions retain the existing LVM. No result memoization.
+
+Ordered-set-to-fresh-list copy chains fuse when the intermediate values
+are unobservable; packed integer values remain native. Simple counted
+accumulations and scans with an early scalar return execute each iteration
+in a checked native kernel with exact overflow fallback. Read-only UTF-8
+character membership counts fuse into a single pass, preserving the
+normal grouping and membership rules. Local function calls can consume
+arguments directly from the existing operand stack. These are general
+code-shape optimizations, not functions selected by name.
+
+`LUMINO_LVM_LOCAL=0` disables the new backend independently of other
+optimizations. `rescon.lvm_local_calls()` and `rescon.lvm_local_ops()`
+report executed local-register functions and instructions. Existing
+`vm_loops` and `lvm_fast_calls` also include executed fast-frame loops
+and calls. The public native value layout and SDK ABI are unchanged.
+
+A counted loop consisting only of a direct guarded local-function call and
+an assignment can hoist the call-graph guard and reuse its argument slots.
+It still executes every call, refreshes the loop-index and destination
+arguments when referenced, and checks every assignment. Bound/step
+overflow, lazy bindings, dynamic targets and side-effecting unsupported
+callees retain the earlier loop executor. The counter
+`rescon.lvm_local_call_loops()` reports this fusion.
+
+For acyclic local functions, nonescaping packed integer list temporaries
+stay in frame-owned inline buffers and materialize an ordinary aliasable
+list if an operation needs it. A guarded fresh-list length/sort/index
+pipeline may run entirely in that native buffer; it still constructs the
+ordered unique values and sorts them each call. Read-only literal-character
+sets can be folded to their membership table, not a result of any scan.
+The original built-in set identity is checked before any such fusion.
+
+For invariant-argument call loops, a guarded native collection pipeline
+may reuse scratch capacity (not values) across actual function executions.
+An overwritten untyped list may reuse its storage only when both the
+object and its packed backing are uniquely owned; any live alias forces
+a fresh value. Captured-name rebinding, changing argument slots, raw SDK
+access and unsupported call targets decline this batch path.

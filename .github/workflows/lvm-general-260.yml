@@ -1,0 +1,95 @@
+name: LVM generalized optimization duel
+on:
+  push:
+    branches: [main, native-2.6.0-alpha2-cow]
+    paths:
+      - 'lumino_vm.hpp'
+      - 'lvm_local.hpp'
+      - 'lvm_local_runtime.inc'
+      - 'lumino.cpp'
+      - 'native_values.hpp'
+      - 'native_lvs_values.hpp'
+      - 'tests/native/lvm_general.lmno'
+      - 'tests/native/lvm_local.lmno'
+      - 'tests/test_lvm_local.py'
+      - 'tests/test_runtime_contract260.py'
+      - 'lpm.cpp'
+      - 'lpr_versions.hpp'
+      - 'lvm_bytecode.hpp'
+      - 'tests/benchmarks/duel260.*'
+      - 'tests/benchmarks/compare_duel260.py'
+      - '.github/workflows/lvm-general-260.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 67025965ac2e0197553a1638e8db940b66bc74ff
+          path: baseline
+      - uses: actions/checkout@v4
+        with:
+          ref: bc66221348f87cf2d3729012efb0b3dbc250d2a4
+          path: baseline-stage1
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libboost-dev libcurl4-openssl-dev libssl-dev ninja-build
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: UCRT64
+          update: false
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-boost
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-python
+      - name: Linux tests and duel
+        if: runner.os == 'Linux'
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 1
+          ctest --test-dir build --output-on-failure
+          cmake -S baseline -B baseline/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build baseline/build --target lumino --parallel 1
+          cmake -S baseline-stage1 -B baseline-stage1/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build baseline-stage1/build --target lumino --parallel 1
+          python3 tests/benchmarks/compare_duel260.py baseline/build/lumino build/lumino duel-results --intermediate baseline-stage1/build/lumino
+      - name: Windows tests and duel
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          set -e
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 1
+          ctest --test-dir build --output-on-failure
+          cmake -S baseline -B baseline/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build baseline/build --target lumino --parallel 1
+          cmake -S baseline-stage1 -B baseline-stage1/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build baseline-stage1/build --target lumino --parallel 1
+          python tests/benchmarks/compare_duel260.py baseline/build/lumino.exe build/lumino.exe duel-results --intermediate baseline-stage1/build/lumino.exe
+          cmake --install build --prefix dist
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: LVM-duel-results-${{ runner.os }}
+          path: duel-results/
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows' && success()
+        with:
+          name: Lumino-2.6.0-LVM-general-windows-x64
+          path: dist/

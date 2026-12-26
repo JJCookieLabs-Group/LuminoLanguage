@@ -1,15 +1,11 @@
 {
-  "name": "Lumino 2.5.0",
+  "name": "Lumino 2.6",
   "scopeName": "source.lumino",
   "patterns": [
     {
       "name": "comment.block.lum",
       "begin": "\\^",
       "end": "\\^"
-    },
-    {
-      "name": "entity.name.function.quoted.lum",
-      "match": "#\"(?:\\\\.|[^\"\\\\])*\"#"
     },
     {
       "name": "string.quoted.double.lum",
@@ -82,8 +78,23 @@
       "match": "\\b(?:list|dict|tuple|set)(?=\\s+[A-Za-z_]\\w*)"
     },
     {
+      "match": "\\b(function|class)\\s+([A-Za-z_]\\w*)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.lum"
+        },
+        "2": {
+          "name": "entity.name.function.lum"
+        }
+      }
+    },
+    {
+      "name": "support.module.lum",
+      "match": "\\b(Console|pkgExtension|multitasks)\\b"
+    },
+    {
       "name": "keyword.control.lum",
-      "match": "\\b(addm|as|from|use|var|if|else|while|for|in|break|continue|pass|return|try|except|finally|default|switch|case|raise|assert|exit|enum|lambda|extends|class|self)\\b"
+      "match": "\\b(addm|as|from|use|load|var|dynamique|function|if|else|while|for|in|break|continue|pass|return|try|except|finally|default|switch|case|raise|assert|exit|enum|lambda|extends|class|self|super)\\b"
     },
     {
       "name": "keyword.operator.logical.lum",

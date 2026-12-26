@@ -1,0 +1,136 @@
+addm //Console, multitasks, time, rescon//
+#[Console, multitasks, time, rescon]#.init()
+assert(multitasks.poolLimit()==2 AND multitasks.poolSize()==0)
+var local:(int)=7
+function tiny(n:(int); return:(int)):{
+    assert(multitasks.current()>0 AND rescon.gc_enabled())
+    assert(local==7)
+    local=n
+    return n+1
+}
+for(var i:(int)=0,i<64,i++):{
+    var t:(int)=multitasks.thread(tiny,(i,))
+    multitasks.start(t)
+    multitasks.join(t)
+    assert(multitasks.result(t)==i+1 AND multitasks.current()==0 AND local==7)
+    multitasks.release(t)
+}
+assert(multitasks.poolSize()==1)
+
+^ A bounded channel: empty/full, finite timeout, VOID, FIFO, detached alias graph. ^
+var ch:(int)=multitasks.channel(2)
+var packet:(lst)=[1,2]
+var payload:(lst)=[packet,packet]
+assert(multitasks.send(ch,payload))
+packet.append(3)
+assert(multitasks.send(ch,VOID))
+assert(multitasks.channelSize(ch)==2)
+assert(NOT multitasks.send(ch,"full"))
+assert(NOT multitasks.send(ch,"full",0.01))
+var found:(tuple)=multitasks.receive(ch)
+assert(found[0] AND found[1][0]==[1,2] AND found[1][1]==[1,2])
+var got:(lst)=found[1]
+got[0].append(99)
+assert(got[1]==[1,2,99] AND packet==[1,2,3])
+found=multitasks.receive(ch)
+assert(found[0] AND found[1]==VOID)
+assert(NOT multitasks.receive(ch,0.01)[0])
+assert(multitasks.close(ch) AND multitasks.channelClosed(ch))
+assert(NOT multitasks.close(ch) AND NOT multitasks.send(ch,5))
+assert(NOT multitasks.receive(ch)[0])
+multitasks.releaseChannel(ch)
+
+^ Worker-to-worker exchange using shared channel IDs, no shared Value wrappers. ^
+function producer(cid:(int); return:(int)):{
+    list message:(int)=[42,43]
+    assert(multitasks.send(cid,message,2))
+    message[0]=555
+    assert(multitasks.send(cid,message,2))
+    assert(multitasks.close(cid))
+    return 17
+}
+function consumer(cid:(int),back:(int); return:(int)):{
+    var first:(tuple)=multitasks.receive(cid,2)
+    assert(first[0] AND first[1]==[42,43])
+    var list_one:(lst)=first[1]
+    list_one[0]=999
+    var second:(tuple)=multitasks.receive(cid,2)
+    assert(second[0] AND second[1]==[555,43])
+    assert(NOT multitasks.receive(cid,2)[0] AND multitasks.channelClosed(cid))
+    assert(multitasks.send(back,list_one,2))
+    return 18
+}
+var pipe:(int)=multitasks.channel(1)
+var result_channel:(int)=multitasks.channel(1)
+var r:(int)=multitasks.thread(consumer,(pipe,result_channel))
+var w:(int)=multitasks.thread(producer,(pipe,))
+multitasks.start(r)
+multitasks.start(w)
+var out:(tuple)=multitasks.receive(result_channel,2)
+assert(out[0] AND out[1]==[999,43])
+multitasks.joinAll()
+assert(multitasks.result(r)==18 AND multitasks.result(w)==17)
+assert(multitasks.poolSize()==2)
+multitasks.release(r)
+multitasks.release(w)
+multitasks.releaseChannel(pipe)
+multitasks.close(result_channel)
+multitasks.releaseChannel(result_channel)
+
+^ Parent-to-worker snapshot, then close wakes a bounded receiver. ^
+function receiver(cid:(int); return:(int)):{
+    var incoming:(tuple)=multitasks.receive(cid,2)
+    assert(incoming[0] AND incoming[1]==[8,9])
+    var closing:(tuple)=multitasks.receive(cid,2)
+    assert(NOT closing[0] AND multitasks.channelClosed(cid))
+    return incoming[1][0]
+}
+var inbound:(int)=multitasks.channel(1)
+var recv:(int)=multitasks.thread(receiver,(inbound,))
+multitasks.start(recv)
+var original:(lst)=[8,9]
+assert(multitasks.send(inbound,original,2))
+original[0]=77
+multitasks.close(inbound)
+multitasks.join(recv)
+assert(multitasks.result(recv)==8 AND original[0]==77)
+multitasks.release(recv)
+multitasks.releaseChannel(inbound)
+^ Pool saturation: queued tasks still count as RUNNING and all run. ^
+function wait_task(n:(int); return:(int)):{time.sleep(0.01) return n}
+list ids:(int)=[]
+for(var i:(int)=0,i<12,i++):{
+    var t:(int)=multitasks.thread(wait_task,(i,))
+    ids.append(t)
+    multitasks.start(t)
+}
+assert(multitasks.poolSize()==2)
+multitasks.joinAll()
+for(var i:(int)=0,i<12,i++):{
+    assert(multitasks.result(ids[i])==i)
+    multitasks.release(ids[i])
+}
+assert(multitasks.active().len()==0)
+
+^ Errors and close with buffered data. ^
+var err:(int)=0
+try:{multitasks.channel(0)}except():{err++}
+try:{multitasks.channel(1025)}except():{err++}
+try:{multitasks.receive(-1)}except():{err++}
+var closed_buffer:(int)=multitasks.channel(1)
+try:{multitasks.releaseChannel(closed_buffer)}except():{err++}
+try:{multitasks.receive(closed_buffer,11)}except():{err++}
+try:{multitasks.send(closed_buffer,1,-1)}except():{err++}
+var cycle:(lst)=[]
+cycle.append(cycle)
+try:{multitasks.send(closed_buffer,cycle)}except():{err++}
+assert(multitasks.channelSize(closed_buffer)==0)
+assert(multitasks.send(closed_buffer,7))
+multitasks.close(closed_buffer)
+try:{multitasks.releaseChannel(closed_buffer)}except():{err++}
+found=multitasks.receive(closed_buffer)
+assert(found[0] AND found[1]==7)
+multitasks.releaseChannel(closed_buffer)
+try:{multitasks.receive(closed_buffer)}except():{err++}
+assert(err==9)
+Console.println("POOL_CHANNELS_OK")

@@ -1,3 +1,67 @@
+## 2.6.0 — Stable
+
+- Adopt the validated local-register LVM, native loops and packed collection optimizations, with generic fallback preserving semantics.
+- Correct collection/math/time/random argument contracts; exact floating-point sum, exponent range and ULP edge cases; runtime statement-line diagnostics.
+- Version-aware LPM 0.3.0 with per-package variants, semantic compatibility ranges and legacy registry support (see LPR_ROUTING.md).
+- Stable, lightweight VS Code extension (syntax, completion, run button, debugger) using an independent runtime. Native C++23 WebAssembly Playground.
+- Keep 2.5.0 and older branches available for migration.
+
+### Development history
+
+- Add a native, stdio-based interactive debugger for the main source: verified breakpoints, variables, stepping and call frames; normal execution remains unchanged.
+- Select controlled/uncontrolled typed loop kernels once, avoiding cancellation-check overhead in ordinary main-thread loops.
+
+- Cooperative worker cancellation and wall-time deadlines (including queue time), without forcible thread termination.
+- Optional per-worker managed-memory estimate and budget, not an OS RAM cap.
+- Reuse the isolated worker Runtime shell and audited immutable native function templates. Fresh task bindings, resource counters, RNG and GC each invocation.
+
+- Lazily reuse native worker threads in a bounded pool; add isolated bounded FIFO channels with finite waits.
+- Share immutable backing for eligible portable values, preserving independent interpreter wrappers and detaching on mutation.
+- Count UTF-8 characters in word-sized batches and preserve cached lengths across typed string concatenation.
+- Report native syntax token coordinates and expose Unicode-aware VS Code diagnostics, suggestions and quick fixes.
+- Rebuild native extensions with private SDK ABI revision 9; older native binaries are rejected.
+
+
+- Bound package namespaces, separate function and method definitions, explicit super dispatch, reserved identifiers, Unicode selective imports, function-reference callbacks.
+
+- Module-qualified package methods with exact Unicode names; legacy quoted member syntax disabled by default.
+
+- Native function and class declarations, direct calls and `dynamique`.
+- `pkgExtension` for extension methods; `Console` for terminal I/O and ASCII logo.
+- Opt-in 2.5 migration mode; native and generic syntax tests.
+- Maintains alpha1 multitasks; updates VS Code grammar source.
+
+## 2.6.0-alpha1 — Native multitasks
+
+- Introduce the internal multitasks module and isolated native threads with root function snapshots, start/join, result and error transport, status, cancellation before start and release.
+- Keep mutable values, code execution caches and garbage collection isolated. Restrict native DLLs and unsupported modules in workers. No shared-memory synchronization or running cancellation in alpha1.
+- Retain 2.5.13 engine optimizations. Add Linux/Windows regression tests and an overlap/CPU parity benchmark. See MULTITASKS.md.
+
+## 2.5.13 — Compact string indexing
+
+- Store UTF-8 group widths using two bits per character and a byte checkpoint every 64 groups. ASCII and single-byte strings retain direct indexing without an allocated index.
+- Share the algorithm between typed LVM string registers and generic indexing, length and slicing. Weak caches never retain the source string; DLL-loaded runtimes bypass the generic cache.
+- Preserve legacy malformed-byte grouping, including groups wider than four bytes, through a fallback offset table. No change to native Value layout or private ABI revision.
+- Include C++ randomized parity tests, Lumino regression tests in both execution modes and an exact-version Linux comparison workflow.
+
+## 2.5.12 — Compact memory
+
+- Pack signed 32-bit integers in lists and tuples when possible, transparently widening to 64 bits as necessary; arbitrary-precision integers remain supported.
+- Compress exact arithmetic runs and repeated values without allocation proportional to their length; materialize irregular mutations into packed vectors.
+- Share packed buffers for snapshots and shallow copies, detaching before mutation.
+- Defer OpenSSL loading on Linux until native module integrity verification is needed. Verification remains mandatory.
+- Release the top-level AST after compilation and enable optional size-conscious release compilation with GCC O2/LTO on Linux (`LUMINO_COMPACT_BUILD`).
+- Native SDK private ABI revision 7: rebuild third-party native modules for this runtime.
+- Add a same-runner RSS/PSS/peak and performance comparison with 2.5.11. Benchmark both arithmetic runs and irregular values; the <5 MiB RSS target is measured rather than assumed.
+
+## 2.5.11 — String execution
+
+- Typed LVM now formats integer, floating-point, boolean and string interpolations in reusable registers, while preserving generic fallback for unsupported expressions.
+- Format integers with `to_chars` and keep arbitrary-precision integer formatting unchanged.
+- Generic register formatting and unaliased string compound append avoid unnecessary allocations; shared values and native plugin behavior are preserved.
+- Cache UTF-8 character counts separately from index positions; len() does not allocate an index table.
+- Add same-machine 2.5.10 baseline comparisons and UTF-8, alias, overflow and side-effect tests.
+
 ## 2.5.0 — Stable (2026-12-15)
 
 - Promote RC5 HPE without changing its execution algorithms: RC3 typed VM, RC4 dense integer dictionaries, compact call kernels, ALF, QMA, grouped module imports and initialization.

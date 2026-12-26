@@ -1,0 +1,558 @@
+// The detached local-register executor is used only after guarded lexical
+// call-graph validation. No local scope can escape this subset.
+V local_lookup(const S& scope,const string& name){
+    for(auto p=scope;p;p=p->parent()){
+        auto it=p->data.find(name);if(it!=p->data.end())return it->second.v;
+        if(p->resolver)return {};
+    }return {};
+}
+bool local_guard(const V& f,boost::container::small_vector<const Value*,16>& seen){
+    if(f->type_id!=LVSId::Function||!f->bytecode()->local_code||!f->bytecode()->module.empty())return false;
+    if(std::find(seen.begin(),seen.end(),f.get())!=seen.end())return true;
+    if(seen.size()>=16)return false;
+    seen.push_back(f.get());auto& code=*f->bytecode()->local_code;
+    for(const auto& name:code.externals){auto v=local_lookup(f->scope(),name);if(!v||v->type_id==LVSId::Unset)return false;}
+    for(const auto& site:code.sites){
+        if(!site.member&&!site.name.empty()){
+            auto target=local_lookup(f->scope(),site.name);if(!target)return false;
+            if(target==local_builtin_set&&site.args.size()==1)continue;
+            if(site.requires_builtin_set)return false;
+            if(target->type_id!=LVSId::Function||target->bytecode()->params.size()!=site.args.size()||!local_guard(target,seen))return false;
+        }
+        if(!site.math_receiver.empty()){
+            auto target=local_lookup(f->scope(),site.math_receiver);auto it=modules.find("math");
+            if(it==modules.end()||target!=it->second||!target->ready()||site.args.size()!=1)return false;
+        }
+    }
+    return true;
+}
+static void local_binary(lvm_local::Cell& d,lvm_local::Bin op,const lvm_local::Cell& x,const lvm_local::Cell& y){
+    using B=lvm_local::Bin;using K=lvm_local::Kind;
+    if(x.kind==K::Int&&y.kind==K::Int){
+        auto a=x.integer,b=y.integer;int64_t r=0;
+        switch(op){
+#if defined(__GNUC__) || defined(__clang__)
+        case B::Add:if(!__builtin_add_overflow(a,b,&r)){d.put_int(r);return;}break;
+        case B::Sub:if(!__builtin_sub_overflow(a,b,&r)){d.put_int(r);return;}break;
+        case B::Mul:if(!__builtin_mul_overflow(a,b,&r)){d.put_int(r);return;}break;
+#endif
+        case B::Mod:case B::FloorDiv:if(b&&(a!=INT64_MIN||b!=-1)){
+            int64_t q=a/b,m=a%b;if(m&&((m<0)!=(b<0))){--q;m+=b;}
+            d.put_int(op==B::Mod?m:q);return;}break;
+        case B::Eq:d.put_bool(a==b);return;case B::Ne:d.put_bool(a!=b);return;
+        case B::Lt:d.put_bool(a<b);return;case B::Le:d.put_bool(a<=b);return;
+        case B::Gt:d.put_bool(a>b);return;case B::Ge:d.put_bool(a>=b);return;
+        case B::BitAnd:d.put_int(a&b);return;case B::BitOr:d.put_int(a|b);return;case B::BitXor:d.put_int(a^b);return;
+        default:break;}
+    }
+    if(x.kind==K::Bool&&y.kind==K::Bool&&(op==B::Eq||op==B::Ne)){d.put_bool((x.integer==y.integer)==(op==B::Eq));return;}
+    d.put(::op(lvm_local::spelling(op),x.box(),y.box()));
+}
+static bool local_compare(lvm_local::Bin op,const lvm_local::Cell& x,const lvm_local::Cell& y){
+    using K=lvm_local::Kind;using B=lvm_local::Bin;
+    if(x.kind==K::Int&&y.kind==K::Int){
+        auto a=x.integer,b=y.integer;
+        switch(op){case B::Eq:return a==b;case B::Ne:return a!=b;case B::Lt:return a<b;case B::Le:return a<=b;case B::Gt:return a>b;case B::Ge:return a>=b;default:break;}
+    }
+    lvm_local::Cell result;local_binary(result,op,x,y);return result.truthy();
+}
+// Iteration is ordered and snapshot-based, also when the source aliases the
+// destination. An element-type failure leaves the already appended prefix.
+void local_append_each(const V& src,const V& dst,lvm_local::Type type){
+    if(dst->type_id!=LVSId::List)throw Error("expected lst");
+    if(clvs_hash_enabled()&&(type==lvm_local::Type::Int||type==lvm_local::Type::Any)){
+        if(auto packed=clvs_native_list(dst)){
+            auto typed=dynamic_cast<const LVSTypedList*>(dst.get());
+            if(!typed||typed->element_type=="int"||typed->element_type=="any"){
+                if(auto table=clvs_packed_set(src)){
+                    auto keys=table->copy_keys();
+                    for(auto key:keys)packed->native_values.push_back(key);
+                    return;
+                }
+                const CLVSIntBuffer* buffer=nullptr;
+                if(src->type_id==LVSId::List){if(auto p=clvs_native_list(src))buffer=&p->native_values;}
+                if(src->type_id==LVSId::Tuple){if(auto p=clvs_native_tuple(src))buffer=&p->native_values;}
+                if(buffer){CLVSIntBuffer snapshot=*buffer;for(size_t j=0;j<snapshot.size();++j)packed->native_values.push_back(snapshot.get(j));return;}
+            }
+        }
+    }
+    auto snapshot=iterable(src);
+    for(auto& value:snapshot){
+        auto checked=list_element(dst,check(value,lvm_local::spelling(type)));
+        if(clvs_hash_enabled()&&checked->type_id==LVSId::SmallInt)if(auto p=clvs_native_list(dst)){p->native_values.push_back(checked->small_value());continue;}
+        dst->a().push_back(checked);
+    }
+}
+size_t local_count_each(const V& src,const V& target,bool positive){
+    const auto& text_value=src->sread();size_t count=0;
+    // UTF-8 groups use exactly the same continuation-byte rule as iterable().
+    if(target->type_id==LVSId::String){
+        const auto& needles=target->sread();for(size_t i=0;i<text_value.size();){
+            size_t j=i+1;while(j<text_value.size()&&(static_cast<unsigned char>(text_value[j])&0xc0)==0x80)++j;
+            bool found=needles.find(std::string_view(text_value).substr(i,j-i))!=string::npos;
+            count+=(found==positive);i=j;
+        }return count;
+    }
+    // A pure string set admits a byte lookup table and non-ASCII string views.
+    // Mixed/non-comparable values use the ordinary checked containment path.
+    if(target->type_id==LVSId::Set&&!clvs_packed_set(target)){
+        auto items=clvs_sequence(target);bool all_strings=true;
+        for(const auto& v:items)if(v->type_id!=LVSId::String){all_strings=false;break;}
+        if(all_strings){
+            std::array<unsigned char,256> ascii{};
+            vector<std::string_view> multi;
+            for(const auto& v:items){const auto& k=v->sread();if(k.size()==1)ascii[static_cast<unsigned char>(k[0])]=1;else multi.emplace_back(k);}
+            for(size_t i=0;i<text_value.size();){
+                size_t j=i+1;while(j<text_value.size()&&(static_cast<unsigned char>(text_value[j])&0xc0)==0x80)++j;
+                bool found=j==i+1?ascii[static_cast<unsigned char>(text_value[i])]!=0:
+                    std::find(multi.begin(),multi.end(),std::string_view(text_value).substr(i,j-i))!=multi.end();
+                count+=(found==positive);i=j;
+            }return count;
+        }
+    }
+    for(size_t i=0;i<text_value.size();){
+        size_t j=i+1;while(j<text_value.size()&&(static_cast<unsigned char>(text_value[j])&0xc0)==0x80)++j;
+        count+=(contains(target,text(text_value.substr(i,j-i)))==positive);i=j;
+    }return count;
+}
+static void local_stride(const lvm_local::Stride& s,lvm_local::Cell* r){
+    using K=lvm_local::Kind;using B=lvm_local::Bin;using C=lvm_local::Cell;
+    auto& counter=r[s.counter];auto& acc=r[s.accumulator];auto& bound=r[s.limit];auto& rhs=r[s.value];
+    C step;step.put_int(s.step);
+#if defined(__GNUC__) || defined(__clang__)
+    if(counter.kind==K::Int&&acc.kind==K::Int&&bound.kind==K::Int&&rhs.kind==K::Int){
+        int64_t i=counter.integer,total=acc.integer,limit=bound.integer,source=rhs.integer;
+        bool up=s.condition==B::Lt||s.condition==B::Le,inclusive=s.condition==B::Le||s.condition==B::Ge;
+        while(up?(inclusive?i<=limit:i<limit):(inclusive?i>=limit:i>limit)){
+            int64_t v=s.value==s.counter?i:s.value==s.accumulator?total:source,z;
+            bool over=s.operation==B::Add?__builtin_add_overflow(total,v,&z):
+                s.operation==B::Sub?__builtin_sub_overflow(total,v,&z):__builtin_mul_overflow(total,v,&z);
+            if(over){counter.put_int(i);acc.put_int(total);goto slow;}
+            total=z;if(__builtin_add_overflow(i,s.step,&z)){
+                counter.put_int(i);acc.put_int(total);local_binary(counter,B::Add,counter,step);goto slow;
+            }i=z;
+        }
+        counter.put_int(i);acc.put_int(total);return;
+    }
+#endif
+slow:
+    while(local_compare(s.condition,counter,bound)){
+        local_binary(acc,s.operation,acc,rhs);local_binary(counter,B::Add,counter,step);
+    }
+}
+V local_unique_list(const V& src,lvm_local::Type type){
+    if(clvs_hash_enabled()&&(type==lvm_local::Type::Int||type==lvm_local::Type::Any)){
+        if(auto set=clvs_packed_set(src)){DepthGuard guard(call_depth,512,"Recursion limit exceeded");return gc_make<LVSCompactIntList>(set->copy_keys());}
+        const CLVSIntBuffer* buffer=nullptr;
+        if(src->type_id==LVSId::List){if(auto p=clvs_native_list(src))buffer=&p->native_values;}
+        if(src->type_id==LVSId::Tuple){if(auto p=clvs_native_tuple(src))buffer=&p->native_values;}
+        if(buffer){
+            DepthGuard guard(call_depth,512,"Recursion limit exceeded");
+            vector<int64_t> out;out.reserve(buffer->size());
+            if(buffer->size()<=32){
+                for(size_t j=0;j<buffer->size();++j){auto value=buffer->get(j);if(std::find(out.begin(),out.end(),value)==out.end())out.push_back(value);}
+            }else{
+                unordered_set<int64_t> seen;seen.reserve(buffer->size());
+                for(size_t j=0;j<buffer->size();++j){auto value=buffer->get(j);if(seen.insert(value).second)out.push_back(value);}
+            }
+            return gc_make<LVSCompactIntList>(std::move(out));
+        }
+    }
+    auto set=call(local_builtin_set,A{src});auto result=clvs_runtime_sequence(A{},"lst");local_append_each(set,result,type);return result;
+}
+static bool local_unique_temp(const lvm_local::Cell& source,lvm_local::Type type,lvm_local::NativeTemp& out){
+    using K=lvm_local::Kind;using T=lvm_local::Type;
+    if(!clvs_hash_enabled()||(type!=T::Any&&type!=T::Int))return false;
+    const CLVSIntBuffer* buffer=nullptr;const boost::container::small_vector<int64_t,16>* span=nullptr;
+    V src;
+    if(source.kind==K::NativeList&&!source.temporary->materialized)span=&source.temporary->values;
+    else if(source.kind==K::Object||source.kind==K::NativeList){
+        src=source.box();
+        if(auto set=clvs_packed_set(src)){auto keys=set->copy_keys();out.values.assign(keys.begin(),keys.end());return true;}
+        if(src->type_id==LVSId::List){if(auto p=clvs_native_list(src))buffer=&p->native_values;}
+        if(src->type_id==LVSId::Tuple){if(auto p=clvs_native_tuple(src))buffer=&p->native_values;}
+    }
+    if(!span&&!buffer)return false;
+    auto n=span?span->size():buffer->size();
+    auto at=[&](size_t j){return span?(*span)[j]:buffer->get(j);};
+    out.values.reserve(n);
+    if(n<=32){for(size_t j=0;j<n;++j){auto value=at(j);if(std::find(out.values.begin(),out.values.end(),value)==out.values.end())out.values.push_back(value);}}
+    else{unordered_set<int64_t> seen;seen.reserve(n);for(size_t j=0;j<n;++j){auto value=at(j);if(seen.insert(value).second)out.values.push_back(value);}}
+    return true;
+}
+static bool local_scan(const lvm_local::Scan& s,lvm_local::Cell* r,lvm_local::Cell& result){
+    using K=lvm_local::Kind;using B=lvm_local::Bin;using C=lvm_local::Cell;
+    auto& counter=r[s.counter];auto& bound=r[s.limit];auto& left=r[s.left];auto& right=r[s.right];
+    C step;step.put_int(s.step);
+#if defined(__GNUC__) || defined(__clang__)
+    if(counter.kind==K::Int&&bound.kind==K::Int&&left.kind==K::Int&&right.kind==K::Int){
+        int64_t i=counter.integer,limit=bound.integer,l=left.integer,q=right.integer;
+        bool up=s.condition==B::Lt||s.condition==B::Le,inclusive=s.condition==B::Le||s.condition==B::Ge;
+        while(up?(inclusive?i<=limit:i<limit):(inclusive?i>=limit:i>limit)){
+            int64_t a=s.left==s.counter?i:l,b=s.right==s.counter?i:q;
+            bool match=false;
+            if(s.modulo){
+                if(!b){counter.put_int(i);goto slow;}
+                bool zero=(a==INT64_MIN&&b==-1)||a%b==0;match=zero==(s.predicate==B::Eq);
+            }else switch(s.predicate){case B::Eq:match=a==b;break;case B::Ne:match=a!=b;break;
+                case B::Lt:match=a<b;break;case B::Le:match=a<=b;break;case B::Gt:match=a>b;break;case B::Ge:match=a>=b;break;default:break;}
+            if(match){counter.put_int(i);result=r[s.result];return true;}
+            int64_t next;if(__builtin_add_overflow(i,s.step,&next)){counter.put_int(i);local_binary(counter,B::Add,counter,step);goto slow;}i=next;
+        }
+        counter.put_int(i);return false;
+    }
+#endif
+slow:
+    while(local_compare(s.condition,counter,bound)){
+        bool match;
+        if(s.modulo){C mod,zero;zero.put_int(0);local_binary(mod,B::Mod,left,right);match=local_compare(s.predicate,mod,zero);}
+        else match=local_compare(s.predicate,left,right);
+        if(match){result=r[s.result];return true;}local_binary(counter,B::Add,counter,step);
+    }return false;
+}
+V execute_local(const V& f,std::span<const V> args){
+    using O=lvm_local::Op;using K=lvm_local::Kind;using B=lvm_local::Bin;using T=lvm_local::Type;using C=lvm_local::Cell;
+    const auto& code=*f->bytecode()->local_code;
+    size_t pc=0;try{
+    gc_maybe();
+    if(code.direct_unique){
+        auto [src,item_type]=*code.direct_unique;
+        // All parameter contracts are still checked, even if some parameters
+        // are unused on this fused path.
+        for(size_t j=0;j<args.size();++j){C incoming,checked;incoming.put(args[j]);checked.coerce(incoming,code.types[j]);}
+        auto out=local_unique_list(args[src],item_type);++vm_loops;lvm_local_ops+=2;return out;
+    }
+    if(code.rank_pipeline&&clvs_hash_enabled()){
+        const auto& plan=*code.rank_pipeline;const auto& site=code.sites[plan.call_site];
+        auto target=f->scope()->get(site.name);
+        if(target->type_id==LVSId::Function&&target->bytecode()->local_code){
+            const auto& child=*target->bytecode()->local_code;
+            if(child.direct_unique&&child.arity==1&&child.direct_unique->first==0){
+                for(size_t j=0;j<args.size();++j){C incoming,checked;incoming.put(args[j]);checked.coerce(incoming,code.types[j]);}
+                C source,checked;source.put(args[plan.input]);checked.coerce(source,child.types[0]);
+                lvm_local::NativeTemp temp;
+                if(local_unique_temp(checked,child.direct_unique->second,temp)){
+                    {DepthGuard child_guard(call_depth,512,"Recursion limit exceeded");DepthGuard builtin_guard(call_depth,512,"Recursion limit exceeded");}
+                    ++lvm_local_calls;++lvm_fast_calls;++vm_loops;lvm_local_ops+=2;
+                    C size,limit;size.put_int(static_cast<int64_t>(temp.values.size()));limit.put_int(plan.length_bound);
+                    {DepthGuard len_guard(call_depth,512,"Recursion limit exceeded");}
+                    C result;
+                    if(local_compare(plan.length_test,size,limit)){
+                        result.coerce(plan.early_return,code.result);lvm_local_ops+=3;return result.box();
+                    }
+                    {DepthGuard sort_guard(call_depth,512,"Recursion limit exceeded");std::sort(temp.values.begin(),temp.values.end());}
+                    int64_t rank=plan.rank_offset;
+                    if(plan.rank_from_length){
+                        DepthGuard len_guard(call_depth,512,"Recursion limit exceeded");
+#if defined(__GNUC__) || defined(__clang__)
+                        if(__builtin_add_overflow(size.integer,rank,&rank))throw Error("integer too large for index");
+#else
+                        cpp_int wide=cpp_int(size.integer)+rank;if(wide<INT64_MIN||wide>INT64_MAX)throw Error("integer too large for index");rank=wide.convert_to<int64_t>();
+#endif
+                    }
+                    if(rank<0)rank+=size.integer;
+                    if(rank<0||static_cast<uint64_t>(rank)>=temp.values.size())throw Error("IndexError: index out of bounds");
+                    C value;value.put_int(temp.values[static_cast<size_t>(rank)]);result.coerce(value,code.result);lvm_local_ops+=5;return result.box();
+                }
+            }
+        }
+    }
+    boost::container::small_vector<C,24> r;r.resize(code.types.size());
+    // Each acyclic call site executes at most once in this frame, so two
+    // stable inline temp owners suffice; other sites materialize normally.
+    optional<std::array<lvm_local::NativeTemp,2>> temporaries;size_t temporary_count=0;
+    for(size_t j=0;j<args.size();++j){C v;v.put(args[j]);r[j].coerce(v,code.types[j]);}
+    auto scope=f->scope();
+    // Count register ops locally rather than a global increment per dispatch.
+    uint64_t ops=0,local_loops=0,native_loops=0;
+    while(pc<code.ins.size()){
+        const auto& i=code.ins[pc++];++ops;
+        switch(i.op){
+        case O::Const:r[i.d]=code.constants[i.a];break;
+        case O::External:{auto v=scope->get(code.externals[i.a]);r[i.d].put(std::move(v));break;}
+        case O::Move:r[i.d].coerce(r[i.a],code.types[i.d]);break;
+        case O::Binary:
+            if(i.c){C tmp;local_binary(tmp,i.binary,r[i.a],r[i.b]);r[i.d].coerce(tmp,code.types[i.d]);}
+            else local_binary(r[i.d],i.binary,r[i.a],r[i.b]);break;
+        case O::Not:r[i.d].put_bool(!r[i.a].truthy());break;
+        case O::Neg:{if(r[i.a].kind==K::Float){r[i.d].put_float(-r[i.a].real);break;}C zero;zero.put_int(0);local_binary(r[i.d],B::Sub,zero,r[i.a]);break;}
+        case O::Jump:if(i.jump<pc&&lvs_gc_debt>=lvs_gc_threshold)gc_maybe();pc=i.jump;break;
+        case O::JumpFalse:if(!r[i.a].truthy())pc=i.jump;break;
+        case O::JumpTrue:if(r[i.a].truthy())pc=i.jump;break;
+        case O::BranchCompare:if(!local_compare(i.binary,r[i.a],r[i.b]))pc=i.jump;break;
+        case O::BranchModZero:{
+            auto& x=r[i.a];auto& y=r[i.b];bool zero;
+            if(x.kind==K::Int&&y.kind==K::Int&&y.integer&&(x.integer!=INT64_MIN||y.integer!=-1))zero=x.integer%y.integer==0;
+            else{C mod,z;z.put_int(0);local_binary(mod,B::Mod,x,y);zero=local_compare(B::Eq,mod,z);}
+            if(zero!=(i.binary==B::Eq))pc=i.jump;break;}
+        case O::List:{
+            auto& site=code.sites[i.a];A values;values.reserve(site.args.size());for(auto j:site.args)values.push_back(r[j].box());
+            r[i.d].put(clvs_runtime_sequence(std::move(values),"lst"));break;}
+        case O::Index:{
+            auto& base=r[i.a];auto& key=r[i.b];
+            if(base.kind==K::NativeList&&!base.temporary->materialized&&key.kind==K::Int){
+                auto k=key.integer;const auto& v=base.temporary->values;auto n=v.size();if(k<0)k+=static_cast<int64_t>(n);
+                if(k<0||static_cast<uint64_t>(k)>=n)throw Error("IndexError: index out of bounds");
+                r[i.d].put_int(v[static_cast<size_t>(k)]);break;
+            }
+            if(clvs_hash_enabled()&&base.kind==K::Object&&key.kind==K::Int){
+                const CLVSIntBuffer* buffer=nullptr;
+                if(base.object->type_id==LVSId::List){if(auto p=clvs_native_list(base.object))buffer=&p->native_values;}
+                if(base.object->type_id==LVSId::Tuple){if(auto p=clvs_native_tuple(base.object))buffer=&p->native_values;}
+                if(buffer){auto k=key.integer;auto n=buffer->size();
+                    if(k<0){if(n>static_cast<size_t>(INT64_MAX))throw Error("IndexError: index out of bounds");k+=static_cast<int64_t>(n);}
+                    if(k<0||static_cast<uint64_t>(k)>=n)throw Error("IndexError: index out of bounds");
+                    r[i.d].put_int(buffer->get(static_cast<size_t>(k)));break;}
+            }
+            r[i.d].put(indexv(base.box(),key.box()));break;}
+        case O::Call:{
+            const auto& site=code.sites[i.a];auto target=scope->get(site.name);
+            if(target->type_id==LVSId::Function&&target->bytecode()->local_code&&target->bytecode()->params.size()==site.args.size()){
+                const auto& child=*target->bytecode()->local_code;
+                if(code.acyclic&&temporary_count<2&&child.direct_unique){
+                    auto [src,item_type]=*child.direct_unique;
+                    // The call graph guard established the real set builtin.
+                    // Check each argument contract before using the detached
+                    // native result and preserve both call depth limits.
+                    for(size_t j=0;j<site.args.size();++j){C checked;checked.coerce(r[site.args[j]],child.types[j]);}
+                    if(!temporaries)temporaries.emplace();
+                    auto& temp=(*temporaries)[temporary_count];
+                    if(local_unique_temp(r[site.args[src]],item_type,temp)){
+                        DepthGuard function_guard(call_depth,512,"Recursion limit exceeded");
+                        DepthGuard builtin_guard(call_depth,512,"Recursion limit exceeded");
+                        ++lvm_local_calls;++lvm_fast_calls;++vm_loops;lvm_local_ops+=2;
+                        ++temporary_count;r[i.d].put_native(&temp);break;
+                    }
+                }
+                boost::container::small_vector<V,8> values;for(auto j:site.args)values.push_back(r[j].box());
+                DepthGuard guard(call_depth,512,"Recursion limit exceeded");++lvm_local_calls;++lvm_fast_calls;
+                r[i.d].put(execute_local(target,std::span<const V>(values.data(),values.size())));
+            }else{A values;values.reserve(site.args.size());for(auto j:site.args)values.push_back(r[j].box());r[i.d].put(call(std::move(target),std::move(values)));}break;}
+        case O::Member:{
+            const auto& site=code.sites[i.a];auto& receiver=r[i.b];
+            if(receiver.kind==K::NativeList&&!receiver.temporary->materialized){
+                auto& v=receiver.temporary->values;
+                if(site.name=="len"&&site.args.empty()){DepthGuard guard(call_depth,512,"Recursion limit exceeded");r[i.d].put_int(static_cast<int64_t>(v.size()));break;}
+                if(site.name=="sort"&&site.args.empty()){DepthGuard guard(call_depth,512,"Recursion limit exceeded");std::sort(v.begin(),v.end());r[i.d].put_void();break;}
+                if(site.name=="reverse"&&site.args.empty()){DepthGuard guard(call_depth,512,"Recursion limit exceeded");std::reverse(v.begin(),v.end());r[i.d].put_void();break;}
+                if(site.name=="append"&&site.args.size()==1&&r[site.args[0]].kind==K::Int){v.push_back(r[site.args[0]].integer);r[i.d].put_void();break;}
+            }
+            auto obj=receiver.box();
+            if(site.name=="len"&&site.args.empty()&&(obj->type_id==LVSId::List||obj->type_id==LVSId::Tuple||obj->type_id==LVSId::Set||obj->type_id==LVSId::Dict||obj->type_id==LVSId::Bytes)){
+                DepthGuard guard(call_depth,512,"Recursion limit exceeded");auto n=clvs_collection_size(obj);if(n<=static_cast<size_t>(INT64_MAX))r[i.d].put_int(static_cast<int64_t>(n));else r[i.d].put(integer(n));break;
+            }
+            if(site.name=="len"&&site.args.empty()&&obj->type_id==LVSId::String){DepthGuard guard(call_depth,512,"Recursion limit exceeded");auto n=clvs_string_length(obj);if(n<=static_cast<size_t>(INT64_MAX))r[i.d].put_int(static_cast<int64_t>(n));else r[i.d].put(integer(n));break;}
+            if(site.name=="sort"&&site.args.empty()&&obj->type_id==LVSId::List){
+                DepthGuard guard(call_depth,512,"Recursion limit exceeded");
+                if(clvs_hash_enabled())if(auto packed=clvs_native_list(obj)){packed->native_values.sort();r[i.d].put_void();break;}
+                auto& items=obj->a();stable_sort(items.begin(),items.end(),lessv);r[i.d].put_void();break;
+            }
+            if(site.name=="append"&&site.args.size()==1&&obj->type_id==LVSId::List){
+                auto checked=list_element(obj,r[site.args[0]].box());
+                if(clvs_hash_enabled()&&checked->type_id==LVSId::SmallInt)if(auto p=clvs_native_list(obj)){p->native_values.push_back(checked->small_value());r[i.d].put_void();break;}
+                obj->a().push_back(checked);r[i.d].put_void();break;
+            }
+            if(site.name=="isqrt"&&!site.math_receiver.empty()&&site.args.size()==1){
+                const auto& a=r[site.args[0]];
+                if(a.kind==K::Int&&a.integer>=0){
+                    DepthGuard guard(call_depth,512,"Recursion limit exceeded");
+                    uint64_t x=static_cast<uint64_t>(a.integer);uint64_t q=static_cast<uint64_t>(std::sqrt(static_cast<double>(x)));
+                    while(q&&q>x/q)--q;while(q+1<=x/(q+1))++q;r[i.d].put_int(static_cast<int64_t>(q));break;
+                }
+            }
+            A values;values.reserve(site.args.size());for(auto j:site.args)values.push_back(r[j].box());
+            r[i.d].put(call(member(obj,site.name),std::move(values)));break;}
+        case O::AppendEach:local_append_each(r[i.a].box(),r[i.d].box(),static_cast<T>(i.b));++local_loops;break;
+        case O::CountEach:{
+            auto count=local_count_each(r[i.a].box(),r[i.b].box(),i.binary==B::In);
+            C delta;delta.put(integer(count));local_binary(r[i.d],B::Add,r[i.d],delta);++local_loops;break;}
+        case O::LiteralCount:{
+            const auto& table=code.char_tables[i.b];auto owner=r[i.a].box();const auto& input=owner->sread();
+            // The input is a guarded string local. Every group is visited.
+            size_t count=0;bool positive=i.binary==B::In;
+            for(size_t j=0;j<input.size();){size_t k=j+1;
+                while(k<input.size()&&(static_cast<unsigned char>(input[k])&0xc0)==0x80)++k;
+                bool found=k==j+1?table.ascii[static_cast<unsigned char>(input[j])]!=0:
+                    (!table.multi.empty()&&std::find(table.multi.begin(),table.multi.end(),std::string_view(input).substr(j,k-j))!=table.multi.end());
+                count+=found==positive;j=k;
+            }
+            C delta;delta.put(integer(count));local_binary(r[i.d],B::Add,r[i.d],delta);++local_loops;break;}
+        case O::Stride:local_stride(code.strides[i.d],r.data());++local_loops;++native_loops;break;
+        case O::LoopStart:++local_loops;break;
+        case O::Nop:break;
+        case O::UniqueList:r[i.d].put(local_unique_list(r[i.a].box(),static_cast<T>(i.b)));++local_loops;break;
+        case O::ScanReturn:{
+            C value;++local_loops;++native_loops;
+            if(local_scan(code.scans[i.d],r.data(),value)){
+                lvm_local_ops+=ops;vm_loops+=local_loops;lvm_tight_loops+=native_loops;
+                C result;result.coerce(value,code.result);return result.box();
+            }break;}
+        case O::Return:{
+            lvm_local_ops+=ops;vm_loops+=local_loops;lvm_tight_loops+=native_loops;C result;result.coerce(r[i.d],code.result);return result.box();}
+        }
+    }
+    lvm_local_ops+=ops;throw Error("invalid local register program");
+    }catch(const LocatedError&){throw;}catch(const Error& e){
+        int at=0;if(!code.ins.empty()){
+            size_t j=pc?min(pc-1,code.ins.size()-1):0;
+            for(;;){if(code.ins[j].line){at=code.ins[j].line;break;}if(!j)break;--j;}
+        }
+        throw LocatedError(e.what(),at?at:line);
+    }
+}
+
+// Fuse a counted bytecode loop whose only statement is a guarded call and
+// assignment. Each function invocation still runs and produces a fresh
+// result. This hoists interpreter dispatch and call-graph guards, NOT work.
+bool try_local_call_loop(const lvm::Instruction& inst,const S& scope){
+    using O=lvm::Op;using B=lvm::ScalarOp;
+    if(inst.blocks.size()!=4)return false;
+    const auto& init=inst.blocks[0]->ins;const auto& test=inst.blocks[1]->ins;
+    const auto& update=inst.blocks[2]->ins;const auto& body=inst.blocks[3]->ins;
+    if(init.size()!=2||init[1].op!=O::Declare||init[1].names!=vector<string>{"int"}||
+       test.size()!=3||test[0].op!=O::Load||test[0].t!=init[1].t||test[2].op!=O::Binary||
+       update.size()!=2||update[0].op!=O::Const||update[1].op!=O::CompoundName||update[1].t!=init[1].t||
+       body.size()<2||body.back().op!=O::Store||body[body.size()-2].op!=O::CallNamedDirect)return false;
+    const auto cond=test[2].scalar;
+    if(cond!=B::Lt&&cond!=B::Le&&cond!=B::Gt&&cond!=B::Ge)return false;
+    const auto& iterator=init[1].t;const auto& destination=body.back().t;const auto& callsite=body[body.size()-2];
+    if(destination==iterator||callsite.t==iterator||callsite.t==destination||callsite.count!=body.size()-2||callsite.count>16)return false;
+    auto binding=[&](const string& name)->Binding*{
+        for(auto p=scope;p;p=p->parent()){
+            auto it=p->data.find(name);if(it!=p->data.end())return &it->second;
+            if(p->resolver)return nullptr;
+        }return nullptr;
+    };
+    auto scalar=[&](const lvm::Instruction& i,int64_t& value)->bool{
+        V x;if(i.op==O::Const)x=i.constant;else if(i.op==O::Load){auto b=binding(i.t);if(!b)return false;x=b->v;}else return false;
+        if(!x||x->type_id!=LVSId::SmallInt)return false;value=x->small_value();return true;
+    };
+    int64_t index,limit,step;
+    if(!scalar(init[0],index)||!scalar(test[1],limit)||!scalar(update[0],step))return false;
+    if(test[1].op==O::Load&&(test[1].t==destination||test[1].t==iterator))return false;
+    if(update[1].u=="-"){if(step==INT64_MIN)return false;step=-step;}
+    else if(update[1].u!="+")return false;
+    bool ascending=cond==B::Lt||cond==B::Le,inclusive=cond==B::Le||cond==B::Ge;
+    if((ascending&&step<=0)||(!ascending&&step>=0))return false;
+    if((ascending&&limit>INT64_MAX-step)||(!ascending&&limit<INT64_MIN-step))return false;
+    auto more=[&]{return ascending?(inclusive?index<=limit:index<limit):(inclusive?index>=limit:index>limit);};
+    if(!more())return true; // as in an empty for: never resolve its body.
+    auto dst=binding(destination),callee=binding(callsite.t);
+    if(!dst||dst->constant||!callee||!callee->v||callee->v->type_id!=LVSId::Function)return false;
+    auto f=callee->v;if(!f->bytecode()->local_code||f->bytecode()->params.size()!=callsite.count)return false;
+    boost::container::small_vector<const Value*,16> seen;if(!local_guard(f,seen))return false;
+    // The destination is assigned between calls. Do not hoist a guard if
+    // that assignment could rebind any captured external/callee/module
+    // used anywhere in the guarded call graph (including the set builtin).
+    for(auto raw:seen){
+        const auto& dep=*const_cast<Value*>(raw)->bytecode()->local_code;
+        if(std::find(dep.externals.begin(),dep.externals.end(),destination)!=dep.externals.end())return false;
+        for(const auto& site:dep.sites)if((!site.member&&site.name==destination)||site.math_receiver==destination)return false;
+    }
+    enum class Arg:uint8_t{Fixed,Counter,Destination};
+    std::array<Arg,16> kind{};std::array<V,16> args{};
+    for(size_t j=0;j<callsite.count;++j){
+        const auto& arg=body[j];
+        if(arg.op==O::Const){args[j]=arg.constant;kind[j]=Arg::Fixed;}
+        else if(arg.op==O::Load){
+            if(arg.t==iterator)kind[j]=Arg::Counter;
+            else if(arg.t==destination){if(!dst->v||dst->v->type_id==LVSId::Unset)return false;kind[j]=Arg::Destination;}
+            else{auto value=binding(arg.t);if(!value||!value->v||value->v->type_id==LVSId::Unset)return false;args[j]=value->v;kind[j]=Arg::Fixed;}
+        }else return false;
+    }
+    DepthGuard guard(call_depth,512,"Recursion limit exceeded");
+    // Pure, fixed-argument collection pipelines can reuse scratch storage
+    // across iterations. Every iteration recomputes uniqueness and sorting;
+    // no result, input-derived table, or selected rank is memoized.
+    if(all_of(kind.begin(),kind.begin()+callsite.count,[](Arg a){return a==Arg::Fixed;})&&call_depth<=510){
+        using C=lvm_local::Cell;using K=lvm_local::Kind;using T=lvm_local::Type;using Bn=lvm_local::Bin;
+        const auto& program=*f->bytecode()->local_code;
+        const lvm_local::RankPipeline* rank=program.rank_pipeline?&*program.rank_pipeline:nullptr;
+        bool direct=program.direct_unique.has_value()&&!rank;
+        const lvm_local::Code* unique_code=direct?&program:nullptr;
+        uint16_t src_index=direct?program.direct_unique->first:0;
+        if(rank){
+            const auto& site=program.sites[rank->call_site];auto target=local_lookup(f->scope(),site.name);
+            if(target&&target->type_id==LVSId::Function&&target->bytecode()->local_code){
+                const auto& inner=*target->bytecode()->local_code;
+                if(inner.direct_unique&&inner.arity==1&&inner.direct_unique->first==0){unique_code=&inner;src_index=rank->input;}
+            }
+        }
+        if(unique_code&&src_index<callsite.count&&(unique_code->direct_unique->second==T::Int||unique_code->direct_unique->second==T::Any)&&
+           (!direct||((dst->type=="any"||dst->type=="lst")&&(program.result==T::Any||program.result==T::List)))){
+            // Validate invariant parameter types before any invocation.
+            for(size_t j=0;j<callsite.count;++j){C incoming,checked;incoming.put(args[j]);checked.coerce(incoming,program.types[j]);}
+            C source,checked;source.put(args[src_index]);checked.coerce(source,unique_code->types[unique_code->direct_unique->first]);
+            V source_object=checked.box();
+            const CLVSIntBuffer* buffer=nullptr;
+            if(clvs_hash_enabled()){
+                if(source_object->type_id==LVSId::List){if(auto p=clvs_native_list(source_object))buffer=&p->native_values;}
+                if(source_object->type_id==LVSId::Tuple){if(auto p=clvs_native_tuple(source_object))buffer=&p->native_values;}
+            }
+            if(buffer){
+                boost::container::small_vector<int64_t,32> scratch;scratch.reserve(buffer->size());
+                unordered_set<int64_t> seen;if(buffer->size()>32)seen.reserve(buffer->size());
+                gc_maybe();
+                while(more()){
+                    scratch.clear();
+                    if(buffer->size()<=32){
+                        for(size_t j=0;j<buffer->size();++j){auto value=buffer->get(j);if(std::find(scratch.begin(),scratch.end(),value)==scratch.end())scratch.push_back(value);}
+                    }else{
+                        seen.clear();for(size_t j=0;j<buffer->size();++j){auto value=buffer->get(j);if(seen.insert(value).second)scratch.push_back(value);}
+                    }
+                    ++lvm_local_calls;++lvm_fast_calls;++vm_loops;lvm_local_ops+=2;
+                    if(direct){
+                        // Unobservable old output storage may be recycled,
+                        // exactly like a uniquely-owned scalar update. A live
+                        // alias or shared backing always forces a new list.
+                        bool reused=false;
+                        if(dst->v&&dst->v.use_count()==1&&dst->v->type_id==LVSId::List&&!dynamic_cast<LVSTypedList*>(dst->v.get())){
+                            if(auto packed=clvs_native_list(dst->v);packed&&packed->native_values.data.unique()){
+                                auto& data=*packed->native_values.data;
+                                if(auto narrow=std::get_if<CLVSIntBuffer::Narrow>(&data);narrow&&
+                                   all_of(scratch.begin(),scratch.end(),CLVSIntBuffer::fits)&&narrow->capacity()<=max<size_t>(64,scratch.size()*4)){
+                                    narrow->reserve(scratch.size());narrow->resize(scratch.size());
+                                    for(size_t j=0;j<scratch.size();++j)(*narrow)[j]=static_cast<int32_t>(scratch[j]);reused=true;
+                                }else if(auto wide=std::get_if<CLVSIntBuffer::Wide>(&data);wide&&wide->capacity()<=max<size_t>(64,scratch.size()*4)){
+                                    wide->reserve(scratch.size());wide->assign(scratch.begin(),scratch.end());reused=true;
+                                }
+                            }
+                        }
+                        if(!reused){dst->v=gc_make<LVSCompactIntList>(vector<int64_t>(scratch.begin(),scratch.end()));gc_maybe();}
+                    }else{
+                        ++lvm_local_calls;++lvm_fast_calls;
+                        int64_t length=static_cast<int64_t>(scratch.size());C l,b;l.put_int(length);b.put_int(rank->length_bound);C value;
+                        if(local_compare(rank->length_test,l,b)){value=rank->early_return;lvm_local_ops+=3;}
+                        else{
+                            std::sort(scratch.begin(),scratch.end());int64_t selected=rank->rank_offset;
+                            if(rank->rank_from_length){
+#if defined(__GNUC__) || defined(__clang__)
+                                if(__builtin_add_overflow(length,selected,&selected))throw Error("integer too large for index");
+#else
+                                cpp_int wide=cpp_int(length)+selected;if(wide<INT64_MIN||wide>INT64_MAX)throw Error("integer too large for index");selected=wide.convert_to<int64_t>();
+#endif
+                            }
+                            if(selected<0)selected+=length;
+                            if(selected<0||static_cast<uint64_t>(selected)>=scratch.size())throw Error("IndexError: index out of bounds");
+                            value.put_int(scratch[static_cast<size_t>(selected)]);lvm_local_ops+=5;
+                        }
+                        C result;result.coerce(value,program.result);
+                        if(result.kind==K::Int&&(dst->type=="int"||dst->type=="any")&&dst->v&&
+                           dst->v->type_id==LVSId::SmallInt&&dst->v.use_count()==1)static_cast<LVSSmallInt&>(*dst->v).value_=result.integer;
+                        else dst->v=check(result.box(),dst->type);
+                    }
+                    index+=step;
+                }
+                return true;
+            }
+        }
+    }
+    while(more()){
+        for(size_t j=0;j<callsite.count;++j){if(kind[j]==Arg::Counter)args[j]=integer_small(index);else if(kind[j]==Arg::Destination)args[j]=dst->v;}
+        ++lvm_local_calls;++lvm_fast_calls;
+        auto value=execute_local(f,std::span<const V>(args.data(),callsite.count));
+        dst->v=check(std::move(value),dst->type);
+        index+=step;
+    }
+    return true;
+}

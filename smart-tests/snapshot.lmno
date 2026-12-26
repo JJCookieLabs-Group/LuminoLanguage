@@ -1,0 +1,45 @@
+addm //Console, multitasks, pkgExtension, time//
+#[Console, multitasks, pkgExtension, time]#.init()
+var captured:(int)=7
+var counter:(int)=0
+list used:(int)=[3,5,7]
+var used_alias:(lst)=used
+list unused=[]
+unused.append(unused)
+function leaf(n:(int); return:(int)):{
+    counter+=1
+    used_alias[0]=n
+    return captured+used[0]+counter
+}
+function recurse(n:(int); return:(int)):{
+    if(n==0):{return leaf(10)}
+    return recurse(n-1)
+}
+function other(; return:(int)):{return unused.len()}
+function selected(; return:(int)):{return recurse(3)}
+function direct_alias(; return:(int)):{return selected()}
+pkgExtension.defin("dynamic captured",(),return:(int)):{return captured}
+function dynamic(; return:(int)):{return pkgExtension.method("dynamic captured",())}
+^ The cyclic global is not captured by selected, even though other() uses it. ^
+var t:(int)=multitasks.thread(direct_alias,())
+captured=90
+used[0]=100
+multitasks.start(t)
+multitasks.join(t)
+assert(multitasks.result(t)==18)
+assert(counter==0 AND used[0]==100)
+multitasks.release(t)
+^ A reachable unsupported graph still rejects rather than losing data. ^
+var rejected:(int)=0
+try:{multitasks.thread(other,())}except():{rejected++}
+^ Dynamic registry lookup conservatively falls back to the full snapshot. ^
+try:{multitasks.thread(dynamic,())}except():{rejected++}
+assert(rejected==2)
+unused.clear()
+var d:(int)=multitasks.thread(dynamic,())
+captured=123
+multitasks.start(d)
+multitasks.joinAll()
+assert(multitasks.result(d)==90)
+multitasks.release(d)
+Console.println("SMART_SNAPSHOT_OK")

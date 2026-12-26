@@ -29,8 +29,10 @@ lumlan.defin("globalref",(v:(int)),int):{return v+x}
 var calls:(int)=rescon.lvm_fast_calls()
 assert(function("increment",(9223372036854775807,))==9223372036854775808)
 assert(function("choose",(3,)))
+var register_before:(int)=rescon.lvm_register_calls()
 assert(function("globalref",(7,))==8)
-assert(rescon.lvm_fast_calls()==calls+2)
+assert(rescon.lvm_register_calls()==register_before+1)
+assert(rescon.lvm_fast_calls()==calls+3)
 var bad:(bool)=FALSE
 try:{function("increment",("abc",))}except():{bad=TRUE}
 assert(bad)
