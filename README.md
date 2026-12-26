@@ -134,3 +134,7 @@ The registry and installation must actually be configured; package availability 
 - Check **GitHub Actions** and run the test suites for real build status. Documentation updates alone do not validate runtime behavior.
 
 **Repository:** [JJCookieLabs-Group/LuminoLanguage](https://github.com/JJCookieLabs-Group/LuminoLanguage) · [This branch](https://github.com/JJCookieLabs-Group/LuminoLanguage/tree/native-2.4.51-lvm)
+
+---
+
+**Tags:** `lumino` · `programming-language` · `historical` · `package-manager` · `cpp17` · `native-runtime` · `bytecode-vm`
