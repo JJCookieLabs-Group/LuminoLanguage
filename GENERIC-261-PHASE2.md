@@ -33,3 +33,14 @@ The initial optimized five samples were noisy, so an additional 25 randomized pa
 Separate glibc allocation-event measurement for 100,000 loop-local declarations: **302,934 → 2,111** (−99.3%). Counts include setup and assertions, not peak memory. Scope and map-node recycling is bounded by the statically checked body.
 
 Next: function calls and frames with guarded fallback; do not infer general speedup from one loop. Explicit performance validation before phase acceptance.
+
+## Cross-platform results
+
+[GitHub Actions 51905072835](https://github.com/JJCookieLabs-Group/LuminoLanguage/actions/runs/51905072835): 121/121 CTests passed on both platforms. Scope declarations: Windows 79.940 → 31.423 ms; Linux 65.680 → 37.318 ms. Full duel paired medians:
+
+| OS | Generic | Typed | Optimized |
+|---|---:|---:|---:|
+| Windows | 26477.50 → 26423.81 | 19940.59 → 19704.10 | 122.68 → 124.13 |
+| Linux | 10738.41 → 11436.49 | 5540.27 → 6154.69 | 118.59 → 119.53 |
+
+Scope improvement confirmed. The Linux broad duel has a 6.5% Generic and 11.1% Typed regression despite targeted gains; no stable release is authorized. Phase 3 must measure cumulative performance directly against phase 1 and eliminate or account for that regression before acceptance.

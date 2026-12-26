@@ -54,7 +54,7 @@ struct Instruction {
 };
 struct Code {vector<Instruction> ins;shared_ptr<NameTable> symbols;mutable int8_t reusable=-1,linear=-1;};
 struct Param {string name;vector<string> types;P fallback;};
-struct Function {string name,module,ret="any";bool cls=false,fast_captures=false;vector<Param> params;P body,fast_body,virtual_body;vector<string> fast_types;shared_ptr<lumino_vm::InlineFunction> inline_int;shared_ptr<const lce::Code> compact_call;shared_ptr<const lvm_local::Code> local_code;};
+struct Function {string name,module,ret="any";bool cls=false,fast_captures=false,fast_inline_return=false;vector<Param> params;P body,fast_body,virtual_body;vector<string> fast_types;shared_ptr<lumino_vm::InlineFunction> inline_int;shared_ptr<const lce::Code> compact_call;shared_ptr<const lvm_local::Code> local_code;};
 inline P program(){return make_shared<Code>();}
 inline Instruction& emit(P p,Op op,string t=""){
     p->ins.emplace_back(op,std::move(t));auto& i=p->ins.back();
@@ -178,6 +178,9 @@ struct Compiler {
             else if(i.op!=Op::Const&&i.op!=Op::Unary&&i.op!=Op::Binary&&i.op!=Op::Truth&&i.op!=Op::Jump&&i.op!=Op::JumpFalse&&i.op!=Op::JumpTrue&&i.op!=Op::Pop&&i.op!=Op::Nop&&i.op!=Op::Format)return;
             p->ins.push_back(std::move(i));
         }
+        f->fast_inline_return=!p->ins.empty()&&all_of(p->ins.begin(),p->ins.end(),[](const Instruction& i){
+            switch(i.op){case Op::Const:case Op::Load:case Op::LoadLocal:case Op::Binary:case Op::Unary:case Op::Format:case Op::Nop:return true;default:return false;}
+        });
         f->fast_body=p;f->fast_types=std::move(types);f->fast_captures=captures;
     }
     bool pure_int(const N& n,const vector<string>& names){

@@ -379,7 +379,51 @@ struct ReusableBodyFrame {
         else{node.mapped()=Binding{std::move(checked),type,c,tmp};scope->data.insert(std::move(node));}
     }
 };
-struct Runtime{unique_ptr<multitasks_impl::Manager> tasks;V local_builtin_set;uint64_t lvm_local_calls=0,lvm_local_ops=0,lvm_local_call_loops=0;bool lvm_local_enabled=true;rescon_impl::Controller resources;SlotCache* active_bindings=nullptr;uint64_t lvm_slot_hits=0,lvm_slot_misses=0,lvm_register_execs=0,lvm_register_calls=0,lvm_register_ops=0;bool vm_enabled;uint64_t vm_loops=0,lvm_instructions=0,lvm_generic_loops=0,lvm_fast_calls=0,lvm_tight_loops=0;map<string,shared_ptr<NativeModule>> extensions;S root;map<string,V> modules;set<string> loading;fs::path source,base;mt19937_64 rng{random_device{}()};int line=0;// A pooled worker shell retains only audited native function templates.
+// A bounded per-Runtime cache of empty ordinary-function frames. A call scope
+// can be recycled only after checking its actual shared ownership: escaping
+// closures, classes and other live owners keep the original Scope. Nodes carry
+// no Value references while idle, so the pool cannot prolong object lifetimes.
+struct CallFrameStorage {
+    S scope;using Node=map<string,Binding>::node_type;
+    boost::container::small_vector<Node,16> spare;
+    explicit CallFrameStorage(S child):scope(std::move(child)){}
+    void bind(const string& name,const string& type,V value,bool c,bool tmp){
+        if(scope->data.count(name))throw Error("already declared: "+name);
+        auto checked=check(std::move(value),type);
+        for(size_t j=0;j<spare.size();++j)if(spare[j].key()==name){
+            auto node=std::move(spare[j]);if(j+1<spare.size())spare[j]=std::move(spare.back());spare.pop_back();
+            node.mapped()=Binding{std::move(checked),type,c,tmp};scope->data.insert(std::move(node));return;
+        }
+        scope->data.emplace(name,Binding{std::move(checked),type,c,tmp});
+    }
+};
+struct CallFramePool {
+    vector<unique_ptr<CallFrameStorage>> available;
+    unique_ptr<CallFrameStorage> acquire(const S& parent){
+        if(available.empty())return make_unique<CallFrameStorage>(scope(parent));
+        auto f=std::move(available.back());available.pop_back();
+        f->scope->parent_=parent;if(parent)f->scope->root=parent->root;else f->scope->root=f->scope;return f;
+    }
+    void release(unique_ptr<CallFrameStorage> f) noexcept {
+        if(!f||!f->scope||f->scope.use_count()!=1||clvs_external_native||lumino_debug::active()||!lvs_gc_enabled||available.size()>=16)return;
+        try{
+            auto& data=f->scope->data;
+            while(!data.empty()){
+                auto node=data.extract(data.begin());node.mapped().v.reset();
+                if(f->spare.size()<64)f->spare.emplace_back(std::move(node));
+            }
+            f->scope->resolver={};f->scope->parent_.reset();f->scope->root.reset();
+            available.emplace_back(std::move(f));
+        }catch(...){/* During unwinding allocation failure discards the cache, not the exception. */}
+    }
+};
+struct CallFrameLease {
+    CallFramePool& pool;CallFrameStorage*& active;CallFrameStorage* prev;unique_ptr<CallFrameStorage> frame;
+    CallFrameLease(CallFramePool& p,CallFrameStorage*& a,const S& parent):pool(p),active(a),prev(a),frame(p.acquire(parent)){active=frame.get();}
+    ~CallFrameLease(){active=prev;pool.release(std::move(frame));}
+    CallFrameLease(const CallFrameLease&)=delete;
+};
+struct Runtime{CallFramePool call_frames;CallFrameStorage* active_call_frame=nullptr;unique_ptr<multitasks_impl::Manager> tasks;V local_builtin_set;uint64_t lvm_local_calls=0,lvm_local_ops=0,lvm_local_call_loops=0;bool lvm_local_enabled=true;rescon_impl::Controller resources;SlotCache* active_bindings=nullptr;uint64_t lvm_slot_hits=0,lvm_slot_misses=0,lvm_register_execs=0,lvm_register_calls=0,lvm_register_ops=0;bool vm_enabled;uint64_t vm_loops=0,lvm_instructions=0,lvm_generic_loops=0,lvm_fast_calls=0,lvm_tight_loops=0;map<string,shared_ptr<NativeModule>> extensions;S root;map<string,V> modules;set<string> loading;fs::path source,base;mt19937_64 rng{random_device{}()};int line=0;// A pooled worker shell retains only audited native function templates.
     // Every task gets fresh root/module wrappers/scopes, a fresh RNG seed,
     // a new resource epoch, and zeroed execution counters.
     bool worker_shell=false;
@@ -391,14 +435,14 @@ struct Runtime{unique_ptr<multitasks_impl::Manager> tasks;V local_builtin_set;ui
     ~Runtime(){tasks.reset();if(lvs_gc_enabled&&(root||!modules.empty())){root.reset();modules.clear();try{gc_collect();}catch(...){}}}
     void begin_worker(const fs::path& s,const fs::path& b,bool typed){
         vm_enabled=typed;source=s;base=b;resources=rescon_impl::Controller{};
-        active_bindings=nullptr;line=0;
+        active_bindings=nullptr;active_call_frame=nullptr;call_frames.available.clear();line=0;
         lvm_slot_hits=lvm_slot_misses=lvm_register_execs=lvm_register_calls=lvm_register_ops=0;
         vm_loops=lvm_instructions=lvm_generic_loops=lvm_fast_calls=lvm_tight_loops=0;lvm_local_calls=lvm_local_ops=lvm_local_call_loops=0;
         lvs_gc_enabled=!clvs_external_native;root=scope();builtins(root);
     }
     void end_worker() noexcept {
         tasks.reset();root.reset();modules.clear();loading.clear();extensions.clear();
-        active_bindings=nullptr;source.clear();base.clear();line=0;
+        active_bindings=nullptr;active_call_frame=nullptr;call_frames.available.clear();source.clear();base.clear();line=0;
         lvm_slot_hits=lvm_slot_misses=lvm_register_execs=lvm_register_calls=lvm_register_ops=0;
         vm_loops=lvm_instructions=lvm_generic_loops=lvm_fast_calls=lvm_tight_loops=0;lvm_local_calls=lvm_local_ops=lvm_local_call_loops=0;
         if(lvs_gc_enabled)try{gc_collect();}catch(...){}
@@ -449,6 +493,16 @@ S virtual_scope(V f,const A& args){
         declare(s,param.name,dtype(param.types),args[j],has(param.types,"const"),has(param.types,"tmp"));
     }return s;
 }
+[[gnu::noinline]] V pooled_ordinary_call(const V& f,std::span<const V> args){
+    const auto& def=f->bytecode();CallFrameLease lease(call_frames,active_call_frame,f->scope());
+    auto s=lease.frame->scope;const auto& ps=def->params;
+    if(args.size()>ps.size())throw Error("too many arguments");
+    for(size_t j=0;j<ps.size();++j){
+        const auto& p=ps[j];if(j>=args.size()&&!p.fallback)throw Error("missing argument "+p.name);
+        lease.frame->bind(p.name,dtype(p.types),j<args.size()?args[j]:execute(p.fallback,s),has(p.types,"const"),has(p.types,"tmp"));
+    }
+    V r=val();try{execute(def->body,s);}catch(Jump& j){if(j.k!="return"){s->cleanup();throw Error("loop target not inside this function");}r=j.v;}catch(...){s->cleanup();throw;}s->cleanup();return check(r,def->ret);
+}
 V call(V f,A a){
     task_control::poll();
     DepthGuard guard(call_depth,512,"Recursion limit exceeded");
@@ -486,6 +540,7 @@ V call(V f,A a){
         // No local declarations or captured call scope: execute in the lexical parent.
         V r=val();try{execute(def->body,f->scope());}catch(Jump& j){if(j.k!="return")throw Error("loop target not inside this function");r=j.v;}return check(r,def->ret);
     }
+    if(!clvs_external_native&&!lumino_debug::active()&&lvs_gc_enabled)return pooled_ordinary_call(f,std::span<const V>(a.data(),a.size()));
     auto s=scope(f->scope());const auto& ps=def->params;
     if(a.size()>ps.size())throw Error("too many arguments");
     for(size_t i=0;i<ps.size();i++){const auto& p=ps[i];if(i>=a.size()&&!p.fallback)throw Error("missing argument "+p.name);declare(s,p.name,dtype(p.types),i<a.size()?a[i]:execute(p.fallback,s),has(p.types,"const"),has(p.types,"tmp"));}
@@ -1221,6 +1276,65 @@ V register_call(const V& f,const V* args,size_t count){
     ++lvm_fast_calls;++lvm_register_calls;gc_maybe();
     return register_check(register_execute(def->fast_body,f->scope(),checked.data(),count),def->ret);
 }
+// Generic fast-return call + assignment. Keep the existing register executor
+// for every non-scalar/conditional call. This private path retains a new scalar
+// result inline until the assignment boundary, avoiding the otherwise mandatory
+// return box while preserving captured lexical reads and argument validation.
+[[gnu::noinline]] RegisterValue register_call_inline_result(const V& f,const V* args,size_t count){
+    const auto& def=f->bytecode();boost::container::small_vector<V,16> checked;
+    for(size_t j=0;j<count;++j)checked.push_back(register_check(args[j],def->fast_types[j]));
+    ++lvm_fast_calls;++lvm_register_calls;gc_maybe();++lvm_register_execs;
+    const auto& p=def->fast_body;const auto& s=f->scope();int at=0;
+    boost::container::small_vector<RegisterValue,8> stack;
+    auto pop=[&](){if(stack.empty())throw Error("LVM register stack underflow");auto v=std::move(stack.back());stack.pop_back();return v;};
+    RegisterValue result;
+    try{using O=lvm::Op;for(const auto& i:p->ins){
+        task_control::tick();++lvm_instructions;if(i.line){at=i.line;line=i.line;}
+        switch(i.op){
+        case O::Const:stack.emplace_back(i.constant);break;
+        case O::Load:stack.emplace_back(read_binding(p,i,s));break;
+        case O::LoadLocal:if(i.count>=checked.size())throw Error("missing local frame");stack.emplace_back(checked[i.count]);break;
+        case O::Binary:{auto b=pop(),a=pop();stack.push_back(register_binary(i,std::move(a),std::move(b)));break;}
+        case O::Unary:{auto a=pop();if(i.t=="NOT"||i.t=="!")stack.push_back(RegisterValue::boolean(!a.test()));else if(i.t=="BNOT")stack.emplace_back(integer(~asint(std::move(a).value())));else if(i.t=="+")stack.push_back(std::move(a));else if(a.tag==LVSId::Float)stack.push_back(RegisterValue::floating(-a.real()));else stack.emplace_back(op("-",integer_small(0),std::move(a).value()));break;}
+        case O::Format:{if(i.count>stack.size())throw Error("LVM register stack underflow");auto base=stack.size()-i.count;string out;for(size_t j=base;j<stack.size();++j)stack[j].append_text(out);stack.resize(base);stack.emplace_back(text(std::move(out)));break;}
+        case O::Nop:break;
+        default:throw Error("invalid inline return bytecode");
+        }
+    }
+    result=stack.empty()?RegisterValue(val()):std::move(stack.back());
+    }catch(const LocatedError&){throw;}catch(const Error& e){throw LocatedError(e.what(),at?at:line);}
+    // As with register_call(), return-contract failures are located by the caller.
+    if(!result.boxed&&(def->ret=="any"||(def->ret=="int"&&result.tag==LVSId::SmallInt)||(def->ret=="float"&&result.tag==LVSId::Float)||(def->ret=="bool"&&result.tag==LVSId::Bool)))return result;
+    return RegisterValue(register_check(std::move(result).value(),def->ret));
+}
+[[gnu::noinline]] bool try_inline_call_store(const lvm::P& p,const S& s,const A* locals){
+    using O=lvm::Op;const auto n=p->ins.size();if(n<2||n>18)return false;const auto& c=p->ins[n-2];const auto& d=p->ins[n-1];
+    if(c.op!=O::CallNamedDirect||(d.op!=O::Store&&d.op!=O::CompoundName)||c.count!=n-2)return false;
+    for(size_t j=0;j<c.count;++j)if(!scalar_operand(p->ins[j]))return false;
+    // Peek at literal lexical bindings without calling resolvers or changing
+    // evaluation/error order. If any resolver exists, leave the old path intact.
+    V f;for(auto q=s;q;q=q->parent()){
+        if(q->resolver)return false;
+        if(!f){auto it=q->data.find(c.t);if(it!=q->data.end())f=it->second.v;}
+    }
+    if(!f||f->type_id!=LVSId::Function||(c.u=="direct"&&!f->bytecode()->module.empty())||f->bytecode()->virtual_body)return false;
+    const bool fast=can_register_call(f,c.count);
+    if(!fast&&(!lvs_gc_enabled||(c.count==0&&f->bytecode()->params.empty()&&lvm::scope_free(f->bytecode()->body))))return false;
+    RegisterValue result;
+    {
+        boost::container::small_vector<V,16> args;
+        for(size_t j=0;j<c.count;++j)args.push_back(read_operand(p,p->ins[j],s,locals));
+        ++lvm_instructions;if(c.line)line=c.line;
+        if(!fast)task_control::poll();DepthGuard guard(call_depth,512,"Recursion limit exceeded");
+        if(fast){
+            if(f->bytecode()->fast_inline_return)result=register_call_inline_result(f,args.data(),args.size());
+            else result=RegisterValue(register_call(f,args.data(),args.size()));
+        }else result=RegisterValue(pooled_ordinary_call(f,std::span<const V>(args.data(),args.size())));
+    }
+    ++lvm_instructions;if(d.line)line=d.line;auto& dst=resolve_binding(p,d,s);
+    if(d.op==O::CompoundName)compound_register(d,dst,std::move(result));else store_register(d,dst,std::move(result));
+    return true;
+}
 V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A* locals=nullptr,shared_ptr<lvm::Function> active_fn=nullptr,bool discard_result=false){
     int at=p&&!p->ins.empty()?p->ins.front().line:0;try{
     using O=lvm::Op;
@@ -1252,6 +1366,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
         }
     }
     if(!lumino_debug::active()&&!active_fn&&stack.empty()&&!clvs_external_native){
+        if(!vm_enabled&&p->ins.size()>=2&&p->ins[p->ins.size()-2].op==O::CallNamedDirect&&try_inline_call_store(p,s,locals))return discard_result?V{}:val();
         if(p->ins.size()==4){
             const auto& a=p->ins[0];const auto& b=p->ins[1];const auto& c=p->ins[2];const auto& d=p->ins[3];
             if(scalar_operand(a)&&scalar_operand(b)&&c.op==O::Binary&&(d.op==O::Store||d.op==O::CompoundName)){
@@ -1365,6 +1480,17 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
                 auto base=stack.size()-i.count;
                 auto result=register_call(f,i.count?stack.data()+base:nullptr,i.count);
                 stack.resize(base);stack.push_back(std::move(result));
+            }else if(!vm_enabled&&!clvs_external_native&&!lumino_debug::active()&&lvs_gc_enabled&&
+                      f->type_id==LVSId::Function&&!f->bytecode()->virtual_body&&
+                      !(i.count==0&&f->bytecode()->params.empty()&&lvm::scope_free(f->bytecode()->body))){
+                // Generic ordinary calls can bind directly from the operand stack.
+                // The caller's stack retains arguments until return, equivalent to
+                // the old moved argument vector. Virtual/fast/native paths retain
+                // their existing contracts and closure owner checks remain decisive.
+                task_control::poll();DepthGuard guard(call_depth,512,"Recursion limit exceeded");
+                auto base=stack.size()-i.count;
+                auto result=pooled_ordinary_call(f,std::span<const V>(i.count?stack.data()+base:nullptr,i.count));
+                stack.resize(base);stack.push_back(std::move(result));
             }else{auto args=take(i.count);named_call(std::move(f),std::move(args));}
             break;
         }
@@ -1386,7 +1512,8 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
             static const set<string> known={"any","int","float","bool","string","str","lst","dct","void","VOID","tuple","set","byte","bytes","complex","char"};
             auto separator=t.find(':');string base_type=separator==string::npos?t:t.substr(separator+1);
             if(!known.count(base_type)&&s->get(base_type)->k()!="class")throw Error("unknown type "+base_type);
-            declare(dst,i.t,t,v,c,tmp);break;
+            if(active_call_frame&&active_call_frame->scope.get()==dst.get())active_call_frame->bind(i.t,t,std::move(v),c,tmp);
+            else declare(dst,i.t,t,v,c,tmp);break;
         }
         case O::Import:{auto m=i.t=="pkgExtension"?pkg_import(s):load(i.t);if(i.t=="OS")initialize(m);if(!s->data.count(i.u)||s->data[i.u].v!=m)declare(s,i.u,"any",m);break;}
         case O::LoadMembers:load_members(i.t,i.names,i.sources,s);break;

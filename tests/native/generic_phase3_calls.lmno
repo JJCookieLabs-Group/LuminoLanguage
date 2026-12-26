@@ -1,0 +1,71 @@
+addm //Console,rescon//
+#[Console,rescon]#.init()
+function work(n:(int);return:(int)):{var x:(int)=0 for(i:(int)=0,i<n,i++):{x+=i} return x}
+var total:(int)=0
+for(i:(int)=0,i<500,i++):{total+=work(20)}
+assert(total==95000)
+^ Repeated returned closures must keep their own bindings alive. ^
+function make(n:(int);return:(any)):{var captured:(int)=n*3 return lambda():captured}
+dynamique first=make(3)
+dynamique second=make(7)
+assert(first()==9 AND second()==21)
+^ Parent scopes, variable type and default argument differences. ^
+function defaulted(n:(int),m:(int).default(n+2);return:(int)):{var t:(int)=m+1 return t}
+assert(defaulted(4)==7 AND defaulted(4,8)==9)
+function other(n:(string);return:(string)):{var t:(string)=n+"!" return t}
+assert(other("a")=="a!" AND defaulted(0)==3)
+^ Arguments and return values that are aliases must remain aliases. ^
+function alias(xs:(lst);return:(lst)):{list hold:(any)=xs return hold}
+list original=[1,2]
+var result:(lst)=alias(original)
+result.append(3)
+assert(original==[1,2,3])
+^ Recursive ordinary frames, error unwinding, and reassignment. ^
+function recursive(n:(int);return:(int)):{var x:(int)=n if(n<=0):{return x} return x+recursive(n-1)}
+assert(recursive(30)==465)
+function bad(n:(int);return:(int)):{var t:(int)=n if(t==0):{raise("bad")} return t*2}
+var caught:(bool)=FALSE
+try:{bad(0)}except():{caught=TRUE}
+assert(caught AND bad(9)==18)
+^ Shadowed names must not see the previous frame. ^
+var previous:(int)=42
+function shadow(n:(int);return:(int)):{var previous:(int)=previous+n return previous}
+assert(shadow(2)==44 AND shadow(3)==45 AND previous==42)
+rescon.gc_collect()
+assert(first()==9 AND second()==21 AND recursive(5)==15)
+Console.println("PHASE3_CALLS_OK")
+^ Fast scalar return + assignment: alias, overflow, capture, and dynamic reprotection. ^
+function step(x:(int),i:(int);return:(int)):{return (x*17+i)%1000003}
+var x:(int)=1
+var old:(int)=x
+for(i:(int)=0,i<100,i++):{x=step(x,i)}
+assert(x==29497 AND old==1)
+function identity(v:(any);return:(any)):{return v}
+var k:(int)=17
+var saved:(int)=k
+k=identity(k)
+k++
+assert(k==18 AND saved==17)
+var delta:(int)=4
+function captured_add(v:(int);return:(int)):{return v+delta}
+var a:(int)=1
+a=captured_add(a)
+assert(a==5)
+delta=9
+a=captured_add(a)
+assert(a==14)
+function incbig(v:(int);return:(int)):{return v+1}
+var big:(int)=9223372036854775807
+big=incbig(big)
+assert(big==9223372036854775808)
+function float_value(v:(float);return:(float)):{return v*0.5}
+var fvalue:(float)=7.0
+fvalue=float_value(fvalue)
+assert(fvalue==3.5)
+function ncv(v:(float);return:(bool)):{return v>0.0}
+var ncvflag:(bool)=FALSE
+caught=FALSE
+var inf:(float)=1e308*2.0
+try:{ncvflag=ncv(inf)}except():{caught=TRUE}
+assert(NOT ncvflag AND caught)
+Console.println("PHASE3_INLINE_CALL_STORE_OK")
