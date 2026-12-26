@@ -36,6 +36,8 @@ with tempfile.TemporaryDirectory(prefix="LPM test é ") as td:
         version=run(runtime,"--version").split()[1]
         assert run(p,"--runtime-version").strip()==version
         assert run(p,"--version").startswith("LPM 0.3.1")
+        assert sha(p.read_bytes())==sha(new.read_bytes())
+        assert run(p,"--native-abi").startswith("lumino-private-9-")
         print("PASS detected",version)
         want="1.0.0" if int(version.split(".")[2])<2 else "1.0.1"
         assert ("systcm" in run(p,"list","--int"))==(want=="1.0.1")
