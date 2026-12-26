@@ -494,7 +494,7 @@ S virtual_scope(V f,const A& args){
     }return s;
 }
 [[gnu::noinline]] V pooled_ordinary_call(const V& f,std::span<const V> args){
-    if(!vm_enabled){V quick;if(try_generic_frame(f,args,quick))return quick;}
+    {V quick;if(try_generic_frame(f,args,quick))return quick;}
     const auto& def=f->bytecode();CallFrameLease lease(call_frames,active_call_frame,f->scope());
     auto s=lease.frame->scope;const auto& ps=def->params;
     if(args.size()>ps.size())throw Error("too many arguments");
@@ -533,7 +533,7 @@ V call(V f,A a){
     }
     if(vm_enabled&&lvm_local_enabled&&!clvs_external_native&&!task_control::current&&!lumino_debug::active()&&def->local_code&&a.size()==def->params.size()){
         boost::container::small_vector<const Value*,16> seen;
-        if(local_guard(f,seen)){++lvm_local_calls;++lvm_fast_calls;return execute_local(f,std::span<const V>(a.data(),a.size()));}
+        if(!prefer_typed_numeric_loop(f,std::span<const V>(a.data(),a.size()))&&local_guard(f,seen)){++lvm_local_calls;++lvm_fast_calls;return execute_local(f,std::span<const V>(a.data(),a.size()));}
     }
     if(!lumino_debug::active()&&def->virtual_body)return execute(def->virtual_body,virtual_scope(f,a),{},false,nullptr,def);
     if(!lumino_debug::active()&&can_register_call(f,a.size()))return register_call(f,a.data(),a.size());
@@ -819,6 +819,7 @@ V invoke_site(const lvm::CallSite& c,S s){
     if(c.kind==K::Direct){auto f=execute(c.receiver,s);if(f->k()=="function"&&!f->bytecode()->module.empty()){if(lumino_legacy_syntax())throw Error("call named functions with function(\"name\", (arguments))");throw Error("use pkgExtension.method(name, tuple) for package methods");}return call(f,arguments(c.args,s));}
     auto obj=execute(c.receiver,s);const auto& n=c.name;
     if(c.direct_attr){auto f=quoted_member(obj,n);return call(f,arguments(c.args,s));}
+    if(obj->type_id==LVSId::Instance&&c.args.size()<=1){V result;if(try_generic_class_method(obj,c,s,result))return result;}
     if(lumino_data::scalar_method(n)&&obj->k()=="string"){if(!c.args.empty())throw Error("conversion takes no arguments");return smanip_impl::apply(obj,n,{});}
     if(!c.receiver_name.empty()&&obj->k()=="module"&&obj->s()=="lumWebsite"){
         A args;for(size_t j=0;j<c.args.size();++j){
@@ -1333,6 +1334,7 @@ __attribute__((optimize("O3")))
 #include "lvm_generic_flow.inc"
 #include "lvm_generic_frame.inc"
 #include "lvm_generic_search.inc"
+#include "lvm_generic_class.inc"
 [[gnu::noinline]] void frame_declare_register(ReusableBodyFrame& frame,const lvm::Instruction& i,RegisterValue value){
     const auto type=dtype(i.names);bool constant=has(i.names,"const");
     if(frame.scope->data.count(i.t))throw Error("already declared: "+i.t);
@@ -1697,7 +1699,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
             // When the typed compiler is enabled keep its existing priority.
             if(vm_enabled&&lvm_local_enabled&&!clvs_external_native&&!task_control::current&&!lumino_debug::active()&&f->type_id==LVSId::Function&&f->bytecode()->local_code&&f->bytecode()->params.size()==i.count){
                 boost::container::small_vector<const Value*,16> seen;
-                if(local_guard(f,seen)){
+                if(!prefer_typed_numeric_loop(f,std::span<const V>(i.count?stack.data()+stack.size()-i.count:nullptr,i.count))&&local_guard(f,seen)){
                     DepthGuard guard(call_depth,512,"Recursion limit exceeded");
                     auto base=stack.size()-i.count;++lvm_local_calls;++lvm_fast_calls;
                     auto result=execute_local(f,std::span<const V>(i.count?stack.data()+base:nullptr,i.count));
@@ -1778,14 +1780,14 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
             if(vm_enabled&&!lumino_debug::active()&&i.typed_recipe&&clvs_compact::try_loop(i.typed_recipe,s)){++vm_loops;break;}
             ++lvm_generic_loops;
             if(i.op==O::While){
-                if(!vm_enabled&&(generic_counted_loop(i,s,false)||generic_flow_loop(p,i,s))) [[unlikely]] break;
+                if(generic_counted_loop(i,s,false)||generic_flow_loop(p,i,s)) [[unlikely]] break;
                 bool reuse=lvm::scope_free(i.blocks[1]);
                 SlotCacheGuard guard(active_bindings,s,i.blocks[0],reuse&&lvm::foreach_scope_reusable(i.blocks[0])&&lvm::foreach_scope_reusable(i.blocks[1]));
                 if(!reuse&&!clvs_external_native&&!lumino_debug::active()&&reusable_flat_frame(i.blocks[1])) [[unlikely]] {reusable_while(i,s);}
                 else while(condition(i.blocks[0],s)){if(loop(i.blocks[1],reuse?s:scope(s),"while",reuse)=="break")break;lumino_debug::statement(i.line,s);}
             }else{
                 auto q=scope(s);execute_statement(i.blocks[0],q);
-                if(!vm_enabled&&(generic_counted_loop(i,q,true)||generic_search_loop(i,q)||generic_flow_loop(p,i,q))) [[unlikely]] {q->cleanup();break;}
+                if(generic_counted_loop(i,q,true)||generic_search_loop(i,q)||generic_flow_loop(p,i,q)) [[unlikely]] {q->cleanup();break;}
                 bool reuse=lvm::scope_free(i.blocks[3]);
                 {
                     SlotCacheGuard guard(active_bindings,q,i.blocks[1],reuse&&lvm::foreach_scope_reusable(i.blocks[1])&&lvm::foreach_scope_reusable(i.blocks[2])&&lvm::foreach_scope_reusable(i.blocks[3]));
@@ -1856,7 +1858,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
             ++lvm_generic_loops;
             auto source=execute(i.blocks[0],s);
             auto type=dtype(i.names);
-            if(!vm_enabled&&generic_each_adaptive(i,s,source,type)) [[unlikely]] break;
+            if(generic_each_adaptive(i,s,source,type)) [[unlikely]] break;
             bool reusable=lvm::foreach_scope_reusable(i.blocks[1]);
             if(reusable&&!clvs_external_native&&!lumino_debug::active()&&source->type_id==LVSId::String&&
                 (type=="char"||type=="string"||type=="str"||type=="any")) [[unlikely]] {

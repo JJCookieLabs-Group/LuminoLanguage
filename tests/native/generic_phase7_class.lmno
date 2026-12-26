@@ -1,0 +1,35 @@
+addm //Console,rescon//
+#[Console,rescon]#.init()
+class Counter:{
+    var value:(int)=0
+    function inc(;return:(VOID)):{self.value++}
+    function dec(;return:(VOID)):{self.value-=2}
+    function get(;return:(int)):{return self.value}
+}
+dynamique a=Counter()
+dynamique b=Counter()
+var old:(any)=a.value
+for(var i:(int)=0,i<100,i++):{a.inc()}
+assert(a.get()==100 AND b.get()==0 AND old==0)
+a.dec()
+assert(a.value==98)
+a.value=9223372036854775807
+a.inc()
+assert(a.get()==9223372036854775808)
+a.value=0
+a.inc=b.inc
+a.inc()
+assert(a.value==0 AND b.value==1)
+b.inc()
+assert(b.get()==2)
+rescon.gc_collect()
+assert(a.get()==0 AND b.get()==2)
+class Mixed:{
+    var value:(any)="x"
+    function add(;return:(VOID)):{self.value+="y"}
+    function get(;return:(any)):{return self.value}
+}
+dynamique m=Mixed()
+m.add()
+assert(m.get()=="xy")
+Console.println("PHASE7A_CLASS_OK")

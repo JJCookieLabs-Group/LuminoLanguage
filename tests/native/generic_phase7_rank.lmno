@@ -1,0 +1,38 @@
+addm //Console//
+Console.init()
+function unique(list items:(any);return:(lst)):{
+ var s:(set)=set(items)
+ list out:(any)
+ for(x:(any) in s):{out.append(x)}
+ return out
+}
+function second(list nums:(any);return:(any)):{
+ var result:(lst)=unique(nums)
+ if(result.len()<2):{return VOID}
+ result.sort()
+ return result[1]
+}
+function before_last(list nums:(any);return:(any)):{
+ var result:(lst)=unique(nums)
+ if(result.len()<2):{return VOID}
+ result.sort()
+ return result[result.len()-2]
+}
+function middle(list nums:(any);return:(any)):{
+ var result:(lst)=unique(nums)
+ if(result.len()<5):{return VOID}
+ result.sort()
+ return result[4]
+}
+assert(second([])==VOID AND second([1,1])==VOID)
+assert(second([8,-9,4,8,-2,4])==-2)
+assert(before_last([8,-9,4,8,-2,4])==4)
+list nums:(int)=[]
+for(var i:(int)=0,i<1000,i++):{nums.append((i*13)%127-64)}
+assert(second(nums)==-63 AND before_last(nums)==61 AND middle(nums)==-60)
+var result:(any)=VOID
+for(var t:(int)=0,t<100,t++):{result=before_last(nums)}
+assert(result==61)
+assert(second([1,2**100,2])==2)
+assert(nums.len()==1000 AND nums[0]==-64)
+Console.println("PHASE7F_RANK_OK")

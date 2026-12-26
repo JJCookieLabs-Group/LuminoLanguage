@@ -1,0 +1,44 @@
+addm //Console,rescon//
+#[Console,rescon]#.init()
+class Counter:{
+    var value:(int)=0
+    function add(n:(int);return:(VOID)):{self.value+=n}
+    function set_value(n:(int);return:(VOID)):{self.value=n}
+    function get(;return:(int)):{return self.value}
+}
+dynamique a=Counter()
+dynamique b=Counter()
+var delta:(int)=7
+for(var i:(int)=0,i<100,i++):{a.add(delta)}
+assert(a.get()==700 AND b.get()==0)
+a.set_value(23)
+assert(a.get()==23)
+var captured:(any)=a.value
+a.add(2)
+assert(a.get()==25 AND captured==23)
+a.set_value(9223372036854775807)
+a.add(1)
+assert(a.get()==9223372036854775808)
+a.set_value(0)
+a.add=b.add
+a.add(delta)
+assert(a.value==0 AND b.value==7)
+var side:(int)=0
+function arg(;return:(int)):{side++ return 5}
+b.add(arg())
+assert(side==1 AND b.value==12)
+class Dynamic:{
+    var value:(any)="x"
+    function set_value(n:(any);return:(VOID)):{self.value=n}
+    function append(n:(any);return:(VOID)):{self.value+=n}
+}
+dynamique d=Dynamic()
+d.set_value(5)
+d.append(2)
+assert(d.value==7)
+d.set_value("a")
+d.append("b")
+assert(d.value=="ab")
+rescon.gc_collect()
+assert(a.value==0 AND b.get()==12)
+Console.println("PHASE7B_CLASS_ARGS_OK")

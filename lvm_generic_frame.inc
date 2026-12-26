@@ -333,7 +333,7 @@ struct GenericFramePlan {
                         auto result=direct_set(rt,arg);stack.pop_back();stack.push_back(std::move(result));break;
                     }
                 }
-                if(target->type_id==LVSId::Function&&!target->bytecode()->virtual_body&&!target->bytecode()->fast_body&&target->bytecode()->params.size()==i.arg){
+                if(!rt.vm_enabled&&target->type_id==LVSId::Function&&!target->bytecode()->virtual_body&&!target->bytecode()->fast_body&&target->bytecode()->params.size()==i.arg){
                     task_control::poll();DepthGuard guard(call_depth,512,"Recursion limit exceeded");
                     auto base=stack.size()-i.arg;V quick;
                     if(rt.try_generic_frame(target,std::span<const V>(i.arg?stack.data()+base:nullptr,i.arg),quick)){
@@ -519,7 +519,7 @@ struct GenericFramePlan {
 map<const lvm::Function*,shared_ptr<GenericFramePlan>> generic_frame_cache;
 std::array<V,128> generic_ascii_chars{};
 [[gnu::noinline,gnu::cold]] bool try_generic_frame(const V& f,std::span<const V> args,V& out){
-    if(vm_enabled||clvs_external_native||lumino_debug::active()||task_control::current)return false;
+    if(clvs_external_native||lumino_debug::active()||task_control::current)return false;
     const auto& def=f->bytecode();
     if(!def||def->cls||!def->module.empty()||args.size()!=def->params.size())return false;
     for(const auto& arg:args)if(arg->k()=="named")return false;
@@ -533,5 +533,9 @@ std::array<V,128> generic_ascii_chars{};
         generic_frame_cache.emplace(def.get(),plan);
     }
     if(plan->bad)return false;
+    // In Optimized mode retain existing typed loop selection inside the
+    // ordinary function before the adaptive fallback. A collection-only
+    // frame without loops remains eligible.
+    if(vm_enabled&&std::any_of(plan->code.begin(),plan->code.end(),[](const auto& i){return i.kind==GenericFramePlan::K::EnterEach;}))return false;
     out=plan->execute(*this,f,args);return true;
 }

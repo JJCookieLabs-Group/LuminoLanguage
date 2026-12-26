@@ -269,7 +269,7 @@ struct CachedGenericFlow {lvm::P owner;unique_ptr<GenericFlow> plan;uint64_t use
 map<const lvm::Instruction*,CachedGenericFlow> generic_flow_cache;
 uint64_t generic_flow_clock=0;
 [[gnu::noinline,gnu::cold]] bool generic_flow_loop(const lvm::P& owner,const lvm::Instruction& i,const S& s){
-    if(vm_enabled||task_control::current||clvs_external_native||lumino_debug::active())return false;
+    if(task_control::current||clvs_external_native||lumino_debug::active())return false;
     bool f=i.op==lvm::Op::For;
     // Tiny bodies were already handled by the counted-loop superinstruction.
     const auto& body=i.blocks[f?3:1];

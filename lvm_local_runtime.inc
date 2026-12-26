@@ -6,6 +6,22 @@ V local_lookup(const S& scope,const string& name){
         if(p->resolver)return {};
     }return {};
 }
+bool prefer_typed_numeric_loop(const V& f,std::span<const V> args){
+    const auto& code=*f->bytecode()->local_code;
+    if(code.long_scalar_loops.empty()||!code.sites.empty()||!code.externals.empty()||
+       !code.scans.empty()||!code.strides.empty())return false;
+    for(auto t:code.types)if(t!=lvm_local::Type::Int&&t!=lvm_local::Type::Bool&&t!=lvm_local::Type::Any&&t!=lvm_local::Type::Float)return false;
+    for(const auto& hint:code.long_scalar_loops){
+        auto limit=hint.limit;
+        if(hint.limit_param!=UINT16_MAX){
+            if(hint.limit_param>=args.size()||args[hint.limit_param]->type_id!=LVSId::SmallInt)continue;
+            limit=args[hint.limit_param]->small_value();
+        }
+        long double distance=hint.step>0?static_cast<long double>(limit)-hint.start:static_cast<long double>(hint.start)-limit;
+        if(distance>static_cast<long double>(4096)*std::abs(static_cast<long double>(hint.step)))return true;
+    }
+    return false;
+}
 bool local_guard(const V& f,boost::container::small_vector<const Value*,16>& seen){
     if(f->type_id!=LVSId::Function||!f->bytecode()->local_code||!f->bytecode()->module.empty())return false;
     if(std::find(seen.begin(),seen.end(),f.get())!=seen.end())return true;
@@ -210,6 +226,24 @@ slow:
         if(match){result=r[s.result];return true;}local_binary(counter,B::Add,counter,step);
     }return false;
 }
+template<class C> static int64_t local_order_statistic(C& values,size_t rank){
+    const size_t n=values.size();
+    if(rank==0)return *std::min_element(values.begin(),values.end());
+    if(rank+1==n)return *std::max_element(values.begin(),values.end());
+    if(rank==1){
+        int64_t first=std::min(values[0],values[1]),second=std::max(values[0],values[1]);
+        for(size_t j=2;j<n;++j){auto x=values[j];if(x<first){second=first;first=x;}else if(x<second)second=x;}
+        return second;
+    }
+    if(rank+2==n){
+        int64_t first=std::max(values[0],values[1]),second=std::min(values[0],values[1]);
+        for(size_t j=2;j<n;++j){auto x=values[j];if(x>first){second=first;first=x;}else if(x>second)second=x;}
+        return second;
+    }
+    if(n<=16)std::sort(values.begin(),values.end());
+    else std::nth_element(values.begin(),values.begin()+rank,values.end());
+    return values[rank];
+}
 V execute_local(const V& f,std::span<const V> args){
     using O=lvm_local::Op;using K=lvm_local::Kind;using B=lvm_local::Bin;using T=lvm_local::Type;using C=lvm_local::Cell;
     const auto& code=*f->bytecode()->local_code;
@@ -240,7 +274,7 @@ V execute_local(const V& f,std::span<const V> args){
                     if(local_compare(plan.length_test,size,limit)){
                         result.coerce(plan.early_return,code.result);lvm_local_ops+=3;return result.box();
                     }
-                    {DepthGuard sort_guard(call_depth,512,"Recursion limit exceeded");std::sort(temp.values.begin(),temp.values.end());}
+                    {DepthGuard sort_guard(call_depth,512,"Recursion limit exceeded");}
                     int64_t rank=plan.rank_offset;
                     if(plan.rank_from_length){
                         DepthGuard len_guard(call_depth,512,"Recursion limit exceeded");
@@ -252,7 +286,7 @@ V execute_local(const V& f,std::span<const V> args){
                     }
                     if(rank<0)rank+=size.integer;
                     if(rank<0||static_cast<uint64_t>(rank)>=temp.values.size())throw Error("IndexError: index out of bounds");
-                    C value;value.put_int(temp.values[static_cast<size_t>(rank)]);result.coerce(value,code.result);lvm_local_ops+=5;return result.box();
+                    C value;value.put_int(local_order_statistic(temp.values,static_cast<size_t>(rank)));result.coerce(value,code.result);lvm_local_ops+=5;return result.box();
                 }
             }
         }
@@ -460,6 +494,8 @@ bool try_local_call_loop(const lvm::Instruction& inst,const S& scope){
             else{auto value=binding(arg.t);if(!value||!value->v||value->v->type_id==LVSId::Unset)return false;args[j]=value->v;kind[j]=Arg::Fixed;}
         }else return false;
     }
+    if(all_of(kind.begin(),kind.begin()+callsite.count,[](Arg a){return a==Arg::Fixed;})&&
+       prefer_typed_numeric_loop(f,std::span<const V>(args.data(),callsite.count)))return false;
     DepthGuard guard(call_depth,512,"Recursion limit exceeded");
     // Pure, fixed-argument collection pipelines can reuse scratch storage
     // across iterations. Every iteration recomputes uniqueness and sorting;
@@ -524,7 +560,7 @@ bool try_local_call_loop(const lvm::Instruction& inst,const S& scope){
                         int64_t length=static_cast<int64_t>(scratch.size());C l,b;l.put_int(length);b.put_int(rank->length_bound);C value;
                         if(local_compare(rank->length_test,l,b)){value=rank->early_return;lvm_local_ops+=3;}
                         else{
-                            std::sort(scratch.begin(),scratch.end());int64_t selected=rank->rank_offset;
+                            int64_t selected=rank->rank_offset;
                             if(rank->rank_from_length){
 #if defined(__GNUC__) || defined(__clang__)
                                 if(__builtin_add_overflow(length,selected,&selected))throw Error("integer too large for index");
@@ -534,7 +570,7 @@ bool try_local_call_loop(const lvm::Instruction& inst,const S& scope){
                             }
                             if(selected<0)selected+=length;
                             if(selected<0||static_cast<uint64_t>(selected)>=scratch.size())throw Error("IndexError: index out of bounds");
-                            value.put_int(scratch[static_cast<size_t>(selected)]);lvm_local_ops+=5;
+                            value.put_int(local_order_statistic(scratch,static_cast<size_t>(selected)));lvm_local_ops+=5;
                         }
                         C result;result.coerce(value,program.result);
                         if(result.kind==K::Int&&(dst->type=="int"||dst->type=="any")&&dst->v&&
