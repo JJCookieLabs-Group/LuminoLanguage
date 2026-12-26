@@ -735,7 +735,7 @@ assert(count_vowels("Lumino 2.6")==3)
 - [Dépôt LuminoLanguage](https://github.com/JJCookieLabs-Group/LuminoLanguage)
 - [Site et Playground](https://luminolanguage.github.io/)
 - [Registre LPR](https://github.com/LuminoLanguage/LuminoPackageRegistry)
-- Références du dépôt : `SYNTAX_260.md`, `CONSOLE.md`, `MULTITASKS.md`, `LPR_ROUTING.md`, `DEBUGGER.md`, `FILEMGR.md`, `INSTALL-RUNTIME.md`.
+- Références du dépôt : `SYNTAX_260.md`, `docs/packages/CONSOLE.md`, `docs/packages/MULTITASKS.md`, `LPR_ROUTING.md`, `DEBUGGER.md`, `docs/packages/FILEMGR.md`, `INSTALL-RUNTIME.md`.
 
 **Note de version :** les fonctionnalités qui nécessitent un paquet externe ou un environnement spécifique ne sont pas garanties sur toutes les plateformes. L'éventuelle commande `lumino --mdl ... --gui` est une évolution distincte : elle n'est pas présumée disponible dans le runtime de référence de ce guide.
 

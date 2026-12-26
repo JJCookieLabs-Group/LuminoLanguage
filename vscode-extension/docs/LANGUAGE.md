@@ -135,7 +135,7 @@ var summary:(dct)=rescon.report()
 
 The parser produces an AST for compilation, but the **2.4.4+ LVM does not execute AST nodes**. Generic stack bytecode runs the full grammar; eligible loops may use typed register execution and checked arithmetic kernels. The LVS uses specialized value objects; small integers promote to arbitrary precision on overflow. **No JIT or persistent bytecode files.**
 
-`LUMINO_VM=0` disables typed specialization only and retains generic bytecode execution. Diagnostics: `--lvm-opcodes`, `--lvm-disassemble FILE.lmno`; counters through `rescon`. See [LVS.md](LVS.md).
+`LUMINO_VM=0` disables typed specialization only and retains generic bytecode execution. Diagnostics: `--lvm-opcodes`, `--lvm-disassemble FILE.lmno`; counters through `rescon`. See [LVS.md](../../LVS.md).
 
 ## CLI and tools
 
@@ -154,9 +154,9 @@ No-argument `lumino` opens the interactive console. On Windows the binary is `lu
 
 ## Known limitations
 
-Native DLL/SO packages require the matching **private ABI revision 9 on this experimental alpha2 branch** (see NATIVE-SDK.md) and toolchain. They run with the user's privileges, and neither the loader nor `rescon` provides a security sandbox. `lumWebsite` supports local development HTTP, not production hosting. Unicode semantics and some Python-era behaviors are incomplete. See [NATIVE.md](NATIVE.md), [WEBSITE.md](WEBSITE.md) and [NATIVE-SDK.md](NATIVE-SDK.md).
+Native DLL/SO packages require the matching **private ABI revision 9 on this experimental alpha2 branch** (see NATIVE-SDK.md) and toolchain. They run with the user's privileges, and neither the loader nor `rescon` provides a security sandbox. `lumWebsite` supports local development HTTP, not production hosting. Unicode semantics and some Python-era behaviors are incomplete. See [NATIVE.md](../../NATIVE.md), [WEBSITE.md](WEBSITE.md) and [NATIVE-SDK.md](NATIVE-SDK.md).
 
-**Beginner-friendly walkthrough:** [Guide-Lumino-2.4.51.md](Guide-Lumino-2.4.51.md). **Static code playground:** [playground/](playground/).
+**Beginner-friendly walkthrough:** [Guide-Lumino-2.4.51.md](../../Guide-Lumino-2.4.51.md). **Static code playground:** [playground/](../../playground/).
 
 ## Quoted Member Access (QMA, 2.5.0-rc1)
 
