@@ -3,6 +3,8 @@
 #include <boost/property_tree/json_parser.hpp>
 #include "lpm_paths.hpp"
 #include "native_abi.hpp"
+#include "lpr_versions.hpp"
+#include <optional>
 #include <array>
 #include <fstream>
 #include <iostream>
@@ -26,7 +28,8 @@ using namespace std;
 using boost::property_tree::ptree;
 namespace fs=std::filesystem;
 constexpr size_t limit=8*1024*1024;
-const string engine="2.3-dev1";
+const string engine="2.3-dev1"; // legacy package format tag, not runtime version
+const string runtime_version="2.4.0";
 const string remote="https://raw.githubusercontent.com/LuminoLanguage/LuminoPackageRegistry/main";
 [[noreturn]] void fail(string s){throw runtime_error(s);}
 string lower(string s){for(auto&c:s)c=char(tolower((unsigned char)c));return s;}
@@ -54,7 +57,7 @@ string b64encode(const string& s){string out;for(size_t i=0;i<s.size();i+=3){uns
 string b64decode(const string& s){if(s.empty()||s.size()%4||s.size()>limit)fail("Invalid base64 payload");string out;auto v=[](char c){auto n=alphabet.find(c);if(n==string::npos)fail("Invalid base64 payload");return unsigned(n);};for(size_t i=0;i<s.size();i+=4){auto a=v(s[i]),b=v(s[i+1]);bool p=s[i+2]=='=',q=s[i+3]=='=';if((p&&!q)||((p||q)&&i+4!=s.size()))fail("Invalid base64 padding");unsigned c=p?0:v(s[i+2]),d=q?0:v(s[i+3]);out+=char((a<<2)|(b>>4));if(!p)out+=char((b<<4)|(c>>2));if(!q)out+=char((c<<6)|d);if((p&&(b&15))||(q&&!p&&(c&3)))fail("Invalid base64 padding bits");}return out;}
 string native_filename(string n){return n+(native_platform().rfind("windows-",0)==0?".dll":".so");}
 struct Package{string name,version,source,raw;map<string,string>deps;bool is_native=false;string binary;};
-Package parse(string raw){auto t=json(raw);unique(t);auto format=scalar(t,"format");Package p;p.name=scalar(t,"name");p.version=scalar(t,"version");p.raw=move(raw);namecheck(p.name);vercheck(p.version);
+Package parse(string raw){auto t=json(raw);unique(t);auto format=scalar(t,"format");Package p;p.name=scalar(t,"name");p.version=scalar(t,"version");p.raw=move(raw);namecheck(p.name);vercheck(p.version);if(t.get_child_optional("runtime_range")&&!lpr::matches(scalar(t,"runtime_range"),lpr::version(runtime_version)))fail("Incompatible package runtime range");
 if(format=="lmpkg-1"){if(scalar(t,"lumino")!=engine)fail("Incompatible source package engine");p.source=scalar(t,"source");if(p.source.empty()||p.source.find('\0')!=string::npos)fail("Invalid source");}
 else if(format=="lmpkg-2"){p.is_native=true;if(scalar(t,"type")!="native"||scalar(t,"lumino")!="2.3-dev3"||scalar(t,"platform")!=native_platform()||scalar(t,"abi")!=native_abi()||scalar(t,"entry")!=native_filename(p.name))fail("Incompatible native platform, engine or ABI");p.binary=b64decode(scalar(t,"binary"));if(hash256(p.binary)!=scalar(t,"binary_sha256"))fail("Native binary SHA-256 mismatch");}
 else fail("Incompatible package format");
@@ -65,7 +68,68 @@ bool present(string n){return fs::exists(dir(n));}
 Package installed(string n){auto d=dir(n);auto p=parse(read(d/"package.lmpkg"));if(p.name!=n||read(d/"sha256")!=hash256(p.raw)+"\n"||(p.is_native?(p.binary!=read(d/native_filename(n))||read(d/"native.sha256")!=hash256(p.binary)+"\n"):p.source!=read(d/(n+".lmno"))))fail("Installed package damaged: "+n);return p;}
 vector<string> names(){vector<string>a;if(fs::is_directory(store()))for(auto&e:fs::directory_iterator(store()))if(e.is_directory()&&e.path().filename().u8string().front()!='.')a.push_back(e.path().filename().u8string());sort(a.begin(),a.end());return a;}
 void commit(Package p){fs::create_directories(store());for(auto&n:names())if(lower(n)==lower(p.name)&&n!=p.name)fail("Case collision");auto dst=dir(p.name);if(fs::is_symlink(dst))fail("Symlink package directory");auto stage=store()/(".stage-"+to_string(random_device{}())+"-"+to_string(random_device{}()));if(!fs::create_directory(stage))fail("Staging failed");auto backup=stage/"backup",ready=stage/"ready";try{fs::create_directory(ready);if(p.is_native){cout<<"Native module: runs with your user permissions. Install only trusted packages.\n";write(ready/native_filename(p.name),p.binary);write(ready/"native.sha256",hash256(p.binary)+"\n");}else write(ready/(p.name+".lmno"),p.source);write(ready/"package.lmpkg",p.raw);write(ready/"sha256",hash256(p.raw)+"\n");if(fs::exists(dst))fs::rename(dst,backup);try{fs::rename(ready,dst);}catch(...){if(fs::exists(backup))fs::rename(backup,dst);throw;}fs::remove_all(stage);}catch(...){if(!fs::exists(backup))fs::remove_all(stage);throw;}cout<<"Installed "<<p.name<<" "<<p.version<<"\n";}
-struct Resolver{ptree idx;map<string,string>selected;set<string>active;vector<Package>plan;Resolver(){auto t=json(fetch("registry.json"));unique(t);if(scalar(t,"format")!="lpr-1")fail("Invalid registry format");idx=field(t,"packages");unique(idx);}const ptree&info(string n){namecheck(n);return field(idx,n);}string latest(string n){auto v=scalar(info(n),"latest");vercheck(v);return v;}void resolve(string n,string v=""){namecheck(n);if(v.empty())v=latest(n);vercheck(v);if(active.count(n))fail("Dependency cycle: "+n);if(selected.count(n)){if(selected[n]!=v)fail("Dependency conflict: "+n);return;}if(selected.size()>=128)fail("Too many dependencies");selected[n]=v;active.insert(n);auto entry=field(field(info(n),"versions"),v);string filename=v;if(auto variants=entry.get_child_optional("platforms")){entry=field(*variants,native_platform());filename+="-"+native_platform();}auto expected=scalar(entry,"sha256");auto raw=fetch("packages/"+n+"/"+filename+".lmpkg");if(hash256(raw)!=expected)fail("SHA-256 mismatch: "+n);auto p=parse(raw);if(p.name!=n||p.version!=v)fail("Package identity mismatch");for(auto&d:p.deps)resolve(d.first,d.second);plan.push_back(p);active.erase(n);}};
+struct Resolver {
+    ptree idx;
+    map<string,string> selected;
+    set<string> active;
+    vector<Package> plan;
+    map<string,vector<lpr::Variant>> manifests;
+    Resolver(){auto t=json(fetch("registry.json"));unique(t);if(scalar(t,"format")!="lpr-1")fail("Invalid registry format");idx=field(t,"packages");unique(idx);}
+    const ptree& info(string n){namecheck(n);return field(idx,n);}
+    string latest(string n){auto v=scalar(info(n),"latest");vercheck(v);return v;}
+    bool routed(string n){return bool(info(n).get_child_optional("version_manifest_sha256"));}
+    const vector<lpr::Variant>& variants(string n) {
+        auto existing=manifests.find(n);
+        if(existing!=manifests.end())return existing->second;
+        auto raw=fetch("packages/"+n+"/version.json");
+        if(hash256(raw)!=scalar(info(n),"version_manifest_sha256"))fail("Version manifest SHA-256 mismatch: "+n);
+        auto t=json(raw);unique(t);
+        if(scalar(t,"format")!="lpr-versions-1"||scalar(t,"name")!=n)fail("Invalid version manifest: "+n);
+        const auto& entries=field(t,"versions");
+        if(!entries.data().empty()||entries.empty()||entries.size()>1024)fail("Invalid version entries: "+n);
+        vector<lpr::Variant> result;
+        for(const auto& item:entries){
+            if(!item.first.empty())fail("Expected versions array");
+            const auto& e=item.second;unique(e);
+            lpr::Variant v{scalar(e,"version"),scalar(e,"lumino"),scalar(e,"file"),scalar(e,"sha256"),"",""};
+            if(e.get_child_optional("platform"))v.platform=scalar(e,"platform");
+            if(e.get_child_optional("abi"))v.abi=scalar(e,"abi");
+            lpr::validate(v);result.push_back(v);
+        }
+        return manifests.emplace(n,move(result)).first->second;
+    }
+    void versions(string n){
+        if(!routed(n)){for(auto& x:field(info(n),"versions"))cout<<x.first<<" (legacy, compatibility unknown)\n";return;}
+        for(const auto& v:variants(n))cout<<v.version<<" | "<<v.lumino<<" | "<<v.file<<" | "<<(lpr::compatible(v,lpr::version(runtime_version),native_platform(),native_abi())?"compatible":"incompatible")<<"\n";
+    }
+    void resolve(string n,string v="") {
+        namecheck(n);
+        string filename,expected;optional<lpr::Variant> chosen;
+        if(routed(n)){
+            chosen=lpr::select(variants(n),v,lpr::version(runtime_version),native_platform(),native_abi());
+            if(!chosen)fail("No compatible package: "+n+(v.empty()?"":"@"+v)+" for Lumino "+runtime_version);
+            v=chosen->version;filename=chosen->file;expected=chosen->sha256;
+        }else{
+            if(v.empty())v=latest(n);
+            vercheck(v);
+            auto entry=field(field(info(n),"versions"),v);filename=v;
+            if(auto platform=entry.get_child_optional("platforms")){ptree copy=field(*platform,native_platform());entry=move(copy);filename+="-"+native_platform();}
+            filename+=".lmpkg";expected=scalar(entry,"sha256");
+        }
+        if(active.count(n))fail("Dependency cycle: "+n);
+        if(selected.count(n)){if(selected[n]!=v)fail("Dependency conflict: "+n);return;}
+        if(selected.size()>=128)fail("Too many dependencies");
+        selected[n]=v;active.insert(n);
+        auto raw=fetch("packages/"+n+"/"+filename);
+        if(hash256(raw)!=expected)fail("SHA-256 mismatch: "+n);
+        auto p=parse(raw);
+        if(p.name!=n||p.version!=v)fail("Package identity mismatch");
+        if(chosen&&p.is_native!=!chosen->platform.empty())fail("Package variant type mismatch");
+        for(auto& d:p.deps)resolve(d.first,d.second);
+        plan.push_back(p);active.erase(n);
+        if(chosen)cout<<"[LPR] "<<n<<"@"<<v<<" -> "<<filename<<" (Lumino "<<runtime_version<<")\n";
+    }
+};
 void apply(const vector<Package>&plan){map<string,Package> all;for(auto&n:names())all.emplace(n,installed(n));for(auto&p:plan)all.insert_or_assign(p.name,p);set<string> folded;for(auto&i:all){if(!folded.insert(lower(i.first)).second)fail("Case collision");for(auto&d:i.second.deps)if(!all.count(d.first)||all.at(d.first).version!=d.second)fail("Dependency conflict: "+i.first+" requires "+d.first+"@"+d.second);}for(auto&p:plan)commit(p);}
 void verify(string n){auto p=installed(n);for(auto&d:p.deps)if(!present(d.first)||installed(d.first).version!=d.second)fail("Dependency mismatch: "+n);cout<<n<<" "<<p.version<<" OK\n";}
 int main(int argc,char**argv){
@@ -74,4 +138,4 @@ int main(int argc,char**argv){
 #elif defined(__linux__)
  error_code ec;auto p=fs::read_symlink("/proc/self/exe",ec);if(!ec)lpm_paths::installation_root()=p.parent_path();
 #endif
-try{vector<string>a(argv+1,argv+argc);if(a.empty()||a[0]=="help"||a[0]=="--help"){cout<<"LPM 0.2 native preview\ninstall NAME[@VERSION] | install FILE.lmpkg | uninstall NAME | update NAME|--all | search [NAME] | info NAME | list [--int|--ext] | verify [NAME] | init NAME | build | --version\n";return 0;}auto c=a[0];if(c=="--version"){cout<<"LPM 0.2.0-dev1 (C++17)\n";return 0;}if(c=="list"&&(a.size()==1||(a.size()==2&&(a[1]=="--int"||a[1]=="--ext")))){if(a.size()==2&&a[1]=="--int"){for(string n:{"lumlan","math","random","time","filemgr","OS","smanip","rescon"})cout<<n<<" 2.4-dev1 (internal)\n";}else for(auto&n:names())cout<<n<<" "<<installed(n).version<<"\n";return 0;}if(c=="verify"&&a.size()<=2){if(a.size()==2)verify(a[1]);else for(auto&n:names())verify(n);return 0;}if(c=="uninstall"&&a.size()==2){auto n=a[1];if(!present(n))fail("Not installed");for(auto&o:names())if(o!=n&&installed(o).deps.count(n))fail("Required by "+o);fs::remove_all(dir(n));cout<<"Uninstalled "<<n<<"\n";return 0;}if(c=="init"&&a.size()==2){namecheck(a[1]);auto d=fs::u8path(a[1]);if(!fs::create_directory(d))fail("Project exists");ptree t;t.put("format","lmpkg-1");t.put("name",a[1]);t.put("version","0.1.0");t.put("lumino",engine);write(d/"package.json",jsonout(t));write(d/(a[1]+".lmno"),"addm //lumlan//\nlumlan.init()\nlumlan.defin(\"hello\",(),VOID):{lumlan.cprint(\"Hello!\\n\")}\n");return 0;}if(c=="build"&&a.size()==1){auto t=json(read("package.json"));unique(t);auto n=scalar(t,"name");namecheck(n);if(scalar(t,"format")=="lmpkg-2"){auto binary=read(native_filename(n));t.put("type","native");t.put("lumino","2.3-dev3");t.put("platform",native_platform());t.put("abi",native_abi());t.put("entry",native_filename(n));t.put("binary_sha256",hash256(binary));t.put("binary",b64encode(binary));}else t.put("source",read(n+".lmno"));auto p=parse(jsonout(t));if(p.raw.size()>limit)fail("Package too large");auto f=p.name+"-"+p.version+(p.is_native?"-"+native_platform():"")+".lmpkg";if(fs::exists(f))fail("Output exists");write(f,p.raw);cout<<f<<"\nSHA-256: "<<hash256(p.raw)<<"\n";return 0;}if(c=="install"&&a.size()==2){if(fs::path(a[1]).extension()==".lmpkg"){cout<<"Local package: no remote authenticity check\n";apply({parse(read(fs::u8path(a[1])))});return 0;}Resolver r;auto pos=a[1].find('@');r.resolve(a[1].substr(0,pos),pos==string::npos?"":a[1].substr(pos+1));apply(r.plan);return 0;}if(c=="update"&&a.size()==2){Resolver r;auto ns=a[1]=="--all"?names():vector<string>{a[1]};for(auto&n:ns){if(!present(n))fail("Not installed");r.resolve(n);}apply(r.plan);return 0;}if(c=="search"&&a.size()<=2){Resolver r;for(auto&i:r.idx)if(a.size()==1||lower(i.first).find(lower(a[1]))!=string::npos)cout<<i.first<<" "<<r.latest(i.first)<<" "<<i.second.get<string>("description","")<<"\n";return 0;}if(c=="info"&&a.size()==2){Resolver r;cout<<jsonout(r.info(a[1]));return 0;}fail("Unknown command or invalid arguments");}catch(const exception&e){cerr<<"LPMError: "<<e.what()<<"\n";return 1;}}
+try{vector<string>a(argv+1,argv+argc);if(a.empty()||a[0]=="help"||a[0]=="--help"){cout<<"LPM 0.3 version-aware\ninstall NAME[@VERSION] | install FILE.lmpkg | uninstall NAME | update NAME|--all | search [NAME] | info NAME | versions NAME | --runtime-version | list [--int|--ext] | verify [NAME] | init NAME | build | --version\n";return 0;}auto c=a[0];if(c=="--runtime-version"){cout<<runtime_version<<"\n";return 0;}if(c=="versions"&&a.size()==2){Resolver r;r.versions(a[1]);return 0;}if(c=="--version"){cout<<"LPM 0.3.0 (C++17)\n";return 0;}if(c=="list"&&(a.size()==1||(a.size()==2&&(a[1]=="--int"||a[1]=="--ext")))){if(a.size()==2&&a[1]=="--int"){for(string n:{"lumlan","math","random","time","filemgr","OS","smanip","rescon"})cout<<n<<" 2.4-dev1 (internal)\n";}else for(auto&n:names())cout<<n<<" "<<installed(n).version<<"\n";return 0;}if(c=="verify"&&a.size()<=2){if(a.size()==2)verify(a[1]);else for(auto&n:names())verify(n);return 0;}if(c=="uninstall"&&a.size()==2){auto n=a[1];if(!present(n))fail("Not installed");for(auto&o:names())if(o!=n&&installed(o).deps.count(n))fail("Required by "+o);fs::remove_all(dir(n));cout<<"Uninstalled "<<n<<"\n";return 0;}if(c=="init"&&a.size()==2){namecheck(a[1]);auto d=fs::u8path(a[1]);if(!fs::create_directory(d))fail("Project exists");ptree t;t.put("format","lmpkg-1");t.put("name",a[1]);t.put("version","0.1.0");t.put("lumino",engine);write(d/"package.json",jsonout(t));write(d/(a[1]+".lmno"),"addm //lumlan//\nlumlan.init()\nlumlan.defin(\"hello\",(),VOID):{lumlan.cprint(\"Hello!\\n\")}\n");return 0;}if(c=="build"&&a.size()==1){auto t=json(read("package.json"));unique(t);auto n=scalar(t,"name");namecheck(n);if(scalar(t,"format")=="lmpkg-2"){auto binary=read(native_filename(n));t.put("type","native");t.put("lumino","2.3-dev3");t.put("platform",native_platform());t.put("abi",native_abi());t.put("entry",native_filename(n));t.put("binary_sha256",hash256(binary));t.put("binary",b64encode(binary));}else t.put("source",read(n+".lmno"));auto p=parse(jsonout(t));if(p.raw.size()>limit)fail("Package too large");auto f=p.name+"-"+p.version+(p.is_native?"-"+native_platform():"")+".lmpkg";if(fs::exists(f))fail("Output exists");write(f,p.raw);cout<<f<<"\nSHA-256: "<<hash256(p.raw)<<"\n";return 0;}if(c=="install"&&a.size()==2){if(fs::path(a[1]).extension()==".lmpkg"){cout<<"Local package: no remote authenticity check\n";apply({parse(read(fs::u8path(a[1])))});return 0;}Resolver r;auto pos=a[1].find('@');r.resolve(a[1].substr(0,pos),pos==string::npos?"":a[1].substr(pos+1));apply(r.plan);return 0;}if(c=="update"&&a.size()==2){Resolver r;auto ns=a[1]=="--all"?names():vector<string>{a[1]};for(auto&n:ns){if(!present(n))fail("Not installed");r.resolve(n);}apply(r.plan);return 0;}if(c=="search"&&a.size()<=2){Resolver r;for(auto&i:r.idx)if(a.size()==1||lower(i.first).find(lower(a[1]))!=string::npos)cout<<i.first<<" "<<r.latest(i.first)<<" "<<i.second.get<string>("description","")<<"\n";return 0;}if(c=="info"&&a.size()==2){Resolver r;cout<<jsonout(r.info(a[1]));return 0;}fail("Unknown command or invalid arguments");}catch(const exception&e){cerr<<"LPMError: "<<e.what()<<"\n";return 1;}}
