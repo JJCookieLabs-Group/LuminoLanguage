@@ -67,7 +67,7 @@ inline Bin bin(const string& s){
     if(s=="XOR")return Bin::BitXor;return Bin::Unsupported;
 }
 inline const char* spelling(Bin b){static const char* names[]={"+","-","*","%","/%","/","==","!=","<","<=",">",">=","in","NOT in","BAND","BOR","XOR"};return names[static_cast<unsigned>(b)];}
-struct Ins{Op op;uint16_t d=0,a=0,b=0,c=0;Bin binary=Bin::Unsupported;uint16_t jump=0;};
+struct Ins{Op op;uint16_t d=0,a=0,b=0,c=0;Bin binary=Bin::Unsupported;uint16_t jump=0;int line=0;};
 struct Site{string name;vector<uint16_t> args;bool member=false,requires_builtin_set=false;string math_receiver;};
 struct Stride{uint16_t counter,limit,accumulator;int64_t step;Bin condition,operation;uint16_t value;};
 struct Scan {uint16_t counter,limit,left,right,result;int64_t step;Bin condition,predicate;bool modulo;};
@@ -90,7 +90,7 @@ inline bool int_literal(const N& n,int64_t& x){
     auto b=parseint(n->t);if(b<INT64_MIN||b>INT64_MAX)return false;x=b.convert_to<int64_t>();return true;
 }
 struct Compiler {
-    Code code;map<string,uint16_t> slots;bool failed=false;bool substantive=false;
+    Code code;map<string,uint16_t> slots;bool failed=false;bool substantive=false;int source_line=0;
     vector<vector<pair<string,optional<uint16_t>>>> lexical;
     struct Loop {vector<size_t> breaks,continues;string kind;};
     vector<Loop> loops;
@@ -103,7 +103,7 @@ struct Compiler {
         auto& scope=lexical.back();for(auto& it:scope)if(it.first==n){failed=true;return 0;}
         scope.emplace_back(n,find_local(n));auto d=slot(t);slots[n]=d;return d;
     }
-    void emit(Ins i){if(code.ins.size()>=1024)failed=true;else code.ins.push_back(i);}
+    void emit(Ins i){if(code.ins.size()>=1024)failed=true;else{i.line=i.line?i.line:source_line;code.ins.push_back(i);}}
     size_t jump(Op o,uint16_t a=0){size_t p=code.ins.size();emit({o,0,a});return p;}
     void patch(size_t p,size_t dst){if(p>=code.ins.size()||dst>1024){failed=true;return;}code.ins[p].jump=static_cast<uint16_t>(dst);}
     uint16_t constant(Cell c){auto d=slot();auto a=static_cast<uint16_t>(code.constants.size());code.constants.push_back(std::move(c));emit({Op::Const,d,a});return d;}
@@ -197,7 +197,7 @@ struct Compiler {
         auto valid=[&](const N& v,bool bound)->bool{int64_t i;if(int_literal(v,i))return true;if(v->k()!="name")return false;auto slot=find_local(v->t);return slot&&code.types[*slot]==Type::Int&&(!bound||(*slot!=*dst&&*slot!=counter));};
         if(!valid(y,true)||!valid(body->a()[1],false))return false;
         auto limit=expression(y),value=expression(body->a()[1]);uint16_t j=static_cast<uint16_t>(code.strides.size());
-        code.strides.push_back({counter,limit,*dst,step,cond,op,value});emit({Op::Stride,j});return !failed;
+        code.strides.push_back({counter,limit,*dst,step,cond,op,value});Ins ins{Op::Stride,j};ins.line=body->line;emit(ins);return !failed;
     }
     bool scan(const N& n,uint16_t counter){
         auto& a=n->a();if(a[1]->k()!="bin"||a[1]->a().size()!=2||a[3]->a().size()!=1||a[2]->k()!="assign"||a[2]->a().size()!=2)return false;
@@ -217,10 +217,10 @@ struct Compiler {
         if(!valid(y,true)||!valid(l,false)||!valid(r,false))return false;
         if(!ret->a().empty()){auto v=ret->a()[0];int64_t i;bool simple=v->k()=="literal"||int_literal(v,i)||(v->k()=="name"&&find_local(v->t));if(!simple)return false;}
         auto limit=expression(y),left=expression(l),right=expression(r),result=expression(ret->a().empty()?nullptr:ret->a()[0]);uint16_t j=static_cast<uint16_t>(code.scans.size());
-        code.scans.push_back({counter,limit,left,right,result,step,cond,pred,modulo});emit({Op::ScanReturn,j});return !failed;
+        code.scans.push_back({counter,limit,left,right,result,step,cond,pred,modulo});Ins ins{Op::ScanReturn,j};ins.line=body->line;emit(ins);return !failed;
     }
     void statement(const N& n){
-        if(failed)return;auto k=n->k();const auto& a=n->a();
+        if(failed)return;struct LineGuard{int& value;int saved;~LineGuard(){value=saved;}} guard{source_line,source_line};if(n->line)source_line=n->line;auto k=n->k();const auto& a=n->a();
         if(k=="pass")return;
         if(k=="decl"){
             substantive=true;if(n->names.size()!=1||a.size()!=1){failed=true;return;}
@@ -284,7 +284,7 @@ struct Compiler {
             // Keep the original guarded call site: a shadowed set constructor
             // declines the local program before any effects.
             code.sites[a.a].requires_builtin_set=true;
-            code.ins[p]={Op::UniqueList,d.d,call.args[0],e.b};
+            code.ins[p]={Op::UniqueList,d.d,call.args[0],e.b};code.ins[p].line=a.line;
             for(size_t j=1;j<=4;++j)code.ins[p+j]={Op::Nop};
             p+=4;
         }
