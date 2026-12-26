@@ -66,9 +66,8 @@ The extension source is under [`vscode-extension/`](vscode-extension/). On trust
 
 ## Documentation
 
-The full French guide and language reference are still the 2.5 reference; start with the 2.6 syntax and Console links above for current programs.
-
-- **[Programming guide (French, 2.5.0)](Guide-Lumino.md)** — learn syntax step by step.
+- **[Programming guide (French, 2.6.0)](Guide-Lumino-2.6.0.md)** — 21 chapters with tested examples, from Hello World to packages and multitasking.
+- [Archived programming guide (French, 2.5.0)](Guide-Lumino.md) — for legacy programs.
 - **[Language reference](LANGUAGE.md)** — expressions, data, functions and modules.
 - **[Playground](playground/)** and [playground instructions](playground/README.md).
 - **[VM & values](LVS.md)** · **[Resource control](RESCON.md)** · **[Package manager](LPM.md)**.
