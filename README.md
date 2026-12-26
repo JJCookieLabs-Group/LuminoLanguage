@@ -1,4 +1,24 @@
-# Lumino 2.3-dev3 — Native Engine
+# Lumino 2.4.5 — native development snapshot
+
+> Historical source snapshot for the `native-2.4.5-lvm` branch; not a current release or a stability guarantee. Some original build and API notes below retain the earlier 2.3-dev3 development label.
+
+`Lumino` · `C++17` · `Historical branch` · `.lmno` · `LVM` · `LVS` · `LPM`
+
+[Language reference](LANGUAGE.md) · [Package manager](LPM.md) · [Examples](examples/) · [Changelog](CHANGELOG.md)
+
+## Downloads
+
+- **[Download this historical source snapshot (.zip)](https://github.com/JJCookieLabs-Group/LuminoLanguage/archive/6b62122a0500e2fad7204e97f8671a90a371f938.zip)** — pinned to the original source commit; build instructions below.
+- [Official Lumino website and current downloads](https://luminolanguage.github.io/) · [Windows runtime installer](https://luminolanguage.github.io/installer.ps1) — newer version, separate from this branch.
+- [GitHub Actions](https://github.com/JJCookieLabs-Group/LuminoLanguage/actions) — historical build status; artifacts can expire.
+
+## Package documentation
+
+[API.md](docs/packages/API.md) · [FILEMGR.md](docs/packages/FILEMGR.md) · [OS.md](docs/packages/OS.md) · [SMANIP.md](docs/packages/SMANIP.md) · [RESCON.md](docs/packages/RESCON.md) · [WEBSITE.md](docs/packages/WEBSITE.md) · [LGUI.md](docs/packages/LGUI.md)
+
+## Historical usage and build notes
+
+The original branch documentation follows. Historical version labels, CI claims and feature limitations reflect the original snapshot, not fresh validation.
 
 Experimental C++17 port of Lumino 2.2. The engine is native code: it does not embed, invoke or require Python. Boost.Multiprecision is header-only and used for arbitrary precision integers. Windows uses shared GCC runtime DLLs alongside lumino.exe for native plug-in compatibility. Keep these files together.
 
@@ -48,12 +68,12 @@ Implemented core types, big integers, control flow, tuple arguments, classes, in
 
 ## lumWebsite
 
-Install the matching native package with `lpm install lumWebsite` once published, or install the `.lmpkg` from the build artifact directly. Native web components, local HTTP, server-side button callbacks and the 25 API client method names are available. See [WEBSITE.md](WEBSITE.md), [API.md](API.md) and `examples/httpserver.lmno`. No Python runtime is needed. Exported HTML is static; local callbacks work only while the server is running.
+Install the matching native package with `lpm install lumWebsite` once published, or install the `.lmpkg` from the build artifact directly. Native web components, local HTTP, server-side button callbacks and the 25 API client method names are available. See [WEBSITE.md](docs/packages/WEBSITE.md), [API.md](docs/packages/API.md) and `examples/httpserver.lmno`. No Python runtime is needed. Exported HTML is static; local callbacks work only while the server is running.
 
 **Not yet complete:** full 2.2 behavioral parity, automatic cookies, general named arguments, custom HTTP server API routes, and VS Code native packaging. This is a development preview.
 
 ## Native packages and OS
 
-See [NATIVE-SDK.md](NATIVE-SDK.md) for the private C++17 preview ABI and [OS.md](OS.md) for Python-inspired system functions. Native packages execute with user privileges. Use matched builds only.
+See [NATIVE-SDK.md](NATIVE-SDK.md) for the private C++17 preview ABI and [OS.md](docs/packages/OS.md) for Python-inspired system functions. Native packages execute with user privileges. Use matched builds only.
 
-See [SMANIP.md](SMANIP.md) for the built-in string manipulation namespace.
+See [SMANIP.md](docs/packages/SMANIP.md) for the built-in string manipulation namespace.
