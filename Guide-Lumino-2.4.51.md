@@ -180,7 +180,7 @@ var cleaned:(string)=name.smanip.trim().smanip.upper()
 var number:(int)="42".int()
 ~~~
 
-Certaines conversions existent également en méthodes directes sur les chaînes, par exemple `"42".int()` et `'{"x":1}'.dict()`. Ces conversions analysent des données et n'exécutent pas du code. Pour les limites Unicode et toutes les fonctions, lis [SMANIP.md](SMANIP.md).
+Certaines conversions existent également en méthodes directes sur les chaînes, par exemple `"42".int()` et `'{"x":1}'.dict()`. Ces conversions analysent des données et n'exécutent pas du code. Pour les limites Unicode et toutes les fonctions, lis [docs/packages/SMANIP.md](docs/packages/SMANIP.md).
 
 ## 9. Modules et imports
 
@@ -258,7 +258,7 @@ lumlan.cprint(rescon.lvm_instructions(),"\n")
 
 Fonctions documentées : `memory()`, `memory_peak()`, `memory_total()`, `memory_available()` (octets), `elapsed()`, `cpu_time()` (secondes), `cpu()`, `report()`, `modules()`, `is_loaded(name)`, `is_initialized(name)` et compteurs LVM.
 
-**Non implémenté dans cette branche :** `rescon.limit_memory()`, `rescon.limit_time()`, `rescon.collect()`, `rescon.unload()` et `rescon.block`. Ce sont des idées de fonctionnalités futures, pas des commandes à utiliser ! Voir [RESCON.md](RESCON.md).
+**Non implémenté dans cette branche :** `rescon.limit_memory()`, `rescon.limit_time()`, `rescon.collect()`, `rescon.unload()` et `rescon.block`. Ce sont des idées de fonctionnalités futures, pas des commandes à utiliser ! Voir [docs/packages/RESCON.md](docs/packages/RESCON.md).
 
 ## 13. LVM et LVS : comprendre le moteur
 
@@ -298,7 +298,7 @@ lpm init monModule
 
 Les paquets source (`lmpkg-1`) et natifs (`lmpkg-2`) suivent des règles différentes. Le format natif DLL/SO nécessite un **ABI v5** et une toolchain compatibles avec ce moteur. Ne charge pas de binaires inconnus.
 
-Le module `lumWebsite` doit être **installé séparément** via un paquet natif compatible. Il propose génération HTML, serveur HTTP local et callbacks natifs dans le serveur de développement. L'HTML exporté seul est statique. Voir [WEBSITE.md](WEBSITE.md) et [API.md](API.md).
+Le module `lumWebsite` doit être **installé séparément** via un paquet natif compatible. Il propose génération HTML, serveur HTTP local et callbacks natifs dans le serveur de développement. L'HTML exporté seul est statique. Voir [docs/packages/WEBSITE.md](docs/packages/WEBSITE.md) et [docs/packages/API.md](docs/packages/API.md).
 
 ## 15. Exercice : deviner un nombre
 
@@ -333,4 +333,4 @@ Lumino 2.4.51 est **en développement**. Les tests documentés d'autres versions
 
 Les exemples pédagogiques de cette édition n'ont pas été exécutés individuellement.
 
-Sources : [LANGUAGE.md](LANGUAGE.md), [LVS.md](LVS.md), [RESCON.md](RESCON.md), [NATIVE.md](NATIVE.md), [LPM.md](LPM.md) et le dossier [examples/](examples/).
+Sources : [LANGUAGE.md](LANGUAGE.md), [LVS.md](LVS.md), [docs/packages/RESCON.md](docs/packages/RESCON.md), [NATIVE.md](NATIVE.md), [LPM.md](LPM.md) et le dossier [examples/](examples/).
