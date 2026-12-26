@@ -300,7 +300,7 @@ Quelques fonctions parmi les **34 opérations** du module : \`exists\`, \`read\`
 
 ⚠️ \`write\` remplace le contenu existant. Les opérations sur les fichiers utilisent les autorisations de l'utilisateur : l'interpréteur n'est **pas un bac à sable de sécurité**.
 
-Voir [FILEMGR.md](FILEMGR.md).
+Voir [docs/packages/FILEMGR.md](docs/packages/FILEMGR.md).
 
 ## 11. Classes et objets
 
@@ -443,7 +443,7 @@ Le dépôt mentionne des tests natifs réalisés sur Linux, mais la documentatio
 - [Référence du langage](LANGUAGE.md)
 - [Compatibilité du moteur natif](NATIVE.md)
 - [Gestionnaire de paquets LPM](LPM.md)
-- [Gestion des fichiers](FILEMGR.md)
+- [Gestion des fichiers](docs/packages/FILEMGR.md)
 - [Exemples Lumino](examples/)
 
 **Lumino — Write. Run. Create.**
