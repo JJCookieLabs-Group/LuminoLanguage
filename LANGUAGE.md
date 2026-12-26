@@ -1,6 +1,6 @@
 # Lumino 2.6.0-alpha2
 
-The preview syntax is described in [SYNTAX_260.md](SYNTAX_260.md) and [CONSOLE.md](CONSOLE.md). The following reference describes 2.5 syntax; legacy scripts require `LUMINO_LEGACY=1` until migrated.
+The preview syntax is described in [SYNTAX_260.md](SYNTAX_260.md) and [docs/packages/CONSOLE.md](docs/packages/CONSOLE.md). The following reference describes 2.5 syntax; legacy scripts require `LUMINO_LEGACY=1` until migrated.
 
 > Lumino 2.5.0 Stable: RC5 HPE runtime. Native extensions require the matching SDK and toolchain.
 
@@ -120,7 +120,7 @@ addm //OS//
 var here:(string)=OS.getcwd()
 ~~~
 
-See [FILEMGR.md](FILEMGR.md) (34 operations) and [OS.md](OS.md).
+See [docs/packages/FILEMGR.md](docs/packages/FILEMGR.md) (34 operations) and [docs/packages/OS.md](docs/packages/OS.md).
 
 ### String parsing and smanip
 
@@ -135,7 +135,7 @@ smanip.init()
 var cleaned:(string)="  hello  ".smanip.trim().smanip.upper()
 ~~~
 
-`.dict()` / `.dct()`, `.list()` / `.lst()`, `.tuple()`, `.set()`, `.bytes()`, `.int()`, `.float()`, `.bool()`, `.byte()`, `.char()`, `.complex()`, `.str()`, `.string()` and `.value()` parse data and **do not evaluate code**. The parser accepts JSON booleans/null and Lumino literals and enforces limits. Older conversion properties such as `.bool` use historical semantics (e.g. truthiness), which differ from calling `.bool()`. See [SMANIP.md](SMANIP.md).
+`.dict()` / `.dct()`, `.list()` / `.lst()`, `.tuple()`, `.set()`, `.bytes()`, `.int()`, `.float()`, `.bool()`, `.byte()`, `.char()`, `.complex()`, `.str()`, `.string()` and `.value()` parse data and **do not evaluate code**. The parser accepts JSON booleans/null and Lumino literals and enforces limits. Older conversion properties such as `.bool` use historical semantics (e.g. truthiness), which differ from calling `.bool()`. See [docs/packages/SMANIP.md](docs/packages/SMANIP.md).
 
 ### Resource monitoring
 
@@ -146,7 +146,7 @@ var current_memory:(int)=rescon.memory()
 var summary:(dct)=rescon.report()
 ~~~
 
-`rescon` provides process memory, time/CPU and VM counters, **not** memory/time enforcement. See [RESCON.md](RESCON.md).
+`rescon` provides process memory, time/CPU and VM counters, **not** memory/time enforcement. See [docs/packages/RESCON.md](docs/packages/RESCON.md).
 
 ## LuminoVM and LVS
 
@@ -171,11 +171,11 @@ No-argument `lumino` opens the interactive console. On Windows the binary is `lu
 
 ## Known limitations
 
-Native DLL/SO packages require the matching **private ABI v6 (RC5 HPE identifier)** and toolchain. They run with the user's privileges, and neither the loader nor `rescon` provides a security sandbox. `lumWebsite` supports local development HTTP, not production hosting. Unicode semantics and some Python-era behaviors are incomplete. See [NATIVE.md](NATIVE.md), [WEBSITE.md](WEBSITE.md) and [NATIVE-SDK.md](NATIVE-SDK.md).
+Native DLL/SO packages require the matching **private ABI v6 (RC5 HPE identifier)** and toolchain. They run with the user's privileges, and neither the loader nor `rescon` provides a security sandbox. `lumWebsite` supports local development HTTP, not production hosting. Unicode semantics and some Python-era behaviors are incomplete. See [NATIVE.md](NATIVE.md), [docs/packages/WEBSITE.md](docs/packages/WEBSITE.md) and [NATIVE-SDK.md](NATIVE-SDK.md).
 
 **Beginner-friendly walkthrough:** [Guide-Lumino.md — French 2.5.0](Guide-Lumino.md). **Static code playground:** [playground/](playground/).
 
-In 2.4.53, `.smanip.encode(encoding)` produces Base64/Hex text or bytes for UTF-8, UTF-16, UTF-32, ASCII and Latin-1. See [SMANIP.md](SMANIP.md).
+In 2.4.53, `.smanip.encode(encoding)` produces Base64/Hex text or bytes for UTF-8, UTF-16, UTF-32, ASCII and Latin-1. See [docs/packages/SMANIP.md](docs/packages/SMANIP.md).
 
 ## Explicit control targets and default parameters (2.4.53)
 

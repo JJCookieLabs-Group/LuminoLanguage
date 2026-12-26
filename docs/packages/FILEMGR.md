@@ -1,6 +1,6 @@
 # Native preview compatibility
 
-The table below documents the shared Lumino 2.2 API. This native port implements all 34 names, with limitations: `move` uses same-filesystem rename, timestamps have seconds precision, glob supports `*`, `?`, `**` but not bracket classes, text decoding does not strictly validate UTF-8, and copy metadata behavior differs. See NATIVE.md. Use tuple argument syntax for selective calls.
+The table below documents the shared Lumino 2.2 API. This native port implements all 34 names, with limitations: `move` uses same-filesystem rename, timestamps have seconds precision, glob supports `*`, `?`, `**` but not bracket classes, text decoding does not strictly validate UTF-8, and copy metadata behavior differs. See [NATIVE.md](../../NATIVE.md). Use tuple argument syntax for selective calls.
 
 # filemgr — Lumino 2.1
 

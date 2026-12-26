@@ -27,7 +27,7 @@ pkgExtension.defin("double",(x:(int)),return:(int)):{return x*2}
 Console.println(pkgExtension.method("double",(21,)))
 ```
 
-`pkgExtension` replaces `lumlan`, and `Console` provides console I/O. See CONSOLE.md. The old `function("name",(...))` and `lumlan` are disabled by default; for migration only set `LUMINO_LEGACY=1` in the environment. The historical 2.5 tests use this mode; new syntax tests do not. Existing external packages can require migration. No implicit `main` or automatic package migration is introduced.
+`pkgExtension` replaces `lumlan`, and `Console` provides console I/O. See docs/packages/CONSOLE.md. The old `function("name",(...))` and `lumlan` are disabled by default; for migration only set `LUMINO_LEGACY=1` in the environment. The historical 2.5 tests use this mode; new syntax tests do not. Existing external packages can require migration. No implicit `main` or automatic package migration is introduced.
 
 ## Extension methods in another file
 
