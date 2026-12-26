@@ -2,6 +2,10 @@ name: General benchmark — 32 languages and Lumino 2.5.11
 on:
   push:
     branches: [benchmark-general-2.5.11-32]
+    paths-ignore:
+      - 'benchmark-generic260/**'
+      - '.github/workflows/generic-vs-optimized260.yml'
+      - '.github/workflows/general2511.yml'
   workflow_dispatch:
 permissions:
   contents: read
