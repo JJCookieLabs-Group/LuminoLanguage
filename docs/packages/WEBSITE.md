@@ -1,6 +1,6 @@
 > 2.5.0-rc1: C++23 runtime, based on the 2.4.56 language. Historical version labels below describe the original documentation. Rebuild native extensions with the matching beta SDK and compiler.
 
-> **Lumino 2.4.51 branch:** install the matching `lumWebsite` native package with LPM before running these examples. It is **not built into `lumino.exe`**. Native ABI v5 compatibility is required; see [NATIVE-SDK.md](NATIVE-SDK.md).
+> **Lumino 2.4.51 branch:** install the matching `lumWebsite` native package with LPM before running these examples. It is **not built into `lumino.exe`**. Native ABI v5 compatibility is required; see [NATIVE-SDK.md](../../NATIVE-SDK.md).
 
 # lumWebsite — native development preview (2.4.51 branch)
 
@@ -34,7 +34,7 @@ Run `lumino examples/httpserver.lmno`, open the printed URL (the browser opens a
 - `img(image,pos=(),id,alt="")`, `vd(video,pos=(),id)`
 - `sidebar(pos=())`, `navbar(pos=())`, `container(pos=())`, `row(pos=())`, `column(pos=())`, `footer(pos=())` support `:{...}` blocks
 - `markdown(content)` supports headings, bold, italic, unordered lists, fenced code and explicitly trusted raw HTML lines; not a full CommonMark parser.
-- `get(id)`, `render()`, `export(path="index.html")`, `newpage()`, `httpserver(ip="localhost",port="8080")`, `setNewAPI(url)` (see API.md).
+- `get(id)`, `render()`, `export(path="index.html")`, `newpage()`, `httpserver(ip="localhost",port="8080")`, `setNewAPI(url)` (see [API.md](API.md)).
 
 Named parameters accept `name=value`, `name:value`, `name:(type)=value`. Named arguments are implemented for lumWebsite module functions, not general user functions. Position tuples contain zero, two or four integers. `style` is a dictionary of CSS properties (hyphen or underscore), with `bold`/`italic` shortcuts. Element properties: `id`, `type` (read-only), `content`, `attributes`, `style`, `visible`, `disabled`, `children` (read-only list of child references). Ordinary content is HTML-escaped. Raw HTML, URLs, CSS and static resources are authored/trusted by the developer, not sanitized untrusted user input. The server serves only `static/` relative to the source file, blocks traversal and `.lmno` files, limits resources to 16 MiB. Only explicitly public assets should be placed there.
 
