@@ -1,108 +1,53 @@
-<p align="center">
-  <img src="vscode-extension/images/logo.png" alt="Lumino logo" width="104">
-</p>
+<p align="center"><img src="vscode-extension/images/logo.png" alt="Lumino logo" width="100"></p>
 
-<h1 align="center">Lumino</h1>
-<p align="center"><strong>A native, typed scripting language with its own virtual machine.</strong></p>
+# Lumino — 2.6.2 Stable
 
-<p align="center">
-  <a href="https://github.com/JJCookieLabs-Group/LuminoLanguage/tree/main"><img alt="Stable 2.6.0" src="https://img.shields.io/badge/stable-2.6.0-228B22"></a>
-  <img alt="C++23 runtime" src="https://img.shields.io/badge/runtime-C%2B%2B23-2457A7">
-  <a href="https://github.com/LuminoLanguage/LuminoPackageRegistry"><img alt="LPM 0.3.0" src="https://img.shields.io/badge/LPM-0.3.0-64748B"></a>
-  <a href="https://luminolanguage.github.io/playground/"><img alt="WebAssembly playground" src="https://img.shields.io/badge/try-WebAssembly-654FF0"></a>
-</p>
+<p align="center"><img alt="Stable release" src="https://img.shields.io/badge/Stable-2.6.2-228B22"> <img alt="C++23" src="https://img.shields.io/badge/runtime-C%2B%2B23-2457A7"> <img alt="Native VM" src="https://img.shields.io/badge/VM-LVM-64748B"></p>
 
-<p align="center">
-  <a href="https://luminolanguage.github.io/">Website</a> ·
-  <a href="https://luminolanguage.github.io/playground/">Try online</a> ·
-  <a href="#downloads">Downloads</a> ·
-  <a href="Guide-Lumino-2.6.0.md">French guide</a>
-</p>
+**Native system programming and Typed VM.** Lumino 2.6.2 Stable adds the integrated systcm System Command Module (64 public names), including controlled process execution, bounds-checked native buffers, integer/float memory operations, file locks, atomic writes and OS-backed randomness. It also includes Typed VM optimizations and compact byte buffers. Windows, Linux, LPM and VSIX validation passed on the engine commit [`7acafe7`](https://github.com/JJCookieLabs-Group/LuminoLanguage/commit/7acafe739ed8aed7c7ded4bdec617d6d4e97d5d1).
 
-Lumino is a programming language for scripts, learning and building small applications. Its native C++23 implementation runs bytecode in the Lumino Virtual Machine (LVM), without a Python interpreter. Modules and external packages are explicit, and the language includes typed variables, arbitrary-precision integers, functions, collections and classes.
+## Downloads
 
-## Get started
+- [Stable release and SHA-256 checksums](https://github.com/JJCookieLabs-Group/LuminoLanguage/releases/tag/v2.6.2) (published after installer validation).
+- [Windows x64 runtime + LPM](https://github.com/JJCookieLabs-Group/LuminoLanguage/releases/download/v2.6.2/lumino-runtime-windows-x64.zip) · [PowerShell installer](https://github.com/JJCookieLabs-Group/LuminoLanguage/releases/download/v2.6.2/install-runtime.ps1).
+- [Linux x64 runtime + SDK](https://github.com/JJCookieLabs-Group/LuminoLanguage/releases/download/v2.6.2/lumino-runtime-linux-x64.zip) — the tested CI binary requires glibc 2.43; build from source on older distributions.
+- [VS Code extension 2.6.2](https://github.com/JJCookieLabs-Group/LuminoLanguage/releases/download/v2.6.2/lumino-2.6.2.vsix) (runtime installed separately).
+- [Validated engine source ZIP](https://github.com/JJCookieLabs-Group/LuminoLanguage/archive/7acafe739ed8aed7c7ded4bdec617d6d4e97d5d1.zip) · [Original CI artifacts](https://github.com/JJCookieLabs-Group/LuminoLanguage/actions/runs/52003351362) (temporary, may require sign-in).
 
-Save a file named `hello.lmno`:
+Previous stable version: [2.6.0 source](https://github.com/JJCookieLabs-Group/LuminoLanguage/tree/history/2.6.0) · [2.6.0 distribution](https://github.com/JJCookieLabs-Group/LuminoLanguage/tree/history/distribution-2.6.0). Development continues on [native-2.6.3](https://github.com/JJCookieLabs-Group/LuminoLanguage/tree/native-2.6.3).
+
+## Start exploring
 
 ~~~lmno
 from #Console# use {println("Hello, Lumino!")}
 ~~~
 
-Run it:
-
-~~~text
-lumino hello.lmno
-~~~
-
-Or try it immediately in the [browser playground](https://luminolanguage.github.io/playground/). For example:
+Save as `hello.lmno` and run `lumino hello.lmno` with the 2.6.2 runtime.
 
 ~~~lmno
-function square(n:(int);return:(int)):{
-    return n*n
-}
-from #Console# use {println(square(12))}
+addm //systcm,Console//
+#[systcm,Console]#.init()
+var p:(int)=systcm.malloc(8)
+systcm.store32(p,42)
+Console.println(systcm.load32(p))
+systcm.free(p)
 ~~~
-
-## Downloads
-
-### Stable — 2.6.0
-
-| Download | Description |
-|---|---|
-| [Windows x64 runtime ZIP](https://raw.githubusercontent.com/JJCookieLabs-Group/LuminoLanguage/vsix/downloads/lumino-runtime-windows-x64.zip) · [SHA-256](https://raw.githubusercontent.com/JJCookieLabs-Group/LuminoLanguage/vsix/downloads/lumino-runtime-windows-x64.zip.sha256) | Lumino + LPM and required runtime DLLs |
-| [Windows runtime installer](https://raw.githubusercontent.com/JJCookieLabs-Group/LuminoLanguage/vsix/install-runtime.ps1) | Install or update Lumino + LPM |
-| [VS Code extension (VSIX)](https://raw.githubusercontent.com/JJCookieLabs-Group/LuminoLanguage/vsix/downloads/lumino-2.6.0.vsix) · [SHA-256](https://raw.githubusercontent.com/JJCookieLabs-Group/LuminoLanguage/vsix/downloads/lumino-2.6.0.vsix.sha256) | Highlighting, basic completion, Run and debugger; requires the installed runtime |
-| [Source ZIP](https://github.com/JJCookieLabs-Group/LuminoLanguage/archive/refs/heads/main.zip) | Build on Windows or Linux using the [build instructions](docs/USAGE.md) |
-| [Playground](https://luminolanguage.github.io/playground/) | Run Lumino in your browser using WebAssembly |
-
-The Windows runtime ZIP is published separately on the `vsix` branch after its build is tested. Installing only the extension does not install Lumino.
-
-### Experimental — 2.6.2
-
-[See the experimental branch](https://github.com/JJCookieLabs-Group/LuminoLanguage/tree/native-2.6.2), which includes the updated Typed VM and the native `systcm` module. This is separate from the stable version.
-
-Tested CI artifacts (GitHub sign-in may be required; artifacts are temporary):
-[Windows runtime](https://github.com/JJCookieLabs-Group/LuminoLanguage/actions/runs/51995706105/artifacts/17930867646) ·
-[Linux runtime](https://github.com/JJCookieLabs-Group/LuminoLanguage/actions/runs/51995706105/artifacts/17931145853) ·
-[VSIX](https://github.com/JJCookieLabs-Group/LuminoLanguage/actions/runs/51995706105/artifacts/17930991158).
-
-## What Lumino offers
-
-- **Types and collections:** integers, floats, strings, lists, dictionaries, sets and tuples.
-- **A virtual machine:** generic bytecode with guarded optimizations for supported operations and functions.
-- **Modules and packages:** built-in Console, math, file management, OS facilities, string manipulation and native multitasking; LPM installs external modules.
-- **Developer tools:** debugger, lightweight VS Code extension and browser playground.
-- **Extensibility:** native modules require the matching private ABI, platform and toolchain.
-
-## Packages
-
-~~~text
-lpm search
-lpm install PACKAGE_NAME
-lpm list
-lpm verify
-~~~
-
-Explore the [Lumino Package Registry](https://github.com/LuminoLanguage/LuminoPackageRegistry). Package availability and compatibility depend on the target runtime and platform.
 
 ## Documentation
 
-| Learn | Reference |
-|---|---|
-| [Programming guide (French, 2.6.0)](Guide-Lumino-2.6.0.md) | [Syntax 2.6](SYNTAX_260.md) |
-| [Built-in and external module documentation](docs/packages/) | [Language reference](LANGUAGE.md) |
-| [Build, run and migration](docs/USAGE.md) | [LVM and values](LVS.md) |
-| [Package manager](LPM.md) | [Version routing](LPR_ROUTING.md) |
-| [Debugger](DEBUGGER.md) | [Native SDK and compatibility](NATIVE-SDK.md) |
-| [Release history](CHANGELOG.md) | [Native build notes](NATIVE.md) |
+- [Module and package documentation](docs/packages/)
+- [Language reference](LANGUAGE.md)
+- [Build and usage instructions](docs/USAGE.md) · [Historical branch notes](docs/BRANCH-NOTES.md)
+- [Changelog](CHANGELOG.md)
+- [French guide](Guide-Lumino-2.6.0.md)
+- [Package manager](LPM.md)
+- [Native SDK](NATIVE-SDK.md)
+- [systcm API](docs/packages/SYSTCM.md) · [Typed VM experiment](TYPED-261-EXPERIMENT.md)
 
-## Scope and compatibility
+## Compatibility
 
-Lumino is under active development. Native modules and ABI compatibility vary by version. The browser does not support desktop native modules, worker threads or host shell access. `lumWebsite` is an external development server package, not production hosting. Historical 2.5 programs may require migration or the explicit legacy mode.
-
-For performance comparisons, use the same workload, inputs, runtime settings and machine. See the [CI history](https://github.com/JJCookieLabs-Group/LuminoLanguage/actions) for tested build status.
+Native modules require a matching platform, compiler and runtime ABI. Browser support is separate; desktop-native functions are not available in WebAssembly. Performance results apply to the particular measured workload and configuration. See the [current project overview](https://github.com/JJCookieLabs-Group/LuminoLanguage/tree/main) and [package registry](https://github.com/LuminoLanguage/LuminoPackageRegistry).
 
 ---
 
-**Tags:** `programming-language` · `scripting` · `cpp23` · `virtual-machine` · `bytecode` · `webassembly` · `package-manager` · `vscode` · `windows` · `linux`
+**Tags:** programming-language · cpp23 · native-runtime · bytecode · lumino · stable · native-2.6.2

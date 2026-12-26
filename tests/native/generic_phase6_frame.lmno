@@ -1,0 +1,57 @@
+addm //Console,rescon//
+#[Console,rescon]#.init()
+function unique(list items:(any);return:(lst)):{
+    var values:(set)=set(items)
+    list result:(any)
+    for(item:(any) in values):{result.append(item)}
+    return result
+}
+function second(list nums:(any);return:(any)):{
+    var result:(lst)=unique(nums)
+    if(result.len()<2):{return VOID}
+    result.sort()
+    return result[1]
+}
+list original=[3,1,3,2,1]
+var reduced:(lst)=unique(original)
+assert(reduced==[3,1,2] AND original==[3,1,3,2,1])
+reduced.append(9)
+assert(original==[3,1,3,2,1])
+assert(second(original)==2 AND second([3,3])==VOID)
+function extend(items:(lst),extra:(int);return:(lst)):{
+    items.append(extra)
+    return items
+}
+var alias:(lst)=original
+var returned:(lst)=extend(original,6)
+assert(alias==[3,1,3,2,1,6] AND returned==alias)
+function duplicate(items:(lst);return:(lst)):{
+    for(item:(any) in items):{items.append(item)}
+    return items
+}
+list xs:(int)=[1,2,3]
+assert(duplicate(xs)==[1,2,3,1,2,3] AND xs.len()==6)
+var calls:(int)=0
+function broken(items:(lst);return:(any)):{
+    calls++
+    items.append(123)
+    return items[9999]
+}
+var caught:(bool)=FALSE
+try:{broken(xs)}except():{caught=TRUE}
+assert(caught AND calls==1 AND xs[xs.len()-1]==123)
+function shadow(items:(lst);return:(int)):{
+    var count:(int)=2
+    if(items.len()>0):{var count:(int)=99 items.append(count)}
+    return count
+}
+assert(shadow(xs)==2 AND xs[xs.len()-1]==99)
+function copy_then(items:(lst);return:(lst)):{
+    var result:(lst)=items.copy()
+    result.reverse()
+    return result
+}
+assert(copy_then([1,2,3])==[3,2,1])
+rescon.gc_collect()
+assert(second([10,5,20,20,8])==8)
+Console.println("PHASE6A_FRAME_OK")

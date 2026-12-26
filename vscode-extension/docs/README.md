@@ -1,13 +1,14 @@
-# Lumino documentation
+# Lumino documentation — 2.5.0
 
-For current Lumino 2.6.0, use the canonical repository documentation:
+The authoritative, current documentation for the Lumino native LVM branch is maintained at the repository root:
 
 - [Project overview](../../README.md)
-- [Programming guide (French)](../../Guide-Lumino-2.6.0.md)
+- [Programming guide (French)](../../Guide-Lumino-2.4.51.md)
 - [Language reference](../../LANGUAGE.md)
-- [Module and package documentation](../../docs/packages/)
+- [Resource monitoring](../../docs/packages/RESCON.md)
 - [VM and values](../../LVS.md)
 - [Package manager](../../LPM.md)
-- [Playground](../../playground/)
+- [lumWebsite](../../docs/packages/WEBSITE.md)
+- [Static code playground](../../playground/)
 
-The other files in this directory are historical reference copies. The thin VS Code extension uses an independently installed Lumino runtime and does not bundle these technical documents.
+The other files in this `docs/` folder are **historical copies bundled for offline VS Code help** and can describe older engine builds. They should not be used to claim that historical versions are current. The extension version in this branch is 2.4.51; runtime build versions and bundled binary provenance must be verified independently.

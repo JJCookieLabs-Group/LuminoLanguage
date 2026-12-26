@@ -299,6 +299,7 @@ size_t chain=0;while(true){if(++chain>512)err("Expression chain limit exceeded")
 #endif
 #include "filemgr.hpp"
 #include "os_module.hpp"
+#include "systcm.hpp"
 #include "native_loader.hpp"
 #if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
 #pragma GCC pop_options
@@ -330,7 +331,100 @@ struct SlotCacheGuard {
     SlotCacheGuard(const SlotCacheGuard&)=delete;
     SlotCacheGuard& operator=(const SlotCacheGuard&)=delete;
 };
-struct Runtime{unique_ptr<multitasks_impl::Manager> tasks;V local_builtin_set;uint64_t lvm_local_calls=0,lvm_local_ops=0,lvm_local_call_loops=0;bool lvm_local_enabled=true;rescon_impl::Controller resources;SlotCache* active_bindings=nullptr;uint64_t lvm_slot_hits=0,lvm_slot_misses=0,lvm_register_execs=0,lvm_register_calls=0,lvm_register_ops=0;bool vm_enabled;uint64_t vm_loops=0,lvm_instructions=0,lvm_generic_loops=0,lvm_fast_calls=0,lvm_tight_loops=0;map<string,shared_ptr<NativeModule>> extensions;S root;map<string,V> modules;set<string> loading;fs::path source,base;mt19937_64 rng{random_device{}()};int line=0;// A pooled worker shell retains only audited native function templates.
+// Flat lexical scopes with declarations can be recycled without leaking old
+// bindings into the next iteration. Detached map nodes retain only unique
+// scalar boxes, never observable aliases or heap objects. No Scope or Value
+// ABI layout is changed. All other bodies keep the existing fresh-scope path.
+[[gnu::noinline,gnu::cold]] static bool reusable_flat_frame(const lvm::P& p){
+    if(!p||p->ins.size()>128)return false;
+    bool declares=false;using O=lvm::Op;
+    for(const auto& i:p->ins){
+        if(i.fn||i.site||!i.blocks.empty())return false;
+        switch(i.op){
+        case O::Declare:{
+            // Scope modifiers and non-scalar type contracts stay on the old path.
+            if(has(i.names,"tmp")||has(i.names,"global")||!i.count)return false;
+            const auto t=dtype(i.names);
+            if(t!="int"&&t!="float"&&t!="bool"&&t!="any")return false;
+            declares=true;break;
+        }
+        case O::Const:case O::Load:case O::Unary:case O::Binary:case O::Truth:
+        case O::Jump:case O::JumpFalse:case O::JumpTrue:case O::Pop:
+        case O::Store:case O::CompoundName:case O::Signal:case O::Nop:break;
+        default:return false;
+        }
+    }
+    return declares;
+}
+struct ReusableBodyFrame {
+    S scope;
+    using Node=map<string,Binding>::node_type;
+    boost::container::small_vector<Node,8> spare;
+    explicit ReusableBodyFrame(S child):scope(std::move(child)){}
+    ReusableBodyFrame(const ReusableBodyFrame&)=delete;
+    void recycle(){
+        while(!scope->data.empty()){
+            auto node=scope->data.extract(scope->data.begin());auto& v=node.mapped().v;
+            if(v&&(v.use_count()!=1||(v->type_id!=LVSId::SmallInt&&v->type_id!=LVSId::Float&&v->type_id!=LVSId::Bool)))v.reset();
+            spare.emplace_back(std::move(node));
+        }
+    }
+    Node take(const string& name){
+        for(size_t j=0;j<spare.size();++j)if(spare[j].key()==name){auto node=std::move(spare[j]);if(j+1<spare.size())spare[j]=std::move(spare.back());spare.pop_back();return node;}
+        return {};
+    }
+    void bind(const string& name,const string& type,V value,bool c,bool tmp){
+        if(scope->data.count(name))throw Error("already declared: "+name);
+        auto checked=check(std::move(value),type);auto node=take(name);
+        if(node.empty())scope->data.emplace(name,Binding{std::move(checked),type,c,tmp});
+        else{node.mapped()=Binding{std::move(checked),type,c,tmp};scope->data.insert(std::move(node));}
+    }
+};
+// A bounded per-Runtime cache of empty ordinary-function frames. A call scope
+// can be recycled only after checking its actual shared ownership: escaping
+// closures, classes and other live owners keep the original Scope. Nodes carry
+// no Value references while idle, so the pool cannot prolong object lifetimes.
+struct CallFrameStorage {
+    S scope;using Node=map<string,Binding>::node_type;
+    boost::container::small_vector<Node,16> spare;
+    explicit CallFrameStorage(S child):scope(std::move(child)){}
+    void bind(const string& name,const string& type,V value,bool c,bool tmp){
+        if(scope->data.count(name))throw Error("already declared: "+name);
+        auto checked=check(std::move(value),type);
+        for(size_t j=0;j<spare.size();++j)if(spare[j].key()==name){
+            auto node=std::move(spare[j]);if(j+1<spare.size())spare[j]=std::move(spare.back());spare.pop_back();
+            node.mapped()=Binding{std::move(checked),type,c,tmp};scope->data.insert(std::move(node));return;
+        }
+        scope->data.emplace(name,Binding{std::move(checked),type,c,tmp});
+    }
+};
+struct CallFramePool {
+    vector<unique_ptr<CallFrameStorage>> available;
+    unique_ptr<CallFrameStorage> acquire(const S& parent){
+        if(available.empty())return make_unique<CallFrameStorage>(scope(parent));
+        auto f=std::move(available.back());available.pop_back();
+        f->scope->parent_=parent;if(parent)f->scope->root=parent->root;else f->scope->root=f->scope;return f;
+    }
+    void release(unique_ptr<CallFrameStorage> f) noexcept {
+        if(!f||!f->scope||f->scope.use_count()!=1||clvs_external_native||lumino_debug::active()||!lvs_gc_enabled||available.size()>=16)return;
+        try{
+            auto& data=f->scope->data;
+            while(!data.empty()){
+                auto node=data.extract(data.begin());node.mapped().v.reset();
+                if(f->spare.size()<64)f->spare.emplace_back(std::move(node));
+            }
+            f->scope->resolver={};f->scope->parent_.reset();f->scope->root.reset();
+            available.emplace_back(std::move(f));
+        }catch(...){/* During unwinding allocation failure discards the cache, not the exception. */}
+    }
+};
+struct CallFrameLease {
+    CallFramePool& pool;CallFrameStorage*& active;CallFrameStorage* prev;unique_ptr<CallFrameStorage> frame;
+    CallFrameLease(CallFramePool& p,CallFrameStorage*& a,const S& parent):pool(p),active(a),prev(a),frame(p.acquire(parent)){active=frame.get();}
+    ~CallFrameLease(){active=prev;pool.release(std::move(frame));}
+    CallFrameLease(const CallFrameLease&)=delete;
+};
+struct Runtime{CallFramePool call_frames;CallFrameStorage* active_call_frame=nullptr;unique_ptr<multitasks_impl::Manager> tasks;V local_builtin_set;uint64_t lvm_local_calls=0,lvm_local_ops=0,lvm_local_call_loops=0;bool lvm_local_enabled=true;rescon_impl::Controller resources;SlotCache* active_bindings=nullptr;uint64_t lvm_slot_hits=0,lvm_slot_misses=0,lvm_register_execs=0,lvm_register_calls=0,lvm_register_ops=0;bool vm_enabled;uint64_t vm_loops=0,lvm_instructions=0,lvm_generic_loops=0,lvm_fast_calls=0,lvm_tight_loops=0;map<string,shared_ptr<NativeModule>> extensions;S root;map<string,V> modules;set<string> loading;fs::path source,base;mt19937_64 rng{random_device{}()};int line=0;// A pooled worker shell retains only audited native function templates.
     // Every task gets fresh root/module wrappers/scopes, a fresh RNG seed,
     // a new resource epoch, and zeroed execution counters.
     bool worker_shell=false;
@@ -342,14 +436,14 @@ struct Runtime{unique_ptr<multitasks_impl::Manager> tasks;V local_builtin_set;ui
     ~Runtime(){tasks.reset();if(lvs_gc_enabled&&(root||!modules.empty())){root.reset();modules.clear();try{gc_collect();}catch(...){}}}
     void begin_worker(const fs::path& s,const fs::path& b,bool typed){
         vm_enabled=typed;source=s;base=b;resources=rescon_impl::Controller{};
-        active_bindings=nullptr;line=0;
+        active_bindings=nullptr;active_call_frame=nullptr;call_frames.available.clear();generic_flow_cache.clear();generic_flow_clock=0;generic_frame_cache.clear();generic_ascii_chars.fill({});line=0;
         lvm_slot_hits=lvm_slot_misses=lvm_register_execs=lvm_register_calls=lvm_register_ops=0;
         vm_loops=lvm_instructions=lvm_generic_loops=lvm_fast_calls=lvm_tight_loops=0;lvm_local_calls=lvm_local_ops=lvm_local_call_loops=0;
         lvs_gc_enabled=!clvs_external_native;root=scope();builtins(root);
     }
     void end_worker() noexcept {
         tasks.reset();root.reset();modules.clear();loading.clear();extensions.clear();
-        active_bindings=nullptr;source.clear();base.clear();line=0;
+        active_bindings=nullptr;active_call_frame=nullptr;call_frames.available.clear();generic_flow_cache.clear();generic_flow_clock=0;generic_frame_cache.clear();generic_ascii_chars.fill({});source.clear();base.clear();line=0;
         lvm_slot_hits=lvm_slot_misses=lvm_register_execs=lvm_register_calls=lvm_register_ops=0;
         vm_loops=lvm_instructions=lvm_generic_loops=lvm_fast_calls=lvm_tight_loops=0;lvm_local_calls=lvm_local_ops=lvm_local_call_loops=0;
         if(lvs_gc_enabled)try{gc_collect();}catch(...){}
@@ -388,7 +482,10 @@ struct Runtime{unique_ptr<multitasks_impl::Manager> tasks;V local_builtin_set;ui
             }
         }
         auto b=iterable(a[0]);for(auto&x:b)clvs_set_add(r,x);return r;
-    }A b=a.empty()?A{}:iterable(a[0]);if(n=="bytes")for(auto&x:b)check(x,"byte");return arr(b,n);}));local_builtin_set=s->data.at("set").v;if(worker_shell)worker_builtins=s->data;}
+     }if(n=="bytes"){
+        if(!a.empty()&&clvs_native_bytes(a[0]))return a[0]->clone();
+        A b=a.empty()?A{}:iterable(a[0]);vector<unsigned char> raw;raw.reserve(b.size());for(auto&x:b){check(x,"byte");raw.push_back(static_cast<unsigned char>(small(x)));}return packed_bytes(std::move(raw));
+    }A b=a.empty()?A{}:iterable(a[0]);return arr(b,n);}));local_builtin_set=s->data.at("set").v;if(worker_shell)worker_builtins=s->data;}
 V functionv(const shared_ptr<lvm::Function>& f,S s){
     auto v=val(f->cls?"class":"function");v->s()=f->name;v->bytecode()=f;v->scope()=s;return v;
 }
@@ -399,6 +496,17 @@ S virtual_scope(V f,const A& args){
         auto& param=def->params[j];if(j>=args.size())throw Error("missing argument "+param.name);
         declare(s,param.name,dtype(param.types),args[j],has(param.types,"const"),has(param.types,"tmp"));
     }return s;
+}
+[[gnu::noinline]] V pooled_ordinary_call(const V& f,std::span<const V> args){
+    {V quick;if(try_generic_frame(f,args,quick))return quick;}
+    const auto& def=f->bytecode();CallFrameLease lease(call_frames,active_call_frame,f->scope());
+    auto s=lease.frame->scope;const auto& ps=def->params;
+    if(args.size()>ps.size())throw Error("too many arguments");
+    for(size_t j=0;j<ps.size();++j){
+        const auto& p=ps[j];if(j>=args.size()&&!p.fallback)throw Error("missing argument "+p.name);
+        lease.frame->bind(p.name,dtype(p.types),j<args.size()?args[j]:execute(p.fallback,s),has(p.types,"const"),has(p.types,"tmp"));
+    }
+    V r=val();try{execute(def->body,s);}catch(Jump& j){if(j.k!="return"){s->cleanup();throw Error("loop target not inside this function");}r=j.v;}catch(...){s->cleanup();throw;}s->cleanup();return check(r,def->ret);
 }
 V call(V f,A a){
     task_control::poll();
@@ -421,6 +529,7 @@ V call(V f,A a){
     if(f->k()!="function")throw Error("not callable");
     auto def=f->bytecode();
     lumino_debug::FrameGuard debug_frame(def->name,f->scope());
+    if(vm_enabled&&!lvm_local_enabled){V quick;if(try_typed_collection_call(f,std::span<const V>(a.data(),a.size()),quick))return quick;}
     if(vm_enabled&&!clvs_external_native&&def->compact_call){
         bool guarded=true;
         if(def->compact_call->recursive){guarded=false;for(auto p=f->scope();p;p=p->parent()){
@@ -429,7 +538,7 @@ V call(V f,A a){
     }
     if(vm_enabled&&lvm_local_enabled&&!clvs_external_native&&!task_control::current&&!lumino_debug::active()&&def->local_code&&a.size()==def->params.size()){
         boost::container::small_vector<const Value*,16> seen;
-        if(local_guard(f,seen)){++lvm_local_calls;++lvm_fast_calls;return execute_local(f,std::span<const V>(a.data(),a.size()));}
+        if(!prefer_typed_numeric_loop(f,std::span<const V>(a.data(),a.size()))&&local_guard(f,seen)){++lvm_local_calls;++lvm_fast_calls;return execute_local(f,std::span<const V>(a.data(),a.size()));}
     }
     if(!lumino_debug::active()&&def->virtual_body)return execute(def->virtual_body,virtual_scope(f,a),{},false,nullptr,def);
     if(!lumino_debug::active()&&can_register_call(f,a.size()))return register_call(f,a.data(),a.size());
@@ -437,13 +546,14 @@ V call(V f,A a){
         // No local declarations or captured call scope: execute in the lexical parent.
         V r=val();try{execute(def->body,f->scope());}catch(Jump& j){if(j.k!="return")throw Error("loop target not inside this function");r=j.v;}return check(r,def->ret);
     }
+    if(!clvs_external_native&&!lumino_debug::active()&&lvs_gc_enabled)return pooled_ordinary_call(f,std::span<const V>(a.data(),a.size()));
     auto s=scope(f->scope());const auto& ps=def->params;
     if(a.size()>ps.size())throw Error("too many arguments");
     for(size_t i=0;i<ps.size();i++){const auto& p=ps[i];if(i>=a.size()&&!p.fallback)throw Error("missing argument "+p.name);declare(s,p.name,dtype(p.types),i<a.size()?a[i]:execute(p.fallback,s),has(p.types,"const"),has(p.types,"tmp"));}
     V r=val();try{execute(def->body,s);}catch(Jump& j){if(j.k!="return"){s->cleanup();throw Error("loop target not inside this function");}r=j.v;}catch(...){s->cleanup();throw;}s->cleanup();return check(r,def->ret);
 }
-V member(V v,string n){if(v->k()=="smanip_view")return smanip_impl::bind(v->parent(),n);if(v->k()=="string"&&n=="smanip"){auto it=modules.find("smanip");if(it==modules.end()||!it->second->ready())throw Error("smanip: use addm //smanip// and smanip.init() first");auto view=val("smanip_view");view->parent()=v;return view;}if(v->k()=="string"&&smanip_impl::legacy(n))return smanip_impl::bind(v,n);if(v->k()=="web_element"){if(n=="children")return arr(v->a());return v->scope()->get(n);}if(v->k()=="module"){if(n=="init")return native([this,v](A a){if(!a.empty())throw Error("init takes no arguments");initialize(v);return val();});if(!v->ready())throw Error("module "+v->s()+" not initialized");if(v->s()=="OS"&&n=="environ")return v->scope()->get("getenviron")->fn()({});if(n=="pkgExtension"){auto it=v->scope()->data.find(pkg_binding());if(it!=v->scope()->data.end())return pkg_export(it->second.v);}if(n.empty()||n[0]=='_'||!v->scope()->data.count(n))throw Error("unknown module member "+n);auto result=v->scope()->get(n);return pkg_is(result)?pkg_export(result):result;}if(v->k()=="instance"||v->k()=="enum"){if(v->scope()->data.count(n))return v->scope()->get(n);if(n!="type")throw Error("unknown attribute "+n);}if(v->k()=="enumval"&&n=="index")return integer(v->i());if(n=="int"){if(v->k()=="int")return v;if(v->k()=="float"&&isfinite(v->d()))return integer(cpp_int(v->d()));if(v->k()=="bool")return integer(v->b());return integer(parseint(stringval(v)));}if(n=="float")return num(v->k()=="string"?parse_float(v->sread()):real(v));if(n=="str"||n=="string")return text(show(v));if(n=="bool")return make_lumino_bool(truth(v));if(n=="type")return native([v](A a){require_arity(a,0,0,"type");return text(typenamev(v));});if(n=="len")return native([v](A a){require_arity(a,0,0,"len");if(v->type_id==LVSId::Tuple||v->type_id==LVSId::List||v->type_id==LVSId::Bytes||v->type_id==LVSId::Set||v->type_id==LVSId::Dict)return integer(clvs_collection_size(v));return integer(iterable(v).size());});if(n=="contains")return native([v](A a){require_arity(a,1,1,"contains");return make_lumino_bool(contains(v,a[0]));});if(n=="copy"||n=="deepCopy")return native([v,n](A a){require_arity(a,0,0,n.c_str());function<V(V,int)> cp=[&](V x,int d){if(d>80)throw Error("copy nesting too deep");if(n=="deepCopy"&&x->type_id==LVSId::Tuple){A items;auto view=clvs_sequence(x);items.reserve(view.size());for(const auto& item:view)items.push_back(cp(item,d+1));if(auto t=dynamic_cast<const LVSTypedTuple*>(x.get()))return static_pointer_cast<Value>(gc_make<LVSFixedTypedTuple>(t->element_type,std::move(items)));return arr(std::move(items),"tuple");}auto r=x->clone();if(n=="deepCopy"){if(r->has_sequence())for(auto&y:r->a())y=cp(y,d+1);if(r->type_id==LVSId::Dict)for(auto&p:r->dict()){p.first=cp(p.first,d+1);p.second=cp(p.second,d+1);}}return r;};return cp(v,0);});
-if(n=="find"||n=="count")return native([v,n](A a){require_arity(a,1,1,n.c_str());auto x=a[0];if(v->type_id==LVSId::Set&&n=="find"){auto pos=clvs_set_find(v,x);return pos==clvs_missing?integer(-1):integer(pos);}if(v->type_id==LVSId::Dict&&n=="find"){auto pos=clvs_dict_find(v,x);return pos==clvs_missing?integer(-1):integer(pos);}A owned;CLVSSequenceView items;if(v->type_id==LVSId::List||v->type_id==LVSId::Tuple||v->type_id==LVSId::Bytes)items=clvs_sequence(v);else if(v->type_id==LVSId::Set){auto& a=clvs_set_entries(v);items={a.data(),a.size()};}else{owned=iterable(v);items={owned.data(),owned.size()};}long long c=0;for(size_t j=0;j<items.size();j++)if(equal(items[j],x)){if(n=="find")return integer(j);c++;}return integer(n=="find"?-1:c);});
+V member(V v,string n){if(v->k()=="smanip_view")return smanip_impl::bind(v->parent(),n);if(v->k()=="string"&&n=="smanip"){auto it=modules.find("smanip");if(it==modules.end()||!it->second->ready())throw Error("smanip: use addm //smanip// and smanip.init() first");auto view=val("smanip_view");view->parent()=v;return view;}if(v->k()=="string"&&smanip_impl::legacy(n))return smanip_impl::bind(v,n);if(v->k()=="web_element"){if(n=="children")return arr(v->a());return v->scope()->get(n);}if(v->k()=="module"){if(n=="init")return native([this,v](A a){if(!a.empty())throw Error("init takes no arguments");initialize(v);return val();});if(!v->ready())throw Error("module "+v->s()+" not initialized");if(v->s()=="OS"&&n=="environ")return v->scope()->get("getenviron")->fn()({});if(n=="pkgExtension"){auto it=v->scope()->data.find(pkg_binding());if(it!=v->scope()->data.end())return pkg_export(it->second.v);}if(n.empty()||n[0]=='_'||!v->scope()->data.count(n))throw Error("unknown module member "+n);auto result=v->scope()->get(n);return pkg_is(result)?pkg_export(result):result;}if(v->k()=="instance"||v->k()=="enum"){if(v->scope()->data.count(n))return v->scope()->get(n);if(n!="type")throw Error("unknown attribute "+n);}if(v->k()=="enumval"&&n=="index")return integer(v->i());if(n=="int"){if(v->k()=="int")return v;if(v->k()=="float"&&isfinite(v->d()))return integer(cpp_int(v->d()));if(v->k()=="bool")return integer(v->b());return integer(parseint(stringval(v)));}if(n=="float")return num(v->k()=="string"?parse_float(v->sread()):real(v));if(n=="str"||n=="string")return text(show(v));if(n=="bool")return make_lumino_bool(truth(v));if(n=="type")return native([v](A a){require_arity(a,0,0,"type");return text(typenamev(v));});if(n=="len")return native([v](A a){require_arity(a,0,0,"len");if(v->type_id==LVSId::Tuple||v->type_id==LVSId::List||v->type_id==LVSId::Bytes||v->type_id==LVSId::Set||v->type_id==LVSId::Dict)return integer(clvs_collection_size(v));return integer(iterable(v).size());});if(n=="contains")return native([v](A a){require_arity(a,1,1,"contains");return make_lumino_bool(contains(v,a[0]));});if(n=="copy"||n=="deepCopy")return native([v,n](A a){require_arity(a,0,0,n.c_str());function<V(V,int)> cp=[&](V x,int d){if(d>80)throw Error("copy nesting too deep");if(clvs_native_bytes(x))return x->clone();if(n=="deepCopy"&&x->type_id==LVSId::Tuple){A items;auto view=clvs_sequence(x);items.reserve(view.size());for(const auto& item:view)items.push_back(cp(item,d+1));if(auto t=dynamic_cast<const LVSTypedTuple*>(x.get()))return static_pointer_cast<Value>(gc_make<LVSFixedTypedTuple>(t->element_type,std::move(items)));return arr(std::move(items),"tuple");}auto r=x->clone();if(n=="deepCopy"){if(r->has_sequence())for(auto&y:r->a())y=cp(y,d+1);if(r->type_id==LVSId::Dict)for(auto&p:r->dict()){p.first=cp(p.first,d+1);p.second=cp(p.second,d+1);}}return r;};return cp(v,0);});
+if(n=="find"||n=="count")return native([v,n](A a){require_arity(a,1,1,n.c_str());auto x=a[0];if(auto p=clvs_native_bytes(v)){if(p->empty())return integer(n=="find"?-1:0);require_comparable(x);auto b=byte_query(x);if(b<0)return integer(n=="find"?-1:0);auto c=static_cast<unsigned char>(b);if(n=="count")return integer(std::count(p->begin(),p->end(),c));auto it=std::find(p->begin(),p->end(),c);return integer(it==p->end()?-1:static_cast<long long>(it-p->begin()));}if(v->type_id==LVSId::Set&&n=="find"){auto pos=clvs_set_find(v,x);return pos==clvs_missing?integer(-1):integer(pos);}if(v->type_id==LVSId::Dict&&n=="find"){auto pos=clvs_dict_find(v,x);return pos==clvs_missing?integer(-1):integer(pos);}A owned;CLVSSequenceView items;if(v->type_id==LVSId::List||v->type_id==LVSId::Tuple||v->type_id==LVSId::Bytes)items=clvs_sequence(v);else if(v->type_id==LVSId::Set){auto& a=clvs_set_entries(v);items={a.data(),a.size()};}else{owned=iterable(v);items={owned.data(),owned.size()};}long long c=0;for(size_t j=0;j<items.size();j++)if(equal(items[j],x)){if(n=="find")return integer(j);c++;}return integer(n=="find"?-1:c);});
 if(v->k()=="lst"||v->k()=="set"){if(n=="append"||n=="insert"||n=="add")return native([v,n](A a){if(n=="insert"){require_arity(a,2,2,"insert");auto i=small(a[0]);if(i<0)i+=v->a().size();i=max(0LL,min(i,(long long)v->a().size()));auto item=list_element(v,a[1]);if(v->k()!="set"||!contains(v,item))v->a().insert(v->a().begin()+i,item);}else{require_arity(a,1,1,n.c_str());auto item=list_element(v,a[0]);if(v->type_id==LVSId::Set)clvs_set_add(v,item);else v->a().push_back(item);}return val();});if(n=="del"||n=="pop")return native([v,n](A a){require_arity(a,0,1,n.c_str());auto i=idx(a.empty()?integer(-1):a.at(0),v->a().size());auto x=v->a()[i];v->a().erase(v->a().begin()+i);return x;});if(n=="sort")return native([v](A a){require_arity(a,0,0,"sort");if(clvs_hash_enabled()&&v->type_id==LVSId::List)if(auto p=clvs_native_list(v)){p->native_values.sort();return val();}auto& entries=v->a();stable_sort(entries.begin(),entries.end(),lessv);return val();});if(n=="reverse")return native([v](A a){require_arity(a,0,0,"reverse");reverse(v->a().begin(),v->a().end());return val();});if(n=="clear")return native([v](A a){require_arity(a,0,0,"clear");v->a().clear();return val();});if(n=="discard")return native([v](A a){require_arity(a,1,1,"discard");v->a().erase(remove_if(v->a().begin(),v->a().end(),[&](V x){return equal(x,a.at(0));}),v->a().end());return val();});if(n=="union"||n=="intersection"||n=="difference")return native([v,n](A a){require_arity(a,1,1,n.c_str());auto b=a[0];auto r=val("set");for(auto&x:v->a())if(n=="union"||(contains(b,x)==(n=="intersection")))clvs_set_add(r,x);if(n=="union")for(auto&x:iterable(b))clvs_set_add(r,x);return r;});}
 if(v->k()=="dct"){if(n=="add")return native([v](A a){require_arity(a,2,2,"dict.add");dictput(v,a[0],a[1]);return val();});if(n=="del")return native([v](A a){require_arity(a,1,1,"dict.del");for(auto it=v->dict().begin();it!=v->dict().end();++it)if(equal(it->first,a.at(0))){auto x=it->second;v->dict().erase(it);return x;}throw Error("KeyError");});if(n=="clear")return native([v](A a){require_arity(a,0,0,"dict.clear");v->dict().clear();return val();});if(n=="keys"||n=="values"||n=="items")return native([v,n](A a){require_arity(a,0,0,n.c_str());A r;for(auto&p:v->dict())r.push_back(n=="keys"?snapshot_dict_key(p.first):n=="values"?p.second:arr({snapshot_dict_key(p.first),p.second},"tuple"));return arr(r);});}
 
@@ -525,6 +635,7 @@ else if(n=="random"){add("random",native([this](A){return num(generate_canonical
 else if(n=="time"){auto steady=[](){return chrono::duration<double>(chrono::steady_clock::now().time_since_epoch()).count();};add("time",native([](A){return num(chrono::duration<double>(chrono::system_clock::now().time_since_epoch()).count());}));add("start",native([steady](A){return num(steady());}));add("end",native([steady](A a){return num(steady()-real(a.at(0)));}));for(string k:{"wait","sleep"})add(k,native([](A a){double x=real(a.at(0));if(x<0||!isfinite(x))throw Error("invalid duration");task_control::sleep(x);return val();}));for(string k:{"date","datetime"})add(k,native([k](A){lock_guard<mutex> lock(multitasks_impl::calendar_mutex);auto t=chrono::system_clock::to_time_t(chrono::system_clock::now());ostringstream s;s<<put_time(localtime(&t),k=="date"?"%Y-%m-%d":"%Y-%m-%dT%H:%M:%S");return text(s.str());}));}
 else if(n=="math"){double pi=acos(-1.0);add("pi",num(pi));add("e",num(exp(1.0)));add("tau",num(2*pi));add("inf",num(INFINITY));add("nan",num(NAN));map<string,double(*)(double)> f={{"sqrt",sqrt},{"cbrt",cbrt},{"sin",sin},{"cos",cos},{"tan",tan},{"asin",asin},{"acos",acos},{"atan",atan},{"sinh",sinh},{"cosh",cosh},{"tanh",tanh},{"asinh",asinh},{"acosh",acosh},{"atanh",atanh},{"log2",log2},{"log10",log10},{"log1p",log1p},{"exp",exp},{"exp2",exp2},{"expm1",expm1},{"fabs",fabs},{"gamma",tgamma},{"lgamma",lgamma},{"erf",erf},{"erfc",erfc}};for(auto&[k,fn]:f)add(k,native([fn](A a){return num(fn(real(a.at(0))));}));map<string,double(*)(double,double)> g={{"pow",pow},{"atan2",atan2},{"fmod",fmod},{"remainder",remainder},{"copysign",copysign},{"nextafter",nextafter}};for(auto&[k,fn]:g)add(k,native([fn](A a){return num(fn(real(a.at(0)),real(a.at(1))));}));for(string k:{"ceil","floor","trunc"})add(k,native([k](A a){double x=real(a.at(0));if(!isfinite(x))throw Error("nonfinite number");return integer(cpp_int(k=="ceil"?ceil(x):k=="floor"?floor(x):trunc(x)));}));add("log",native([](A a){double x=log(real(a.at(0)));return num(a.size()>1?x/log(real(a[1])):x);}));add("degrees",native([pi](A a){return num(real(a.at(0))*180/pi);}));add("radians",native([pi](A a){return num(real(a.at(0))*pi/180);}));add("factorial",native([](A a){auto n=asint(a.at(0));if(n<0)throw Error("negative factorial");cpp_int r=1;for(cpp_int i=2;i<=n;i++){task_control::tick();r*=i;if(multitasks_impl::active_memory_budget)multitasks_impl::memory_preflight((boost::multiprecision::msb(r)/8)+1);}return integer(r);}));add("isqrt",native([](A a){auto n=asint(a.at(0));if(n<0)throw Error("negative isqrt");return integer(boost::multiprecision::sqrt(n));}));for(string k:{"gcd","lcm"})add(k,native([k](A a){cpp_int r=k=="gcd"?0:1;for(auto&v:a){cpp_int x=asint(v);if(x<0)x=-x;cpp_int p=r,q=x;while(q!=0){task_control::tick();cpp_int t=p%q;p=q;q=t;}if(k=="gcd")r=p;else if(p==0)r=0;else r=r/p*x;}return integer(r);}));for(string k:{"comb","perm"})add(k,native([k](A a){cpp_int n=asint(a.at(0)),m=a.size()>1?asint(a[1]):n;if(n<0||m<0)throw Error("invalid count");if(m>n)return integer(0);cpp_int r=1;for(cpp_int j=0;j<m;j++){task_control::tick();r*=n-j;if(k=="comb")r/=j+1;if(multitasks_impl::active_memory_budget)multitasks_impl::memory_preflight((boost::multiprecision::msb(r)/8)+1);}return integer(r);}));for(string k:{"isfinite","isinf","isnan","isncv"})add(k,native([k](A a){auto v=a.at(0);if(k=="isncv")return make_lumino_bool(is_ncv(v));if(v->is_integer())return make_lumino_bool(k=="isfinite");double x=real(v);return make_lumino_bool(k=="isfinite"?isfinite(x):k=="isinf"?isinf(x):isnan(x));}));add("isclose",native([](A a){double x=real(a.at(0)),y=real(a.at(1));return make_lumino_bool(x==y||(isfinite(x)&&isfinite(y)&&abs(x-y)<=1e-9*max(abs(x),abs(y))));}));add("prod",native([](A a){V r=integer(1);for(auto&x:iterable(a.at(0)))r=op("*",r,x);return r;}));add("fsum",native([](A a){return num(exact_fsum(iterable(a[0])));}));add("sumprod",native([](A a){auto x=iterable(a.at(0)),y=iterable(a.at(1));if(x.size()!=y.size())throw Error("length mismatch");V r=integer(0);for(size_t i=0;i<x.size();i++)r=op("+",r,op("*",x[i],y[i]));return r;}));add("fma",native([](A a){return num(fma(real(a.at(0)),real(a.at(1)),real(a.at(2))));}));add("hypot",native([](A a){double r=0;for(auto&v:a)r=hypot(r,real(v));return num(r);}));add("dist",native([](A a){auto x=iterable(a.at(0)),y=iterable(a.at(1));if(x.size()!=y.size())throw Error("length mismatch");double r=0;for(size_t i=0;i<x.size();i++)r=hypot(r,real(x[i])-real(y[i]));return num(r);}));add("frexp",native([](A a){int e;double x=frexp(real(a.at(0)),&e);return arr({num(x),integer(e)},"tuple");}));add("ldexp",native([](A a){double x=real(a[0]);auto exponent=asint(a[1]);if(exponent<INT_MIN||exponent>INT_MAX)throw Error("OverflowError: math.ldexp exponent out of range");double result=ldexp(x,exponent.convert_to<int>());if(isfinite(x)&&isinf(result))throw Error("OverflowError: math.ldexp result out of range");return num(result);}));add("modf",native([](A a){double i;double r=modf(real(a.at(0)),&i);return arr({num(r),num(i)},"tuple");}));add("ulp",native([](A a){double x=abs(real(a[0]));if(!isfinite(x))return num(x);if(x==numeric_limits<double>::max())return num(x-nextafter(x,0.0));return num(nextafter(x,INFINITY)-x);}));}
 else if(n=="OS"){for(auto& entry:os_functions())add(entry.first,entry.second);}
+else if(n=="systcm"){for(auto& entry:systcm_functions())add(entry.first,entry.second);}
 else if(n=="filemgr"){for(auto& entry:filemgr_functions())add(entry.first,entry.second);}
 else if(n=="smanip"){}
 else if(n=="multitasks"){multitask_module(add);}
@@ -569,7 +680,7 @@ return v;}
 #if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
 #pragma GCC pop_options
 #endif
-bool standard(const string& n){return (n=="lumlan"&&lumino_legacy_syntax())||n=="Console"||n=="pkgExtension"||n=="math"||n=="random"||n=="time"||n=="filemgr"||n=="OS"||n=="smanip"||n=="rescon"||n=="multitasks";}
+bool standard(const string& n){return (n=="lumlan"&&lumino_legacy_syntax())||n=="Console"||n=="pkgExtension"||n=="math"||n=="random"||n=="time"||n=="filemgr"||n=="OS"||n=="systcm"||n=="smanip"||n=="rescon"||n=="multitasks";}
 V load(string n){
     if(n=="pkgExtension")return pkg_import(root);
     if(n=="lumlan"&&!lumino_legacy_syntax())throw Error("lumlan replaced by Console and pkgExtension; set LUMINO_LEGACY=1 temporarily to migrate old scripts");
@@ -714,6 +825,7 @@ V invoke_site(const lvm::CallSite& c,S s){
     if(c.kind==K::Direct){auto f=execute(c.receiver,s);if(f->k()=="function"&&!f->bytecode()->module.empty()){if(lumino_legacy_syntax())throw Error("call named functions with function(\"name\", (arguments))");throw Error("use pkgExtension.method(name, tuple) for package methods");}return call(f,arguments(c.args,s));}
     auto obj=execute(c.receiver,s);const auto& n=c.name;
     if(c.direct_attr){auto f=quoted_member(obj,n);return call(f,arguments(c.args,s));}
+    if(obj->type_id==LVSId::Instance&&c.args.size()<=1){V result;if(try_generic_class_method(obj,c,s,result))return result;}
     if(lumino_data::scalar_method(n)&&obj->k()=="string"){if(!c.args.empty())throw Error("conversion takes no arguments");return smanip_impl::apply(obj,n,{});}
     if(!c.receiver_name.empty()&&obj->k()=="module"&&obj->s()=="lumWebsite"){
         A args;for(size_t j=0;j<c.args.size();++j){
@@ -754,6 +866,10 @@ V invoke_site(const lvm::CallSite& c,S s){
         if(clvs_hash_enabled())if(auto packed=clvs_native_list(obj)){packed->native_values.sort();return val();}
         auto& items=obj->a();stable_sort(items.begin(),items.end(),lessv);return val();
     }
+    if(!clvs_external_native&&!c.direct_attr&&obj->type_id==LVSId::List&&n=="pop"&&c.args.empty()){
+        task_control::poll();DepthGuard guard(call_depth,512,"Recursion limit exceeded");
+        auto& items=obj->a();if(items.empty())throw Error("IndexError: index out of bounds");auto value=items.back();items.pop_back();return value;
+    }
     if(obj->k()=="lst"&&n=="append"&&c.args.size()==1&&!c.args[0].named){auto value=execute(c.args[0].code,s);auto checked=list_element(obj,value);if(clvs_hash_enabled()&&checked->type_id==LVSId::SmallInt)if(auto p=clvs_native_list(obj)){p->native_values.push_back(checked->small_value());return val();}obj->a().push_back(checked);return val();}
     if(obj->k()=="smanip_view"){
         if(!smanip_impl::supported(n))throw Error("smanip: unknown method "+n);
@@ -784,6 +900,19 @@ static bool scalar_int(lvm::ScalarOp op,int64_t x,int64_t y,int64_t& r){
         r=op==B::Mod?m:q;return true;
     }
     case B::BitAnd:r=x&y;return true;case B::BitOr:r=x|y;return true;case B::BitXor:r=x^y;return true;
+    case B::LShift:{
+        if(y<0||y>=63)return false; // exact wide-integer path handles promotion/invalid counts
+        const auto factor=int64_t(1)<<static_cast<unsigned>(y);
+#if defined(__GNUC__) || defined(__clang__)
+        return !__builtin_mul_overflow(x,factor,&r);
+#else
+        return false;
+#endif
+    }
+    case B::RShift:{
+        if(y<0||uint64_t(y)>numeric_limits<unsigned>::max())return false;
+        r=y>=63?(x<0?-1:0):(x>>static_cast<unsigned>(y));return true;
+    }
     default:return false;
     }
 }
@@ -928,6 +1057,27 @@ string loop(const lvm::P& p,S s,const string& k,bool reuse=false){
     task_control::tick();
     try{execute_statement(p,s);}catch(Jump& j){if(!reuse)s->cleanup();if((j.target.empty()||j.target==k)&&(j.k=="break"||j.k=="continue"))return j.k;throw;}catch(...){if(!reuse)s->cleanup();throw;}if(!reuse)s->cleanup();return "";
 }
+// Stream a string snapshot instead of allocating every character eagerly.
+// This is the generic iterator, not a typed-loop shortcut. The body is still
+// dispatched normally with identical break/continue/return and lexical checks.
+[[gnu::noinline,gnu::cold]] void foreach_string_snapshot(const lvm::Instruction& i,const S& s,V source,const string& type){
+    multitasks_impl::memory_preflight(source->sread().size());string snapshot=source->sread();source.reset();
+    if(snapshot.empty())return;
+    auto group_end=[&](size_t at){size_t end=at+1;while(end<snapshot.size()&&(static_cast<unsigned char>(snapshot[end])&0xc0)==0x80)++end;return end;};
+    size_t pos=0,end=group_end(0);auto q=scope(s);declare(q,i.t,type,text(snapshot.substr(0,end)));
+    auto& binding=q->data.at(i.t);SlotCacheGuard guard(active_bindings,q,i.blocks[1],true);
+    for(;;){
+        if(loop(i.blocks[1],q,"for",true)=="break")break;
+        pos=end;if(pos==snapshot.size())break;end=group_end(pos);const auto bytes=end-pos;
+        // SSO-sized character boxes may be reused only when no owner observed
+        // the prior value. The legacy mutable accessor invalidates string indexes.
+        if(binding.v&&binding.v->type_id==LVSId::String&&binding.v.use_count()==1&&!clvs_external_native){
+            multitasks_impl::memory_preflight(bytes);binding.v->s().assign(snapshot.data()+pos,bytes);
+        }else binding.v=check(text(snapshot.substr(pos,bytes)),type);
+        lumino_debug::statement(i.line,q);
+    }
+    q->cleanup();
+}
 // A dynamic temporary retains the original boxed value when loaded, so
 // aliases and object identity survive. Only newly computed numeric results
 // stay unboxed. Big integers, collections and exact division still use op().
@@ -967,6 +1117,241 @@ struct RegisterValue {
         return val();
     }
 };
+// Generic VM keeps new scalar temporaries inline. Rebox only at an observable boundary.
+// A variable's existing unique scalar box can be updated in place without exposing
+// the mutation to aliases, closures, collections or native plugins.
+[[gnu::noinline]] void store_register(const lvm::Instruction& i,Binding& dst,RegisterValue value){
+    if(dst.constant)throw Error("Cannot modify constant "+i.t);
+    if(!value.boxed&&!clvs_external_native&&dst.v&&dst.v.use_count()==1&&dst.v->type_id==value.tag){
+        if(value.tag==LVSId::SmallInt&&(dst.type=="int"||dst.type=="any")){
+            static_cast<LVSSmallInt&>(*dst.v).value_=value.n;return;
+        }
+        if(value.tag==LVSId::Float&&(dst.type=="float"||dst.type=="any")){
+            dst.v->d()=value.d;return;
+        }
+        if(value.tag==LVSId::Bool&&(dst.type=="bool"||dst.type=="any")){
+            dst.v->b()=value.b;return;
+        }
+    }
+    dst.v=check(std::move(value).value(),dst.type);
+}
+[[gnu::noinline]] void compound_register(const lvm::Instruction& i,Binding& dst,RegisterValue rhs){
+    if(!rhs.boxed&&!clvs_external_native&&dst.v&&dst.v->type_id!=LVSId::Unset){
+        int64_t result;
+        if(rhs.tag==LVSId::SmallInt&&dst.v->type_id==LVSId::SmallInt&&(dst.type=="int"||dst.type=="any")&&scalar_int(i.scalar,dst.v->small_value(),rhs.n,result)){
+            store_register(i,dst,RegisterValue::integer(result));return;
+        }
+        using B=lvm::ScalarOp;
+        bool a=dst.v->type_id==LVSId::SmallInt||dst.v->type_id==LVSId::Float,b=rhs.tag==LVSId::SmallInt||rhs.tag==LVSId::Float;
+        if(a&&b&&(dst.v->type_id==LVSId::Float||rhs.tag==LVSId::Float)&&(dst.type=="float"||dst.type=="any")&&(i.scalar==B::Add||i.scalar==B::Sub||i.scalar==B::Mul)){
+            double x=dst.v->type_id==LVSId::Float?dst.v->d():static_cast<double>(dst.v->small_value()),y=rhs.real();
+            store_register(i,dst,RegisterValue::floating(i.scalar==B::Add?x+y:i.scalar==B::Sub?x-y:x*y));return;
+        }
+    }
+    generic_compound(i,dst,std::move(rhs).value());
+}
+// Guarded generic superinstruction. The actual iteration is preserved; only
+// repeated lexical lookup, boxing and opcode dispatch are removed. A failed
+// guard or overflow resumes the boxed interpreter at an iteration boundary.
+struct GenericAccumulateOutcome {int64_t index,sum;uint64_t completed;bool done;};
+template<lvm::ScalarOp Compare,bool IndexValue>
+#if defined(__GNUC__) && !defined(__clang__)
+__attribute__((optimize("O3")))
+#endif
+[[gnu::noinline]] static GenericAccumulateOutcome generic_accumulate_hot(int64_t x,int64_t sum,int64_t bound,int64_t step,int64_t rhs){
+    using B=lvm::ScalarOp;uint64_t completed=0;
+    while(Compare==B::Lt?x<bound:Compare==B::Le?x<=bound:Compare==B::Gt?x>bound:x>=bound){
+        int64_t next,next_sum;
+#if defined(__GNUC__) || defined(__clang__)
+        if(__builtin_add_overflow(x,step,&next)||__builtin_add_overflow(sum,IndexValue?x:rhs,&next_sum))
+            return {x,sum,completed,false};
+#else
+        if(!scalar_int(B::Add,x,step,next)||!scalar_int(B::Add,sum,IndexValue?x:rhs,next_sum))
+            return {x,sum,completed,false};
+#endif
+        x=next;sum=next_sum;++completed;
+    }
+    return {x,sum,completed,true};
+}
+[[gnu::noinline,gnu::cold]] bool generic_counted_loop(const lvm::Instruction& inst,const S& s,bool is_for){
+    using O=lvm::Op;using B=lvm::ScalarOp;
+    if(task_control::current||clvs_external_native||lumino_debug::active())return false;
+    const auto& cp=inst.blocks[is_for?1:0];
+    const auto& bp=inst.blocks[is_for?3:1];
+    const auto& up=is_for?inst.blocks[2]:bp;
+    if(!cp||!bp||!up||cp->ins.size()!=3||bp->ins.size()!=2||up->ins.size()!=2)return false;
+    const auto& c=cp->ins;const auto& b=bp->ins;const auto& u=up->ins;
+    if(c[0].op!=O::Load||c[2].op!=O::Binary||c[2].scalar<B::Eq||c[2].scalar>B::Ge||
+       u[1].op!=O::CompoundName||b[1].op!=O::CompoundName||
+       (u[1].scalar!=B::Add&&u[1].scalar!=B::Sub)||
+       (b[1].scalar!=B::Add&&b[1].scalar!=B::Sub&&b[1].scalar!=B::Mul))return false;
+    auto lookup=[&](const string& name)->Binding*{
+        for(auto q=s;q;q=q->parent()){
+            if(q->resolver)return nullptr;
+            auto it=q->data.find(name);if(it!=q->data.end())return &it->second;
+        }return nullptr;
+    };
+    auto small=[](Binding* p){return p&&p->v&&p->v->type_id==LVSId::SmallInt;};
+    auto writable=[&](Binding* p){return small(p)&&!p->constant&&(p->type=="int"||p->type=="any");};
+    auto* index=lookup(u[1].t);auto* acc=lookup(b[1].t);
+    if(!writable(index)||!writable(acc)||lookup(c[0].t)!=index||(is_for?(acc==index):(acc!=index)))return false;
+    auto operand=[&](const lvm::Instruction& i,int64_t& value,Binding*& binding)->bool{
+        binding=nullptr;
+        if(i.op==O::Const){if(!i.constant||i.constant->type_id!=LVSId::SmallInt)return false;value=i.constant->small_value();return true;}
+        if(i.op!=O::Load)return false;
+        binding=lookup(i.t);if(!small(binding))return false;value=binding->v->small_value();return true;
+    };
+    int64_t bound,step,rhs;Binding *bound_b,*step_b,*rhs_b;
+    if(!operand(c[1],bound,bound_b)||!operand(u[0],step,step_b)||!operand(b[0],rhs,rhs_b)||
+       (bound_b&&(bound_b==index||bound_b==acc))||(step_b&&(step_b==index||step_b==acc))||
+       (rhs_b&&rhs_b==acc))return false;
+    int64_t x=index->v->small_value(),a=acc->v->small_value();bool changed=false;
+    gc_maybe();
+    auto flush=[&]{
+        if(!changed)return;
+        if(is_for)store_register(b[1],*acc,RegisterValue::integer(a));
+        store_register(u[1],*index,RegisterValue::integer(x));
+    };
+    if(is_for&&b[1].scalar==B::Add&&(u[1].scalar==B::Add||step!=INT64_MIN)&&
+       (c[2].scalar==B::Lt||c[2].scalar==B::Le||c[2].scalar==B::Gt||c[2].scalar==B::Ge)){
+        const auto delta=u[1].scalar==B::Add?step:-step;
+        GenericAccumulateOutcome out;
+        auto run=[&]<B C>(){return rhs_b==index?generic_accumulate_hot<C,true>(x,a,bound,delta,rhs):generic_accumulate_hot<C,false>(x,a,bound,delta,rhs);};
+        switch(c[2].scalar){case B::Lt:out=run.template operator()<B::Lt>();break;case B::Le:out=run.template operator()<B::Le>();break;case B::Gt:out=run.template operator()<B::Gt>();break;default:out=run.template operator()<B::Ge>();break;}
+        x=out.index;a=out.sum;changed=out.completed!=0;lvm_instructions+=out.completed*7;
+        if(!out.done){flush();return false;}
+        lvm_instructions+=3;if(c[2].line)line=c[2].line;flush();return true;
+    }
+    auto test=[&]{
+        switch(c[2].scalar){
+        case B::Eq:return x==bound;case B::Ne:return x!=bound;case B::Lt:return x<bound;
+        case B::Le:return x<=bound;case B::Gt:return x>bound;case B::Ge:return x>=bound;
+        default:return false;
+        }
+    };
+    while(test()){
+        int64_t next,acc_next=a;
+        if(!scalar_int(u[1].scalar,x,step,next)||(is_for&&!scalar_int(b[1].scalar,a,rhs_b==index?x:rhs,acc_next))){
+            flush();return false;
+        }
+        changed=true;x=next;a=acc_next;
+        lvm_instructions+=is_for?7:5;
+    }
+    lvm_instructions+=3;if(c[2].line)line=c[2].line;
+    flush();return true;
+}
+// Adaptive Generic foreach kernels: test the actual runtime collection
+// representation and lexical bindings, not declared static types or typed VM
+// recipes. The guards are conservative; all other cases use normal bytecode.
+[[gnu::noinline,gnu::cold]] bool generic_each_adaptive(const lvm::Instruction& inst,const S& s,const V& source,const string& type){
+    using O=lvm::Op;using B=lvm::ScalarOp;
+    if(task_control::current||clvs_external_native||lumino_debug::active())return false;
+    const auto& body=inst.blocks[1]->ins;
+    auto lookup=[&](const string& name)->Binding*{
+        if(name==inst.t)return nullptr; // loop declaration shadows lexical bindings
+        for(auto q=s;q;q=q->parent()){
+            if(q->resolver)return nullptr;
+            auto it=q->data.find(name);if(it!=q->data.end())return &it->second;
+        }return nullptr;
+    };
+    // A single builtin append on packed integer sequences: maintain the
+    // iteration snapshot, including source/destination aliases and COW.
+    if(clvs_hash_enabled()&&(type=="int"||type=="any")&&body.size()==2&&
+       body[0].op==O::Call&&body[1].op==O::Pop&&body[0].site){
+        const auto& site=*body[0].site;
+        if(site.kind==lvm::CallSite::Member&&!site.direct_attr&&site.name=="append"&&site.receiver&&
+           site.receiver->ins.size()==1&&site.receiver->ins[0].op==O::Load&&site.args.size()==1&&
+           !site.args[0].named&&site.args[0].code&&site.args[0].code->ins.size()==1&&
+           site.args[0].code->ins[0].op==O::Load&&site.args[0].code->ins[0].t==inst.t){
+            auto* dst=lookup(site.receiver->ins[0].t);
+            if(dst&&dst->v&&dst->v->type_id==LVSId::List){
+                const auto& v=dst->v;auto typed=dynamic_cast<const LVSTypedList*>(v.get());
+                if(auto packed=clvs_native_list(v);packed&&(!typed||typed->element_type=="int"||typed->element_type=="any")){
+                    const CLVSIntBuffer* buf=nullptr;
+                    if(source->type_id==LVSId::List){if(auto p=clvs_native_list(source))buf=&p->native_values;}
+                    if(source->type_id==LVSId::Tuple){if(auto p=clvs_native_tuple(source))buf=&p->native_values;}
+                    if(buf){
+                        CLVSIntBuffer snapshot=*buf;
+                        for(size_t j=0;j<snapshot.size();++j){packed->native_values.push_back(snapshot.get(j));lvm_instructions+=4;}
+                        return true;
+                    }
+                    if(source->type_id==LVSId::Set)if(auto p=clvs_packed_set(source)){
+                        auto keys=p->copy_keys();for(auto key:keys){packed->native_values.push_back(key);lvm_instructions+=4;}return true;
+                    }
+                }
+            }
+        }
+    }
+    // A string membership conditional followed by one scalar update. Resolve
+    // target once, prove it cannot be modified by the body, iterate every
+    // UTF-8 group and apply the actual checked increment/decrement.
+    if(source->type_id!=LVSId::String||
+       (type!="char"&&type!="string"&&type!="str"&&type!="any")||
+       body.size()!=1||body[0].op!=O::IfBlock||body[0].blocks.size()!=2||
+       !body[0].blocks[0]||!body[0].blocks[1])return false;
+    const auto& test=body[0].blocks[0]->ins;const auto& action=body[0].blocks[1]->ins;
+    if(test.size()!=3||test[0].op!=O::Load||test[0].t!=inst.t||
+       test[2].op!=O::Binary||(test[2].t!="in"&&test[2].t!="NOT in")||
+       action.size()!=2||action[0].op!=O::Const||!action[0].constant||
+       action[0].constant->type_id!=LVSId::SmallInt||action[1].op!=O::CompoundName||
+       (action[1].scalar!=B::Add&&action[1].scalar!=B::Sub))return false;
+    auto* dst=lookup(action[1].t);if(!dst||dst->constant||!dst->v||
+       dst->v->type_id!=LVSId::SmallInt||(dst->type!="int"&&dst->type!="any"))return false;
+    V target;
+    if(test[1].op==O::Const)target=test[1].constant;
+    else if(test[1].op==O::Load){auto* p=lookup(test[1].t);if(p&&p!=dst)target=p->v;}
+    if(!target)return false;
+    int64_t total=dst->v->small_value(),step=action[0].constant->small_value(),delta,worst;
+    const auto& input=source->sread();
+    // Bound the maximum possible update before starting: on potential overflow
+    // use the ordinary generic interpreter to retain exact BigInt behavior.
+    if(input.size()>uint64_t(INT64_MAX)||!scalar_int(B::Mul,step,static_cast<int64_t>(input.size()),delta)||
+       !scalar_int(action[1].scalar,total,delta,worst))return false;
+    std::array<unsigned char,256> ascii{};
+    vector<std::string_view> multi;
+    bool string_target=target->type_id==LVSId::String;
+    if(string_target){
+        for(unsigned char c:target->sread())ascii[c]=1;
+    }else if(target->type_id==LVSId::Set&&!clvs_packed_set(target)&&!clvs_frozen_flat(target)){
+        auto items=clvs_sequence(target);
+        for(const auto& item:items){
+            if(item->type_id!=LVSId::String)return false;
+            const auto& v=item->sread();
+            if(v.size()==1)ascii[static_cast<unsigned char>(v[0])]=1;else multi.emplace_back(v);
+        }
+    }else return false;
+    bool positive=test[2].t=="in",changed=false;
+    for(size_t i=0;i<input.size();){
+        size_t j=i+1;while(j<input.size()&&(static_cast<unsigned char>(input[j])&0xc0)==0x80)++j;
+        const auto group=std::string_view(input).substr(i,j-i);
+        bool has=j==i+1?ascii[static_cast<unsigned char>(input[i])]!=0:
+            string_target?target->sread().find(group)!=string::npos:std::find(multi.begin(),multi.end(),group)!=multi.end();
+        lvm_instructions+=4;
+        if(has==positive){
+            // Overflow is impossible given the maximum-update proof.
+            total=action[1].scalar==B::Add?total+step:total-step;
+            changed=true;lvm_instructions+=2;
+        }
+        i=j;
+    }
+    if(changed)store_register(action[1],*dst,RegisterValue::integer(total));
+    return true;
+}
+#include "lvm_generic_flow.inc"
+#include "lvm_generic_frame.inc"
+#include "lvm_generic_search.inc"
+#include "lvm_generic_class.inc"
+[[gnu::noinline]] void frame_declare_register(ReusableBodyFrame& frame,const lvm::Instruction& i,RegisterValue value){
+    const auto type=dtype(i.names);bool constant=has(i.names,"const");
+    if(frame.scope->data.count(i.t))throw Error("already declared: "+i.t);
+    // Initializer may load an aliased box; do not mutate a previous binding in that case.
+    if(value.boxed){frame.bind(i.t,type,std::move(value).value(),constant,false);return;}
+    auto node=frame.take(i.t);
+    if(node.empty()){frame.bind(i.t,type,std::move(value).value(),constant,false);return;}
+    auto& old=node.mapped();old.type=type;old.constant=false;old.tmp=false;
+    store_register(i,old,std::move(value));old.constant=constant;
+    frame.scope->data.insert(std::move(node));
+}
 RegisterValue register_binary(const lvm::Instruction& i,RegisterValue a,RegisterValue b){
     using B=lvm::ScalarOp;auto op=i.scalar;auto x=a.tag,y=b.tag;
     if(x==LVSId::SmallInt&&y==LVSId::SmallInt){
@@ -1029,8 +1414,8 @@ V register_execute(const lvm::P& p,const S& s,const V* locals,size_t count,bool 
             for(size_t j=base;j<stack.size();++j)stack[j].append_text(out);
             stack.resize(base);stack.emplace_back(text(std::move(out)));break;
         }
-        case O::Store:{auto rhs=pop();auto v=std::move(rhs).value();auto& b=resolve_binding(p,i,s);if(b.constant)throw Error("Cannot modify constant "+i.t);b.v=check(std::move(v),b.type);break;}
-        case O::CompoundName:{auto rhs=pop();auto v=std::move(rhs).value();generic_compound(i,resolve_binding(p,i,s),v);break;}
+        case O::Store:{auto rhs=pop();store_register(i,resolve_binding(p,i,s),std::move(rhs));break;}
+        case O::CompoundName:{auto rhs=pop();compound_register(i,resolve_binding(p,i,s),std::move(rhs));break;}
         case O::Signal:return i.count?std::move(pop()).value():val();
         case O::Nop:break;
         default:throw Error("invalid register bytecode");
@@ -1039,6 +1424,73 @@ V register_execute(const lvm::P& p,const S& s,const V* locals,size_t count,bool 
     if(stack.empty())return discard?V{}:val();
     return std::move(stack.back()).value();
     }catch(const LocatedError&){throw;}catch(const Error& e){throw LocatedError(e.what(),at?at:line);}
+}
+[[gnu::noinline]] V frame_execute(const lvm::P& p,ReusableBodyFrame& frame){
+    const auto& s=frame.scope;bool discard=true;
+    int at=0;try{
+    using O=lvm::Op;
+    boost::container::small_vector<RegisterValue,8> stack;
+    auto pop=[&](){if(stack.empty())throw Error("LVM register stack underflow");auto v=std::move(stack.back());stack.pop_back();return v;};
+    ++lvm_register_execs;
+    size_t pc=0;
+    while(pc<p->ins.size()){
+        task_control::tick();
+        const auto& i=p->ins[pc++];++lvm_instructions;if(i.line){at=i.line;line=i.line;lumino_debug::statement(i.line,s);}
+        switch(i.op){
+        case O::Const:stack.emplace_back(i.constant);break;
+        case O::Load:stack.emplace_back(read_binding(p,i,s));break;
+        case O::LoadLocal:throw Error("invalid generic frame local opcode");
+        case O::Binary:{auto b=pop(),a=pop();stack.push_back(register_binary(i,std::move(a),std::move(b)));break;}
+        case O::Unary:{
+            auto a=pop();
+            if(i.t=="NOT"||i.t=="!")stack.push_back(RegisterValue::boolean(!a.test()));
+            else if(i.t=="BNOT")stack.emplace_back(integer(~asint(std::move(a).value())));
+            else if(i.t=="+")stack.push_back(std::move(a));
+            else if(a.tag==LVSId::Float)stack.push_back(RegisterValue::floating(-a.real()));
+            else stack.emplace_back(op("-",integer_small(0),std::move(a).value()));
+            break;
+        }
+        case O::Truth:{auto a=pop();stack.push_back(RegisterValue::boolean(a.test()));break;}
+        case O::Jump:pc=i.target;break;
+        case O::JumpFalse:if(!stack.back().test())pc=i.target;break;
+        case O::JumpTrue:if(stack.back().test())pc=i.target;break;
+        case O::Pop:pop();break;
+        case O::Format:{
+            if(i.count>stack.size())throw Error("LVM register stack underflow");
+            auto base=stack.size()-i.count;string out;
+            for(size_t j=base;j<stack.size();++j)stack[j].append_text(out);
+            stack.resize(base);stack.emplace_back(text(std::move(out)));break;
+        }
+        case O::Store:{auto rhs=pop();store_register(i,resolve_binding(p,i,s),std::move(rhs));break;}
+        case O::CompoundName:{auto rhs=pop();compound_register(i,resolve_binding(p,i,s),std::move(rhs));break;}
+        case O::Declare:{auto rhs=pop();frame_declare_register(frame,i,std::move(rhs));break;}
+        case O::Signal:throw Jump{i.t,i.u,i.count?std::move(pop()).value():val()};
+        case O::Nop:break;
+        default:throw Error("invalid register bytecode");
+        }
+    }
+    if(stack.empty())return discard?V{}:val();
+    return std::move(stack.back()).value();
+    }catch(const LocatedError&){throw;}catch(const Error& e){throw LocatedError(e.what(),at?at:line);}
+}
+[[gnu::noinline]] string loop_frame(const lvm::P& body,ReusableBodyFrame& frame,const string& k){
+    task_control::tick();
+    try{gc_maybe();frame_execute(body,frame);}
+    catch(Jump& j){if((j.target.empty()||j.target==k)&&(j.k=="break"||j.k=="continue"))return j.k;throw;}
+    return "";
+}
+// Keep the cold frame-specific machinery out of the hot generic dispatcher.
+[[gnu::noinline,gnu::cold]] void reusable_while(const lvm::Instruction& i,const S& s){
+    ReusableBodyFrame frame(scope(s));
+    while(condition(i.blocks[0],s)){
+        auto r=loop_frame(i.blocks[1],frame,"while");frame.recycle();if(r=="break")break;lumino_debug::statement(i.line,s);
+    }
+}
+[[gnu::noinline,gnu::cold]] void reusable_for(const lvm::Instruction& i,const S& q){
+    ReusableBodyFrame frame(scope(q));
+    while(condition(i.blocks[1],q)){
+        auto r=loop_frame(i.blocks[3],frame,"for");frame.recycle();if(r=="break")break;execute_statement(i.blocks[2],q);lumino_debug::statement(i.line,q);
+    }
 }
 static V register_check(V v,const string& type){
     if(type=="any"||(type=="int"&&v->is_integer())||
@@ -1060,6 +1512,65 @@ V register_call(const V& f,const V* args,size_t count){
     for(size_t j=0;j<count;++j)checked.push_back(register_check(args[j],def->fast_types[j]));
     ++lvm_fast_calls;++lvm_register_calls;gc_maybe();
     return register_check(register_execute(def->fast_body,f->scope(),checked.data(),count),def->ret);
+}
+// Generic fast-return call + assignment. Keep the existing register executor
+// for every non-scalar/conditional call. This private path retains a new scalar
+// result inline until the assignment boundary, avoiding the otherwise mandatory
+// return box while preserving captured lexical reads and argument validation.
+[[gnu::noinline]] RegisterValue register_call_inline_result(const V& f,const V* args,size_t count){
+    const auto& def=f->bytecode();boost::container::small_vector<V,16> checked;
+    for(size_t j=0;j<count;++j)checked.push_back(register_check(args[j],def->fast_types[j]));
+    ++lvm_fast_calls;++lvm_register_calls;gc_maybe();++lvm_register_execs;
+    const auto& p=def->fast_body;const auto& s=f->scope();int at=0;
+    boost::container::small_vector<RegisterValue,8> stack;
+    auto pop=[&](){if(stack.empty())throw Error("LVM register stack underflow");auto v=std::move(stack.back());stack.pop_back();return v;};
+    RegisterValue result;
+    try{using O=lvm::Op;for(const auto& i:p->ins){
+        task_control::tick();++lvm_instructions;if(i.line){at=i.line;line=i.line;}
+        switch(i.op){
+        case O::Const:stack.emplace_back(i.constant);break;
+        case O::Load:stack.emplace_back(read_binding(p,i,s));break;
+        case O::LoadLocal:if(i.count>=checked.size())throw Error("missing local frame");stack.emplace_back(checked[i.count]);break;
+        case O::Binary:{auto b=pop(),a=pop();stack.push_back(register_binary(i,std::move(a),std::move(b)));break;}
+        case O::Unary:{auto a=pop();if(i.t=="NOT"||i.t=="!")stack.push_back(RegisterValue::boolean(!a.test()));else if(i.t=="BNOT")stack.emplace_back(integer(~asint(std::move(a).value())));else if(i.t=="+")stack.push_back(std::move(a));else if(a.tag==LVSId::Float)stack.push_back(RegisterValue::floating(-a.real()));else stack.emplace_back(op("-",integer_small(0),std::move(a).value()));break;}
+        case O::Format:{if(i.count>stack.size())throw Error("LVM register stack underflow");auto base=stack.size()-i.count;string out;for(size_t j=base;j<stack.size();++j)stack[j].append_text(out);stack.resize(base);stack.emplace_back(text(std::move(out)));break;}
+        case O::Nop:break;
+        default:throw Error("invalid inline return bytecode");
+        }
+    }
+    result=stack.empty()?RegisterValue(val()):std::move(stack.back());
+    }catch(const LocatedError&){throw;}catch(const Error& e){throw LocatedError(e.what(),at?at:line);}
+    // As with register_call(), return-contract failures are located by the caller.
+    if(!result.boxed&&(def->ret=="any"||(def->ret=="int"&&result.tag==LVSId::SmallInt)||(def->ret=="float"&&result.tag==LVSId::Float)||(def->ret=="bool"&&result.tag==LVSId::Bool)))return result;
+    return RegisterValue(register_check(std::move(result).value(),def->ret));
+}
+[[gnu::noinline]] bool try_inline_call_store(const lvm::P& p,const S& s,const A* locals){
+    using O=lvm::Op;const auto n=p->ins.size();if(n<2||n>18)return false;const auto& c=p->ins[n-2];const auto& d=p->ins[n-1];
+    if(c.op!=O::CallNamedDirect||(d.op!=O::Store&&d.op!=O::CompoundName)||c.count!=n-2)return false;
+    for(size_t j=0;j<c.count;++j)if(!scalar_operand(p->ins[j]))return false;
+    // Peek at literal lexical bindings without calling resolvers or changing
+    // evaluation/error order. If any resolver exists, leave the old path intact.
+    V f;for(auto q=s;q;q=q->parent()){
+        if(q->resolver)return false;
+        if(!f){auto it=q->data.find(c.t);if(it!=q->data.end())f=it->second.v;}
+    }
+    if(!f||f->type_id!=LVSId::Function||(c.u=="direct"&&!f->bytecode()->module.empty())||f->bytecode()->virtual_body)return false;
+    const bool fast=can_register_call(f,c.count);
+    if(!fast&&(!lvs_gc_enabled||(c.count==0&&f->bytecode()->params.empty()&&lvm::scope_free(f->bytecode()->body))))return false;
+    RegisterValue result;
+    {
+        boost::container::small_vector<V,16> args;
+        for(size_t j=0;j<c.count;++j)args.push_back(read_operand(p,p->ins[j],s,locals));
+        ++lvm_instructions;if(c.line)line=c.line;
+        if(!fast)task_control::poll();DepthGuard guard(call_depth,512,"Recursion limit exceeded");
+        if(fast){
+            if(f->bytecode()->fast_inline_return)result=register_call_inline_result(f,args.data(),args.size());
+            else result=RegisterValue(register_call(f,args.data(),args.size()));
+        }else result=RegisterValue(pooled_ordinary_call(f,std::span<const V>(args.data(),args.size())));
+    }
+    ++lvm_instructions;if(d.line)line=d.line;auto& dst=resolve_binding(p,d,s);
+    if(d.op==O::CompoundName)compound_register(d,dst,std::move(result));else store_register(d,dst,std::move(result));
+    return true;
 }
 V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A* locals=nullptr,shared_ptr<lvm::Function> active_fn=nullptr,bool discard_result=false){
     int at=p&&!p->ins.empty()?p->ins.front().line:0;try{
@@ -1092,6 +1603,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
         }
     }
     if(!lumino_debug::active()&&!active_fn&&stack.empty()&&!clvs_external_native){
+        if(!vm_enabled&&p->ins.size()>=2&&p->ins[p->ins.size()-2].op==O::CallNamedDirect&&try_inline_call_store(p,s,locals))return discard_result?V{}:val();
         if(p->ins.size()==4){
             const auto& a=p->ins[0];const auto& b=p->ins[1];const auto& c=p->ins[2];const auto& d=p->ins[3];
             if(scalar_operand(a)&&scalar_operand(b)&&c.op==O::Binary&&(d.op==O::Store||d.op==O::CompoundName)){
@@ -1178,6 +1690,12 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
                 auto first=index.byte_offset(start,str.size()),last=index.byte_offset(end,str.size());
                 stack.push_back(text(str.substr(first,last-first)));break;
             }
+            if(auto p=clvs_native_bytes(v)){
+                auto len=static_cast<long long>(p->size());
+                auto start=(i.count&1)?slice_bound(l,len):0;
+                auto end=max(start,(i.count&2)?slice_bound(r,len):len);
+                stack.push_back(packed_bytes(vector<unsigned char>(p->begin()+start,p->begin()+end)));break;
+            }
             auto b=iterable(v);long long len=b.size();
             auto bound=[&](V x,bool present,long long def){if(!present)return def;return slice_bound(x,len);};
             auto start=bound(l,i.count&1,0),end=max(start,bound(r,i.count&2,len));A out(b.begin()+start,b.begin()+end);
@@ -1193,7 +1711,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
             // When the typed compiler is enabled keep its existing priority.
             if(vm_enabled&&lvm_local_enabled&&!clvs_external_native&&!task_control::current&&!lumino_debug::active()&&f->type_id==LVSId::Function&&f->bytecode()->local_code&&f->bytecode()->params.size()==i.count){
                 boost::container::small_vector<const Value*,16> seen;
-                if(local_guard(f,seen)){
+                if(!prefer_typed_numeric_loop(f,std::span<const V>(i.count?stack.data()+stack.size()-i.count:nullptr,i.count))&&local_guard(f,seen)){
                     DepthGuard guard(call_depth,512,"Recursion limit exceeded");
                     auto base=stack.size()-i.count;++lvm_local_calls;++lvm_fast_calls;
                     auto result=execute_local(f,std::span<const V>(i.count?stack.data()+base:nullptr,i.count));
@@ -1204,6 +1722,17 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
                 DepthGuard guard(call_depth,512,"Recursion limit exceeded");
                 auto base=stack.size()-i.count;
                 auto result=register_call(f,i.count?stack.data()+base:nullptr,i.count);
+                stack.resize(base);stack.push_back(std::move(result));
+            }else if(!vm_enabled&&!clvs_external_native&&!lumino_debug::active()&&lvs_gc_enabled&&
+                      f->type_id==LVSId::Function&&!f->bytecode()->virtual_body&&
+                      !(i.count==0&&f->bytecode()->params.empty()&&lvm::scope_free(f->bytecode()->body))){
+                // Generic ordinary calls can bind directly from the operand stack.
+                // The caller's stack retains arguments until return, equivalent to
+                // the old moved argument vector. Virtual/fast/native paths retain
+                // their existing contracts and closure owner checks remain decisive.
+                task_control::poll();DepthGuard guard(call_depth,512,"Recursion limit exceeded");
+                auto base=stack.size()-i.count;
+                auto result=pooled_ordinary_call(f,std::span<const V>(i.count?stack.data()+base:nullptr,i.count));
                 stack.resize(base);stack.push_back(std::move(result));
             }else{auto args=take(i.count);named_call(std::move(f),std::move(args));}
             break;
@@ -1226,7 +1755,8 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
             static const set<string> known={"any","int","float","bool","string","str","lst","dct","void","VOID","tuple","set","byte","bytes","complex","char"};
             auto separator=t.find(':');string base_type=separator==string::npos?t:t.substr(separator+1);
             if(!known.count(base_type)&&s->get(base_type)->k()!="class")throw Error("unknown type "+base_type);
-            declare(dst,i.t,t,v,c,tmp);break;
+            if(active_call_frame&&active_call_frame->scope.get()==dst.get())active_call_frame->bind(i.t,t,std::move(v),c,tmp);
+            else declare(dst,i.t,t,v,c,tmp);break;
         }
         case O::Import:{auto m=i.t=="pkgExtension"?pkg_import(s):load(i.t);if(i.t=="OS")initialize(m);if(!s->data.count(i.u)||s->data[i.u].v!=m)declare(s,i.u,"any",m);break;}
         case O::LoadMembers:load_members(i.t,i.names,i.sources,s);break;
@@ -1254,7 +1784,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
             }
             // Typed compiler may decline; both paths execute bytecode only.
             V loop_return;
-            if(vm_enabled&&!lumino_debug::active()&&i.typed_recipe&&lumino_vm::try_loop(i.typed_recipe,s,modules.count("smanip")&&modules.at("smanip")->ready(),[](const V& f)->shared_ptr<const lumino_vm::InlineFunction>{return f->bytecode()->inline_int;},&lvm_tight_loops,&loop_return)){
+            if(vm_enabled&&!lumino_debug::active()&&i.typed_recipe&&lumino_vm::try_loop(i.typed_recipe,s,modules.count("smanip")&&modules.at("smanip")->ready(),[](const V& f)->shared_ptr<const lumino_vm::InlineFunction>{return f->bytecode()->inline_int;},&lvm_tight_loops,&loop_return,!lvm_local_enabled&&!clvs_external_native)){
                 ++vm_loops;
                 if(loop_return){if(active_fn){if(!complete(std::move(loop_return)))return stack.back();}else throw Jump{"return","",std::move(loop_return)};}
                 break;
@@ -1262,14 +1792,19 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
             if(vm_enabled&&!lumino_debug::active()&&i.typed_recipe&&clvs_compact::try_loop(i.typed_recipe,s)){++vm_loops;break;}
             ++lvm_generic_loops;
             if(i.op==O::While){
+                if(generic_counted_loop(i,s,false)||generic_flow_loop(p,i,s)) [[unlikely]] break;
                 bool reuse=lvm::scope_free(i.blocks[1]);
                 SlotCacheGuard guard(active_bindings,s,i.blocks[0],reuse&&lvm::foreach_scope_reusable(i.blocks[0])&&lvm::foreach_scope_reusable(i.blocks[1]));
-                while(condition(i.blocks[0],s)){if(loop(i.blocks[1],reuse?s:scope(s),"while",reuse)=="break")break;lumino_debug::statement(i.line,s);}
+                if(!reuse&&!clvs_external_native&&!lumino_debug::active()&&reusable_flat_frame(i.blocks[1])) [[unlikely]] {reusable_while(i,s);}
+                else while(condition(i.blocks[0],s)){if(loop(i.blocks[1],reuse?s:scope(s),"while",reuse)=="break")break;lumino_debug::statement(i.line,s);}
             }else{
-                auto q=scope(s);execute_statement(i.blocks[0],q);bool reuse=lvm::scope_free(i.blocks[3]);
+                auto q=scope(s);execute_statement(i.blocks[0],q);
+                if(generic_counted_loop(i,q,true)||generic_search_loop(i,q)||generic_flow_loop(p,i,q)) [[unlikely]] {q->cleanup();break;}
+                bool reuse=lvm::scope_free(i.blocks[3]);
                 {
                     SlotCacheGuard guard(active_bindings,q,i.blocks[1],reuse&&lvm::foreach_scope_reusable(i.blocks[1])&&lvm::foreach_scope_reusable(i.blocks[2])&&lvm::foreach_scope_reusable(i.blocks[3]));
-                    while(condition(i.blocks[1],q)){if(loop(i.blocks[3],reuse?q:scope(q),"for",reuse)=="break")break;execute_statement(i.blocks[2],q);lumino_debug::statement(i.line,q);}
+                    if(!reuse&&!clvs_external_native&&!lumino_debug::active()&&reusable_flat_frame(i.blocks[3])) [[unlikely]] {reusable_for(i,q);}
+                    else while(condition(i.blocks[1],q)){if(loop(i.blocks[3],reuse?q:scope(q),"for",reuse)=="break")break;execute_statement(i.blocks[2],q);lumino_debug::statement(i.line,q);}
                 }
                 q->cleanup();
             }
@@ -1327,7 +1862,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
                 }
             }
             V loop_return;
-            if(vm_enabled&&!lumino_debug::active()&&i.typed_recipe&&lumino_vm::try_loop(i.typed_recipe,s,modules.count("smanip")&&modules.at("smanip")->ready(),[](const V& f)->shared_ptr<const lumino_vm::InlineFunction>{return f->bytecode()->inline_int;},&lvm_tight_loops,&loop_return)){
+            if(vm_enabled&&!lumino_debug::active()&&i.typed_recipe&&lumino_vm::try_loop(i.typed_recipe,s,modules.count("smanip")&&modules.at("smanip")->ready(),[](const V& f)->shared_ptr<const lumino_vm::InlineFunction>{return f->bytecode()->inline_int;},&lvm_tight_loops,&loop_return,!lvm_local_enabled&&!clvs_external_native)){
                 ++vm_loops;
                 if(loop_return){if(active_fn){if(!complete(std::move(loop_return)))return stack.back();}else throw Jump{"return","",std::move(loop_return)};}
                 break;
@@ -1335,7 +1870,12 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
             ++lvm_generic_loops;
             auto source=execute(i.blocks[0],s);
             auto type=dtype(i.names);
+            if(generic_each_adaptive(i,s,source,type)) [[unlikely]] break;
             bool reusable=lvm::foreach_scope_reusable(i.blocks[1]);
+            if(reusable&&!clvs_external_native&&!lumino_debug::active()&&source->type_id==LVSId::String&&
+                (type=="char"||type=="string"||type=="str"||type=="any")) [[unlikely]] {
+                foreach_string_snapshot(i,s,std::move(source),type);break;
+            }
             // Packed sequences already contain immutable int64 values.
             // Copy their native data rather than allocating N boxed integers
             // up front. Iteration still uses a snapshot under mutation.
@@ -1628,7 +2168,7 @@ if(!a.empty()&&a[0]=="--debug"){
     catch(const exception& e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';code=1;}
     catch(...){cerr<<"LuminoError: debugger execution failed\n";code=1;}
     lumino_debug::emit("{\"event\":\"exited\",\"code\":"+to_string(code)+"}");return code;
-}if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.6.0 — full LVM console\nCopyright (c) 2026 JJCookieLabs\nLicensed under the Apache License, Version 2.0 (Apache-2.0)\nhttps://www.apache.org/licenses/LICENSE-2.0\n\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a()){if(st->k()=="expr"){auto v=r.execute(lvm::Compiler().expression(st->a()[0]),r.root);if(v->k()!="void")cout<<show(v)<<'\n';}else r.execute(lvm::Compiler().statement(st),r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
+}if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.6.2 — full LVM console\nCopyright (c) 2026 JJCookieLabs\nLicensed under the Apache License, Version 2.0 (Apache-2.0)\nhttps://www.apache.org/licenses/LICENSE-2.0\n\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a()){if(st->k()=="expr"){auto v=r.execute(lvm::Compiler().expression(st->a()[0]),r.root);if(v->k()!="void")cout<<show(v)<<'\n';}else r.execute(lvm::Compiler().statement(st),r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
     if(a.size()!=1)throw Error("--benchmark takes no arguments");
     Runtime r(fs::current_path(),base);
     auto ready=chrono::steady_clock::now();
@@ -1668,7 +2208,7 @@ Console.print("CPU time (s): ",rescon.cpu_time(),"\n")
     cout<<"Engine initialization since main (ms): "<<chrono::duration<double,milli>(ready-main_start).count()<<"\n";
     cout<<"Benchmark lex + parse (ms): "<<chrono::duration<double,milli>(parsed-ready).count()<<"\n";
     r.run(std::move(code),r.root);cout<<"VM loops executed: "<<r.vm_loops<<"\nGeneric LVM loops: "<<r.lvm_generic_loops<<"\nGeneric LVM instructions: "<<r.lvm_instructions<<"\n";return 0;
-}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.6.0 (LVM + CLVS + LAVS + LVCS, native C++23)\n";return 0;}if(a[0]=="--lvm-opcodes"){cout<<"Generic LVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::LoadMembers);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTyped LVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrClear StrAppendInt StrAppendFloat StrAppendBool StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt MathUnary\n";return 0;}if(a[0]=="--lvm-disassemble"){
+}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.6.2 (LVM + CLVS + LAVS + LVCS, native C++23)\n";return 0;}if(a[0]=="--lvm-opcodes"){cout<<"Generic LVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::LoadMembers);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTyped LVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrClear StrAppendInt StrAppendFloat StrAppendBool StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt MathUnary\n";return 0;}if(a[0]=="--lvm-disassemble"){
     if(a.size()!=2)throw Error("--lvm-disassemble requires FILE.lmno");
     auto p=lvm::Compiler().block(Parser(readfile(lpm_paths::from_utf8(a[1]))).seq());
     lvm::disassemble(p,cout);return 0;

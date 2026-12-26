@@ -2,6 +2,7 @@ name: Lumino Native Windows
 on:
   workflow_dispatch:
   push:
+    branches-ignore: [main, native-2.6.2, native-2.6.3, vsix]
     paths:
       - 'lumino.cpp'
       - 'lumino.rc'
@@ -21,8 +22,8 @@ on:
       - 'lvm_compact.hpp'
       - 'LVS.md'
       - 'packages/int/**'
-      - 'RESCON.md'
-      - 'SMANIP.md'
+      - 'docs/packages/RESCON.md'
+      - 'docs/packages/SMANIP.md'
       - 'os_module.hpp'
       - 'website_plugin.cpp'
       - 'scripts/**'
@@ -159,7 +160,7 @@ jobs:
           ./scripts/test_runtime_installer.ps1 -Zip $zip
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-2.6.0-windows-x64
+          name: Lumino-2.6.2-windows-x64
           path: dist/
 
   vsix:
@@ -171,11 +172,11 @@ jobs:
           node scripts/test_vscode_single_file.js
           node scripts/test_lumino_debug_adapter.js
       - name: Package platform-neutral extension (no engine build)
-        run: python3 scripts/package_vsix.py lumino-syntax-2.6.0.vsix
+        run: python3 scripts/package_vsix.py lumino-syntax-2.6.2.vsix
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-VSIX-2.6.0
-          path: lumino-syntax-2.6.0.vsix
+          name: Lumino-VSIX-2.6.2
+          path: lumino-syntax-2.6.2.vsix
           if-no-files-found: error
   publish-runtime:
     # Publish only tested runtime downloads on the explicitly requested branch.
@@ -190,7 +191,7 @@ jobs:
           ref: ${{ github.sha }}
       - uses: actions/download-artifact@v4
         with:
-          name: Lumino-2.6.0-windows-x64
+          name: Lumino-2.6.2-windows-x64
           path: runtime-dist
       - name: Publish runtime archive and checksum
         shell: bash
@@ -209,6 +210,6 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Publish tested Lumino 2.6.0 Windows runtime downloads"
+          git commit -m "Publish tested Lumino 2.6.2 Windows runtime downloads"
           # Non-forced push rejects a newer remote commit even if it races the check.
           git push origin HEAD:refs/heads/vsix

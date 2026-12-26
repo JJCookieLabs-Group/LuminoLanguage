@@ -5,12 +5,13 @@
 namespace lvm {
 // Generic bytecode stays dynamically typed. Decode the *operator*, not
 // the operand type, once at compilation time.
-enum class ScalarOp:uint8_t {Other,Add,Sub,Mul,Div,Mod,FloorDiv,BitAnd,BitOr,BitXor,Eq,Ne,Lt,Le,Gt,Ge};
+enum class ScalarOp:uint8_t {Other,Add,Sub,Mul,Div,Mod,FloorDiv,BitAnd,BitOr,BitXor,Eq,Ne,Lt,Le,Gt,Ge,LShift,RShift};
 inline ScalarOp scalar_op(const string& o){
     using B=ScalarOp;
     if(o=="+")return B::Add;if(o=="-")return B::Sub;if(o=="*")return B::Mul;
     if(o=="/")return B::Div;if(o=="%")return B::Mod;if(o=="/%")return B::FloorDiv;
     if(o=="BAND")return B::BitAnd;if(o=="BOR")return B::BitOr;if(o=="XOR")return B::BitXor;
+    if(o=="LSHIFT")return B::LShift;if(o=="RSHIFT")return B::RShift;
     if(o=="==")return B::Eq;if(o=="!=")return B::Ne;if(o=="<")return B::Lt;
     if(o=="<=")return B::Le;if(o==">")return B::Gt;if(o==">=")return B::Ge;
     return B::Other;
@@ -52,9 +53,9 @@ struct Instruction {
     lumino_vm::R typed_recipe; // Detached compiler input, never executed.
     explicit Instruction(Op o,string t_=""):op(o),scalar(o==Op::Binary?scalar_op(t_):ScalarOp::Other),t(std::move(t_)){}
 };
-struct Code {vector<Instruction> ins;shared_ptr<NameTable> symbols;mutable int8_t reusable=-1,linear=-1;};
+struct Code {vector<Instruction> ins;shared_ptr<NameTable> symbols;mutable int8_t reusable=-1,linear=-1,flow_shape=-1;};
 struct Param {string name;vector<string> types;P fallback;};
-struct Function {string name,module,ret="any";bool cls=false,fast_captures=false;vector<Param> params;P body,fast_body,virtual_body;vector<string> fast_types;shared_ptr<lumino_vm::InlineFunction> inline_int;shared_ptr<const lce::Code> compact_call;shared_ptr<const lvm_local::Code> local_code;};
+struct Function {string name,module,ret="any";bool cls=false,fast_captures=false,fast_inline_return=false;vector<Param> params;P body,fast_body,virtual_body;vector<string> fast_types;shared_ptr<lumino_vm::InlineFunction> inline_int;shared_ptr<const lce::Code> compact_call;shared_ptr<const lvm_local::Code> local_code;};
 inline P program(){return make_shared<Code>();}
 inline Instruction& emit(P p,Op op,string t=""){
     p->ins.emplace_back(op,std::move(t));auto& i=p->ins.back();
@@ -178,6 +179,9 @@ struct Compiler {
             else if(i.op!=Op::Const&&i.op!=Op::Unary&&i.op!=Op::Binary&&i.op!=Op::Truth&&i.op!=Op::Jump&&i.op!=Op::JumpFalse&&i.op!=Op::JumpTrue&&i.op!=Op::Pop&&i.op!=Op::Nop&&i.op!=Op::Format)return;
             p->ins.push_back(std::move(i));
         }
+        f->fast_inline_return=!p->ins.empty()&&all_of(p->ins.begin(),p->ins.end(),[](const Instruction& i){
+            switch(i.op){case Op::Const:case Op::Load:case Op::LoadLocal:case Op::Binary:case Op::Unary:case Op::Format:case Op::Nop:return true;default:return false;}
+        });
         f->fast_body=p;f->fast_types=std::move(types);f->fast_captures=captures;
     }
     bool pure_int(const N& n,const vector<string>& names){

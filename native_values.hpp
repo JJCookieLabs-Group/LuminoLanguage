@@ -123,7 +123,7 @@ inline long long slice_bound(const V& v,long long len){
     if(v->type_id==LVSId::SmallInt){auto i=v->small_value();if(i<0){if(i< -len)return 0;i+=len;}return max(0LL,min(static_cast<long long>(i),len));}
     auto i=asint(v);if(i<0)i+=len;if(i<=0)return 0;if(i>=len)return len;return i.convert_to<long long>();
 }
-string show(V v,int depth=0){if(depth>12)return "...";if(v->type_id==LVSId::SmallInt){string r;append_small_int(r,v->small_value());return r;}if(v->k()=="int")return v->i().str();if(v->k()=="float"){return float_text(v->d());}if(v->k()=="bool")return v->b()?"TRUE":"FALSE";if(v->k()=="void")return "VOID";if(v->k()=="string"||v->k()=="enumval")return v->sread();if(v->k()=="complex"){ostringstream s;s<<v->z();return s.str();}if(v->k()=="lst"||v->k()=="set"||v->k()=="tuple"||v->k()=="bytes"||v->k()=="dct"){string r=v->k()=="dct"||v->k()=="set"?"{":v->k()=="tuple"?"(":"[";if(v->k()=="dct"){for(auto&x:v->dict()){if(r.size()>1)r+=", ";r+=show(x.first,depth+1)+": "+show(x.second,depth+1);}}else for(const auto&x:clvs_sequence(v)){if(r.size()>1)r+=", ";r+=show(x,depth+1);}return r+(v->k()=="dct"||v->k()=="set"?"}":v->k()=="tuple"?")":"]");}return "<"+v->k()+" "+v->label()+">";}
+string show(V v,int depth=0){if(depth>12)return "...";if(v->type_id==LVSId::SmallInt){string r;append_small_int(r,v->small_value());return r;}if(v->k()=="int")return v->i().str();if(v->k()=="float"){return float_text(v->d());}if(v->k()=="bool")return v->b()?"TRUE":"FALSE";if(v->k()=="void")return "VOID";if(v->k()=="string"||v->k()=="enumval")return v->sread();if(v->k()=="complex"){ostringstream s;s<<v->z();return s.str();}if(auto p=clvs_native_bytes(v)){string r="[";for(auto x:*p){if(r.size()>1)r+=", ";append_small_int(r,x);}return r+"]";}if(v->k()=="lst"||v->k()=="set"||v->k()=="tuple"||v->k()=="bytes"||v->k()=="dct"){string r=v->k()=="dct"||v->k()=="set"?"{":v->k()=="tuple"?"(":"[";if(v->k()=="dct"){for(auto&x:v->dict()){if(r.size()>1)r+=", ";r+=show(x.first,depth+1)+": "+show(x.second,depth+1);}}else for(const auto&x:clvs_sequence(v)){if(r.size()>1)r+=", ";r+=show(x,depth+1);}return r+(v->k()=="dct"||v->k()=="set"?"}":v->k()=="tuple"?")":"]");}return "<"+v->k()+" "+v->label()+">";}
 // NCV is a semantic tag, derived from the float payload (no SDK ABI change).
 inline bool is_ncv(const V& v){return (v->type_id==LVSId::Float&&!std::isfinite(v->d()))||(v->type_id==LVSId::Complex&&(!std::isfinite(v->z().real())||!std::isfinite(v->z().imag())));}
 inline void require_comparable(const V& v){if(is_ncv(v))throw Error("NCV comparing");}
@@ -176,6 +176,9 @@ inline bool equal_graph(V a,V b,ComparedPairs seen,unsigned unordered_depth=0){
         if(k=="complex"){if(x->z()!=y->z())return false;continue;}
         if(!structural)return false;
         if(!seen.emplace(x.get(),y.get()).second)continue;
+        if(k=="bytes"){
+            if(auto a=clvs_native_bytes(x))if(auto b=clvs_native_bytes(y)){if(*a!=*b)return false;continue;}
+        }
         if(k=="lst"||k=="tuple"||k=="bytes"){
             auto xv=clvs_sequence(x),yv=clvs_sequence(y);if(xv.size()!=yv.size())return false;
             for(size_t j=xv.size();j>0;--j)todo.emplace_back(xv[j-1],yv[j-1]);
@@ -230,6 +233,7 @@ struct KeySnapshot{
         if(depth>=48)throw Error("Dictionary key nesting limit exceeded");
         if(active.count(v.get()))throw Error("Cyclic dictionary key");
         auto found=memo.find(v.get());if(found!=memo.end())return found->second;
+        if(clvs_native_bytes(v)){auto out=v->clone();memo.emplace(v.get(),out);return out;}
         active.insert(v.get());V out;
         if(v->type_id==LVSId::Dict){
             out=val("dct");
@@ -488,7 +492,15 @@ inline void clvs_set_add(const V& v,V key){
     size_t pos=entries.size();entries.push_back(key);
     clvs_append_index(p?&p->index:nullptr,pos,key);
 }
+// Exact numeric equality with a byte, including integral floats. NCV
+// checking remains the caller's responsibility.
+inline int byte_query(const V& v){
+    if(v->is_integer()){auto n=v->i();if(n>=0&&n<=255)return n.convert_to<int>();}
+    else if(v->type_id==LVSId::Float){double n=v->d();if(n>=0&&n<=255&&std::trunc(n)==n)return static_cast<int>(n);}
+    return -1;
+}
 bool contains(V v,V x){require_comparable(x);
+    if(auto p=clvs_native_bytes(v)){auto n=byte_query(x);return n>=0&&std::find(p->begin(),p->end(),static_cast<unsigned char>(n))!=p->end();}
     if(auto p=clvs_frozen_flat(v))return clvs_flat_find(v,*p,x)!=clvs_missing;
     if(v->type_id==LVSId::String)return v->sread().find(stringval(x))!=string::npos;
     if(v->type_id==LVSId::Dict){if(x->type_id==LVSId::SmallInt)if(auto p=clvs_packed_dict(v))return p->contains_key(x->small_value());return clvs_dict_find(v,x)!=clvs_missing;}
@@ -509,6 +521,7 @@ void dictput(V v,V k,V x){
 inline void clvs_dict_put_small(const V& v,int64_t key,V x){if(x->type_id==LVSId::SmallInt)if(auto p=clvs_packed_dict(v)){p->put(key,x->small_value());return;}auto pos=clvs_dict_find_small(v,key);auto& entries=clvs_dict_entries(v);if(pos!=clvs_missing){entries[pos].second=std::move(x);return;}auto k=integer_small(key);auto p=dynamic_cast<LVSIndexedDict*>(v.get());pos=entries.size();entries.push_back({k,std::move(x)});clvs_append_index(p?&p->index:nullptr,pos,k);}
 inline void clvs_dict_put_string(const V& v,const string& key,V x){auto pos=clvs_dict_find_string(v,key);auto& entries=clvs_dict_entries(v);if(pos!=clvs_missing){entries[pos].second=std::move(x);return;}auto k=text(key);auto p=dynamic_cast<LVSIndexedDict*>(v.get());pos=entries.size();entries.push_back({k,std::move(x)});clvs_append_index(p?&p->index:nullptr,pos,k);}
 V indexv(V v,V k){
+    if(auto p=clvs_native_bytes(v))return integer_small((*p)[idx(k,p->size())]);
     if(!clvs_external_native)if(auto p=clvs_frozen_flat(v)){
         if(v->type_id==LVSId::List)return p->atoms[idx(k,p->atoms.size())].thaw();
         if(v->type_id==LVSId::Dict){auto pos=clvs_flat_find(v,*p,k);if(pos==clvs_missing)throw Error("KeyError: "+show(k));return p->atoms[pos*2+1].thaw();}

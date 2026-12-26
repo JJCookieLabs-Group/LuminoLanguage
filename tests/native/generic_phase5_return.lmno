@@ -1,0 +1,46 @@
+addm //Console//
+Console.init()
+var global_count:(int)=0
+function find(n:(int);return:(int)):{
+    for(var i:(int)=0,i<n,i++):{
+        global_count+=2
+        if(i%3==0 AND i>2):{return i}
+    }
+    return -1
+}
+assert(find(10)==3 AND global_count==8)
+assert(find(2)==-1 AND global_count==12)
+function find_nested(n:(int);return:(int)):{
+    for(var i:(int)=0,i<n,i++):{
+        for(var j:(int)=0,j<5,j++):{
+            if(i%2==0 AND j==3):{return i*10+j}
+        }
+    }
+    return -1
+}
+assert(find_nested(10)==3 AND find_nested(0)==-1)
+function prime(n:(int);return:(bool)):{
+    for(var i:(int)=3,i*i<=n,i+=2):{
+        if(n%i==0):{return FALSE}
+    }
+    return TRUE
+}
+assert(prime(104729) AND NOT prime(104725))
+function wide_return(;return:(int)):{
+    var local:(int)=9223372036854775806
+    for(var i:(int)=0,i<5,i++):{
+        local++
+        if(i==3):{return local}
+    }
+    return 0
+}
+assert(wide_return()==9223372036854775810)
+function while_return(n:(int);return:(bool)):{
+    while(n>0):{
+        if(n==3):{return TRUE}
+        n--
+    }
+    return FALSE
+}
+assert(while_return(8) AND NOT while_return(2))
+Console.println("PHASE5E_RETURN_OK")

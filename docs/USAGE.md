@@ -25,6 +25,8 @@ Keep compatible runtime DLLs alongside the Windows executable when your build su
 
 ### Linux
 
+The published CI binary requires glibc 2.43. If your distribution is older, compile the runtime locally.
+
 With CMake, a C++23 compiler and the project dependencies:
 
 ~~~bash
@@ -61,7 +63,7 @@ Native modules may export a callable named `main` with the same argument contrac
 
 ### VS Code
 
-The extension source is under [`vscode-extension/`](../vscode-extension/). On trusted workspaces, open a saved `.lmno` file and use **▶ Run Lumino File** or F5 to debug. Install the [2.6.0 VSIX](https://raw.githubusercontent.com/JJCookieLabs-Group/LuminoLanguage/vsix/downloads/lumino-2.6.0.vsix) through Extensions: Install from VSIX. The extension does not bundle the runtime. Marketplace publication is separate.
+The extension source is under [`vscode-extension/`](../vscode-extension/). On trusted workspaces, open a saved `.lmno` file and use **▶ Run Lumino File** or F5 to debug. Install the [2.6.2 VSIX](https://raw.githubusercontent.com/JJCookieLabs-Group/LuminoLanguage/vsix/downloads/lumino-2.6.2.vsix) through Extensions: Install from VSIX. The extension does not bundle the runtime. Marketplace publication is separate.
 
 ## Historical module syntax (2.5 migration only)
 

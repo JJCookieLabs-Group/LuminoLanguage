@@ -914,6 +914,7 @@ struct Plan {
         }
     }
     bool tight_executed=false;
+    bool typed_cache_allowed=false;
     // A checked native kernel for the common four-operation counted-loop shape.
     // The accumulator and counter stay in machine registers. If arithmetic
     // overflows, commit only completed iterations and resume at the exact
@@ -1040,6 +1041,97 @@ struct Plan {
             }
         }catch(...){sync();throw;}
         sync();tight_executed=true;return true;
+#else
+        return false;
+#endif
+    }
+    // Lower an exact typed modulus/branch/return loop to a native scalar
+    // kernel. It evaluates the actual counter sequence; return value and
+    // divisor are register-guarded, never inferred from a function name.
+    bool try_modulo_return(){
+#if defined(__GNUC__) || defined(__clang__)
+        if(task_control::current||code.size()!=7)return false;
+        const auto& test=code[0]; const auto& mod=code[1]; const auto& pred=code[2];
+        const auto& ret=code[3]; const auto& inc=code[4];
+        if((test.op!=Op::Less&&test.op!=Op::LessEq)||test.d!=6||
+           mod.op!=Op::Mod||mod.b!=test.a||mod.a==mod.b||
+           (pred.op!=Op::Eq&&pred.op!=Op::Ne)||pred.a!=mod.d||pred.d!=4||
+           ret.op!=Op::ReturnValue||ret.d!=2||bool_bindings[ret.a]||
+           (inc.op!=Op::AddLoopLess&&inc.op!=Op::AddJump)||inc.c!=0||
+           inc.d!=inc.a||inc.d!=test.a||code[5].op!=Op::Jump||code[5].d!=0||code[6].op!=Op::Halt)return false;
+        if(bindings[test.a]||bindings[mod.d]||mod.d==test.a||mod.d==mod.a||
+           mod.d==test.b||mod.d==inc.b||mod.d==pred.b||pred.b==test.a||
+           test.a==test.b||test.a==inc.b||regs[pred.b].wide()||regs[test.a].wide()||
+           regs[test.b].wide()||regs[mod.a].wide()||regs[inc.b].wide())return false;
+        int64_t counter=regs[test.a].small.value,bound=regs[test.b].small.value;
+        const int64_t left=regs[mod.a].small.value, step=regs[inc.b].small.value, compare=regs[pred.b].small.value;
+        if(counter<=0||step<=0||bound>INT64_MAX-step)return false;
+        while(test.op==Op::Less?counter<bound:counter<=bound){
+            auto remainder=left%counter;if(remainder<0)remainder+=counter;
+            if((remainder==compare)==(pred.op==Op::Eq)){capture_return(ret);tight_executed=true;return true;}
+            counter+=step;
+        }
+        tight_executed=true;return true;
+#else
+        return false;
+#endif
+    }
+    // A native scan for the typed character/membership/update instruction
+    // sequence. All values are the actual typed registers and collection
+    // objects of this invocation; no function names or constant inputs assumed.
+    bool try_group_count(){
+#if defined(__GNUC__) || defined(__clang__)
+        if(task_control::current||code.size()!=8)return false;
+        const auto& test=code[0]; const auto& get=code[1]; const auto& move=code[2];
+        const auto& pred=code[3]; const auto& action=code[4]; const auto& inc=code[5];
+        if(test.op!=Op::Less||test.d!=7||get.op!=Op::StrGetChar||
+           move.op!=Op::StrMove||move.a!=get.d||pred.b!=move.d||pred.d!=5||
+           (pred.op!=Op::SetContainsString&&pred.op!=Op::SetNotContainsString&&pred.op!=Op::StrContains&&pred.op!=Op::StrNotContains)||
+           (action.op!=Op::Add&&action.op!=Op::Sub)||action.d!=action.a||
+           (inc.op!=Op::AddLoopLess&&inc.op!=Op::AddJump)||inc.c!=0||
+           inc.d!=inc.a||inc.d!=test.a||inc.d!=get.b||
+           code[6].op!=Op::Jump||code[6].d!=0||code[7].op!=Op::Halt)return false;
+        if(regs[test.a].wide()||regs[test.b].wide()||regs[inc.b].wide()||regs[action.d].wide()||regs[action.b].wide())return false;
+        if(bindings[test.a]||bindings[test.b]||bindings[inc.b]||bindings[action.b]||
+           string_bindings[get.a]||string_bindings[get.d]||string_bindings[move.d])return false;
+        if(test.a==test.b||inc.b==test.a||inc.b==test.b||action.d==test.a||action.d==test.b||action.d==inc.b||action.d==action.b||
+           action.b==test.a||get.a==get.d||get.a==move.d||get.d==move.d||
+           regs[test.a].small.value!=0||regs[inc.b].small.value!=1)return false;
+        auto& source=strings[get.a].value;
+        const size_t total=string_group_count(source);
+        if(total>static_cast<size_t>(INT64_MAX)||regs[test.b].small.value!=static_cast<int64_t>(total))return false;
+        const bool set=pred.op==Op::SetContainsString||pred.op==Op::SetNotContainsString;
+        const bool positive=pred.op==Op::SetContainsString||pred.op==Op::StrContains;
+        if(!set&&(pred.a==get.d||pred.a==move.d))return false;
+        int64_t value=regs[action.d].small.value, step=regs[action.b].small.value, last;
+        // A conservative bound proves every partial sum fits int64. Otherwise
+        // let the normal typed engine handle promotion without replay.
+        if(action.op==Op::Sub){if(step==INT64_MIN)return false;step=-step;}
+        int64_t delta;if(__builtin_mul_overflow(step,static_cast<int64_t>(total),&delta)||
+                         __builtin_add_overflow(value,delta,&last))return false;
+        std::array<unsigned char,128> member{};
+        if(set){
+            auto table=collections[pred.a];
+            if(table->type_id!=LVSId::Set)return false;
+            const auto view=clvs_sequence(table);
+            if(view.size()>128||view.size()>source.size())return false;
+            for(const auto& item:view){if(item->type_id!=LVSId::String)continue;const auto& text=item->sread();if(text.size()==1&&static_cast<unsigned char>(text[0])<128)member[static_cast<unsigned char>(text[0])]=1;}
+        }else{
+            for(unsigned char c:strings[pred.a].value)if(c<128)member[c]=1;
+        }
+        // No callback, writes or scope resolution occur here; every character
+        // group is visited once, including Unicode groups.
+        bool changed=false;
+        for(size_t pos=0;pos<source.size();){
+            size_t end=pos+1;while(end<source.size()&&(static_cast<unsigned char>(source[end])&0xc0)==0x80)++end;const size_t width=end-pos;
+            const unsigned char c=static_cast<unsigned char>(source[pos]);
+            bool present;
+            if(width==1&&c<128)present=member[c]!=0;
+            else {auto part=source.substr(pos,width);present=set?clvs_set_find_string(collections[pred.a],part)!=clvs_missing:strings[pred.a].value.find(part)!=string::npos;}
+            if(present==positive){value+=step;changed=true;}pos=end;
+        }
+        regs[action.d].set(value);if(changed)dirty[action.d]=1;
+        tight_executed=true;return true;
 #else
         return false;
 #endif
@@ -1177,7 +1269,7 @@ struct Plan {
     template<bool Controlled>
     LUMINO_HOT void execute_impl(){
         if constexpr(Controlled)task_control::poll();
-        size_t pc=0;if(try_tight_loop<Controlled>(pc))return;if(pc==0&&try_strided_loop<Controlled>(pc))return;if(execute_small<Controlled>(pc))return;
+        size_t pc=0;if(try_tight_loop<Controlled>(pc))return;if(!Controlled&&typed_cache_allowed&&(try_modulo_return()||try_group_count()))return;if(pc==0&&try_strided_loop<Controlled>(pc))return;if(execute_small<Controlled>(pc))return;
         for(;;){
             if constexpr(Controlled)task_control::tick();
             const auto& ins=code[pc++];
@@ -1330,13 +1422,97 @@ struct Plan {
     }
 };
 #undef LUMINO_HOT
-inline bool try_loop(R n,S s,bool smanip_ready,InlineLookup inliner={},uint64_t* tight_count=nullptr,V* returned=nullptr){
-    Plan p(s,smanip_ready,std::move(inliner));if(!p.compile(n))return false;
-    // Only pure, validated operations; no user calls or observable mid-loop scope changes.
-    // Preserve completed external assignments even if an allocation throws.
+// A small thread-local, bounded cache of genuinely typed scalar plans.
+// Never holds scopes, binding addresses, values or native callbacks between
+// invocations. Every external register is revalidated and rebound at entry.
+struct ScalarPlanCache {
+    weak_ptr<Recipe> recipe;
+    unique_ptr<Plan> plan;
+    struct External {size_t id;string name,type;bool constant;unsigned bank;};
+    vector<External> externals;
+    vector<int64_t> integer_initial;
+    vector<double> float_initial;
+    vector<bool> bool_initial;
+    static bool scalar_tree(const R& n){
+        if(!n)return true;
+        if(n->k()=="call"||n->k()=="each"||n->k()=="index"||n->k()=="attr"||n->k()=="str"||n->k()=="format")return false;
+        for(const auto& x:n->a())if(!scalar_tree(x))return false;
+        return true;
+    }
+    static unique_ptr<ScalarPlanCache> capture(const R& recipe,unique_ptr<Plan>& p){
+        if(!p->collections.empty()||!p->strings.empty()||!p->math_functions.empty()||!scalar_tree(recipe)||p->regs.size()>128||p->code.size()>512)return {};
+        auto c=make_unique<ScalarPlanCache>();c->recipe=recipe;
+        auto extract=[&](const auto& names,const auto& bindings,unsigned bank){
+            size_t count=0;
+            for(size_t j=0;j<bindings.size();++j)if(bindings[j]){
+                auto found=find_if(names.begin(),names.end(),[&](const auto& x){return x.second==j;});
+                if(found==names.end()||p->lookup(found->first)!=bindings[j])return false;
+                c->externals.push_back({j,found->first,bindings[j]->type,bindings[j]->constant,bank});++count;
+            }
+            return true;
+        };
+        if(!extract(p->slots,p->bindings,0)||!extract(p->float_slots,p->float_bindings,1)||!extract(p->bool_slots,p->bool_bindings,2))return {};
+        for(const auto& v:p->regs){if(v.wide())return {};c->integer_initial.push_back(v.small.value);}
+        for(const auto& v:p->floats)c->float_initial.push_back(v.value);
+        for(const auto& v:p->bools)c->bool_initial.push_back(v.value);
+        for(const auto& e:c->externals){if(e.bank==0)c->integer_initial[e.id]=0;else if(e.bank==1)c->float_initial[e.id]=0;else c->bool_initial[e.id]=false;}
+        c->plan=std::move(p);return c;
+    }
+    void detach(){
+        plan->context.reset();plan->inline_lookup={};plan->returned.reset();
+        for(auto& r:plan->regs)if(r.wide())r.set(int64_t(0));
+        fill(plan->bindings.begin(),plan->bindings.end(),nullptr);
+        fill(plan->float_bindings.begin(),plan->float_bindings.end(),nullptr);
+        fill(plan->bool_bindings.begin(),plan->bool_bindings.end(),nullptr);
+    }
+    bool rebind(const S& scope){
+        auto& p=*plan;p.context=scope;
+        for(size_t j=0;j<p.regs.size();++j){p.regs[j].set(integer_initial[j]);p.dirty[j]=0;}
+        for(size_t j=0;j<p.floats.size();++j){p.floats[j].value=float_initial[j];p.float_dirty[j]=0;}
+        for(size_t j=0;j<p.bools.size();++j){p.bools[j].value=bool_initial[j];p.bool_dirty[j]=0;}
+        p.tight_executed=false;p.returned.reset();
+        for(const auto& e:externals){
+            auto b=p.lookup(e.name);
+            if(!b||!b->v||b->type!=e.type||b->constant!=e.constant){detach();return false;}
+            if(e.bank==0){if(!b->v->is_integer()){detach();return false;}p.bindings[e.id]=b;Plan::unbox_int(p.regs[e.id],b->v);}
+            else if(e.bank==1){if(b->v->type_id!=LVSId::Float){detach();return false;}p.float_bindings[e.id]=b;p.floats[e.id].value=b->v->d();}
+            else{if(b->v->type_id!=LVSId::Bool){detach();return false;}p.bool_bindings[e.id]=b;p.bools[e.id].value=b->v->b();}
+        }
+        return true;
+    }
+};
+inline bool finish_typed(Plan& p,uint64_t* tight_count,V* returned){
     try{p.execute();}catch(...){p.flush();throw;}
-    p.flush();if(tight_count&&p.tight_executed)++*tight_count;if(p.returned){if(returned)*returned=std::move(p.returned);else throw Jump{"return","",std::move(p.returned)};}return true;
+    p.flush();if(tight_count&&p.tight_executed)++*tight_count;
+    if(p.returned){if(returned)*returned=std::move(p.returned);else throw Jump{"return","",std::move(p.returned)};}
+    return true;
+}
+inline bool try_loop(R n,S s,bool smanip_ready,InlineLookup inliner={},uint64_t* tight_count=nullptr,V* returned=nullptr,bool reuse_scalar=false){
+    // Strict opt-in for the Typed mode. The Optimized and Generic modes
+    // retain their former dispatch and numeric kernel choices.
+    const bool reuse=reuse_scalar&&!task_control::current;
+    if(!reuse){Plan p(s,smanip_ready,std::move(inliner));if(!p.compile(n))return false;return finish_typed(p,tight_count,returned);}
+    static thread_local map<const Recipe*,unique_ptr<ScalarPlanCache>> cache;
+    if(reuse){
+        auto found=cache.find(n.get());
+        if(found!=cache.end()){
+            bool bound=false;try{bound=found->second->recipe.lock()==n&&found->second->rebind(s);}catch(...){found->second->detach();cache.erase(found);throw;}
+            if(bound){
+                auto& c=*found->second;
+                try{bool result=finish_typed(*c.plan,tight_count,returned);c.detach();return result;}catch(...){c.detach();throw;}
+            }
+            cache.erase(found);
+        }
+    }
+    auto p=make_unique<Plan>(s,smanip_ready,std::move(inliner));p->typed_cache_allowed=reuse;
+    if(!p->compile(n))return false;
+    if(reuse){
+        if(auto c=ScalarPlanCache::capture(n,p)){
+            if(cache.size()>=64)cache.clear();
+            auto& inserted=*cache.emplace(n.get(),std::move(c)).first->second;
+            try{bool result=finish_typed(*inserted.plan,tight_count,returned);inserted.detach();return result;}catch(...){inserted.detach();throw;}
+        }
+    }
+    return finish_typed(*p,tight_count,returned);
 }
 }
-
-

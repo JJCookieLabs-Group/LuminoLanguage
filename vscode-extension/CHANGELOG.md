@@ -1,3 +1,7 @@
+## 2.6.2 — systcm completion
+
+- Recognize the integrated System Command Module. No bundled runtime.
+
 ## 2.6.0 — stable language/run/debugger extension
 
 - Add the ▶ Run Lumino File button and interactive terminal for saved .lmno files.

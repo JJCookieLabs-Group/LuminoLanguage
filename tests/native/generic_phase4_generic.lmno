@@ -1,0 +1,48 @@
+addm //Console,rescon//
+#[Console,rescon]#.init()
+^ Shifts retain exact promotion, signed right shifts and controlled errors. ^
+var n:(int)=1
+var q:(int)=0
+for(i:(int)=0,i<70,i++):{n=n LSHIFT 1 q=(q BOR 1) LSHIFT 1}
+assert(n==2**70)
+assert(q==2**71-2)
+assert((-9 RSHIFT 2)==-3 AND (-1 RSHIFT 63)==-1 AND (8 RSHIFT 64)==0)
+assert((9223372036854775807 LSHIFT 1)==18446744073709551614)
+assert((-4611686018427387904 LSHIFT 1)==-9223372036854775808)
+var caught:(bool)=FALSE
+try:{n=n LSHIFT (-1)}except():{caught=TRUE}
+assert(caught AND n==2**70)
+caught=FALSE
+try:{n=n RSHIFT 4294967296}except():{caught=TRUE}
+assert(caught AND n==2**70)
+^ Reused char wrappers must not alter values held by another binding. ^
+var original:(string)="A中文🙂é"
+var prev:(char)="x"
+var joined:(string)=""
+var first:(char)="x"
+var count:(int)=0
+for(c:(char) in original):{
+    if(count==0):{first=c}
+    if(count==1):{prev=c}
+    joined+=c
+    count++
+    original="changed"
+}
+assert(joined=="A中文🙂é" AND first=="A" AND prev=="中" AND count==5 AND original=="changed")
+^ Local alias can escape through return, list writes and branches; fallbacks stay exact. ^
+function middle(text:(string);return:(char)):{var k:(int)=0 for(c:(char) in text):{if(k==2):{return c} k++} return "x"}
+assert(middle("a中🙂z")=="🙂")
+var x:(int)=0
+for(c:(char) in "abc"):{x++ break}
+assert(x==1)
+list chars:(char)
+for(c:(char) in "é🙂X"):{chars.append(c)}
+assert(chars.pop()=="X" AND chars.pop()=="🙂" AND chars.pop()=="é")
+caught=FALSE
+try:{chars.pop()}except():{caught=TRUE}
+assert(caught AND chars.len()==0)
+list nums=[1,2,3]
+var alias:(lst)=nums
+assert(nums.pop()==3 AND alias==[1,2])
+rescon.gc_collect()
+Console.println("PHASE4_GENERIC_OK")

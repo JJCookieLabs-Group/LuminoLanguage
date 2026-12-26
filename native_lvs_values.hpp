@@ -457,6 +457,37 @@ struct LVSBytes:LVSObject<LVSBytes,LVSId::Bytes> {
     A a_={};
     A& a() override {return a_;}
 };
+// Native byte payload. Keep the existing LVSBytes base layout and virtual
+// SDK accessor: legacy consumers materialize once, then own authoritative
+// boxed storage. Native producers and read-only fast paths stay packed.
+struct LVSCompactBytes final:LVSBytes {
+    vector<unsigned char> data;
+    bool packed=true;
+    explicit LVSCompactBytes(vector<unsigned char> items):data(std::move(items)){}
+    A& a() override {
+        if(packed){
+            multitasks_impl::memory_preflight(data.size(),sizeof(V)+sizeof(LVSSmallInt)+16);
+            A items;items.reserve(data.size());
+            for(auto x:data)items.push_back(integer_small(x));
+            a_=std::move(items);vector<unsigned char>().swap(data);packed=false;
+        }
+        return a_;
+    }
+    V clone() const override {
+        if(packed){multitasks_impl::memory_preflight(data.size());return make_shared<LVSCompactBytes>(data);}
+        auto result=make_shared<LVSBytes>();result->a_=a_;return result;
+    }
+};
+inline const vector<unsigned char>* clvs_native_bytes(const V& v){
+    if(!v||v->type_id!=LVSId::Bytes)return nullptr;
+    if(auto p=dynamic_cast<const LVSCompactBytes*>(v.get());p&&p->packed)return &p->data;
+    return nullptr;
+}
+inline V packed_bytes(vector<unsigned char> data){
+    multitasks_impl::memory_preflight(data.size());
+    return make_shared<LVSCompactBytes>(std::move(data));
+}
+
 struct LVSDict:LVSObject<LVSDict,LVSId::Dict> {
     LVSDictEntries dict_={};
     CLVSFlatStorage flat;
@@ -604,6 +635,7 @@ inline const CLVSFlatPayload* clvs_frozen_flat(const V& v){
     auto p=clvs_flat_storage(v);return p&&p->frozen?p->backing.get():nullptr;
 }
 inline size_t clvs_collection_size(const V& v){
+    if(v->type_id==LVSId::Bytes)if(auto p=clvs_native_bytes(v))return p->size();
     if(auto p=clvs_frozen_flat(v))return p->atoms.size()/(v->type_id==LVSId::Dict?2:1);
     if(v->type_id==LVSId::List)if(auto p=clvs_native_list(v))return p->native_values.size();
     if(v->type_id==LVSId::Tuple)if(auto p=clvs_native_tuple(v))return p->native_length;

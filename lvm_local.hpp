@@ -78,9 +78,10 @@ struct RankPipeline {
     uint16_t call_site,input;Bin length_test;int64_t length_bound;
     Cell early_return;bool rank_from_length;int64_t rank_offset;
 };
+struct LongScalarLoop{uint16_t limit_param=UINT16_MAX;int64_t start=0,limit=0,step=0;Bin condition=Bin::Unsupported;};
 struct Code{
     vector<Ins> ins;vector<Type> types;vector<Cell> constants;
-    vector<Site> sites;vector<string> externals;vector<Stride> strides;vector<Scan> scans;vector<CharTable> char_tables;
+    vector<Site> sites;vector<string> externals;vector<LongScalarLoop> long_scalar_loops;vector<Stride> strides;vector<Scan> scans;vector<CharTable> char_tables;
     size_t arity=0;Type result=Type::Any;optional<pair<uint16_t,Type>> direct_unique;bool acyclic=true;optional<RankPipeline> rank_pipeline;
 };
 inline bool int_literal(const N& n,int64_t& x){
@@ -219,6 +220,26 @@ struct Compiler {
         auto limit=expression(y),left=expression(l),right=expression(r),result=expression(ret->a().empty()?nullptr:ret->a()[0]);uint16_t j=static_cast<uint16_t>(code.scans.size());
         code.scans.push_back({counter,limit,left,right,result,step,cond,pred,modulo});Ins ins{Op::ScanReturn,j};ins.line=body->line;emit(ins);return !failed;
     }
+    // A rough dispatch cost hint, never a semantic transformation. Only
+    // raw counted scalar loops with statically known start/stride and a
+    // literal or parameter limit are candidates for the tight typed backend.
+    void remember_long_scalar_loop(const N& n){
+        const auto& a=n->a();if(n->k()!="for"||a.size()!=4||
+          a[0]->k()!="decl"||a[0]->a().size()!=1||a[1]->k()!="bin"||a[1]->a().size()!=2||
+          a[2]->k()!="assign"||a[2]->a().size()!=2)return;
+        auto cond=bin(a[1]->t);if(cond!=Bin::Lt&&cond!=Bin::Le&&cond!=Bin::Gt&&cond!=Bin::Ge)return;
+        auto x=a[1]->a()[0],y=a[1]->a()[1],up=a[2];
+        if(x->k()!="name"||x->t!=a[0]->t||up->a()[0]->k()!="name"||up->a()[0]->t!=x->t)return;
+        LongScalarLoop h;h.condition=cond;
+        if(!int_literal(a[0]->a()[0],h.start)||!int_literal(up->a()[1],h.step)||h.step==INT64_MIN)return;
+        if(up->t=="-=")h.step=-h.step;else if(up->t!="+=")return;
+        if((cond==Bin::Lt||cond==Bin::Le)?h.step<=0:h.step>=0)return;
+        if(!int_literal(y,h.limit)){
+            if(y->k()!="name")return;auto p=find_local(y->t);
+            if(!p||*p>=code.arity||code.types[*p]!=Type::Int)return;h.limit_param=*p;
+        }
+        code.long_scalar_loops.push_back(h);
+    }
     void statement(const N& n){
         if(failed)return;struct LineGuard{int& value;int saved;~LineGuard(){value=saved;}} guard{source_line,source_line};if(n->line)source_line=n->line;auto k=n->k();const auto& a=n->a();
         if(k=="pass")return;
@@ -244,7 +265,7 @@ struct Compiler {
         if(k=="each"){substantive=true;if(!each(n))failed=true;return;}
         if(k=="for"||k=="while"){
             substantive=true;bool f=k=="for";begin();
-            if(f){statement(a[0]);auto counter=find_local(a[0]->t);if(counter&&(stride(n,*counter)||scan(n,*counter))){end();return;}}
+            if(f){statement(a[0]);auto counter=find_local(a[0]->t);if(counter&&(stride(n,*counter)||scan(n,*counter))){end();return;}remember_long_scalar_loop(n);}
             emit({Op::LoopStart});size_t top=code.ins.size(),test=condition(a[f?1:0]);loops.push_back({{}, {}, k});
             block(a[f?3:1]);size_t update=code.ins.size();if(f)statement(a[2]);auto back=jump(Op::Jump);patch(back,top);
             auto done=code.ins.size();patch(test,done);
