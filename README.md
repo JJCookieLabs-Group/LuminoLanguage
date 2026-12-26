@@ -139,3 +139,7 @@ The registry and installation must actually be configured; package availability 
 New `string.smanip.encode(encoding)` method: Base64/Base64url, Hex, UTF-8/16/32, ASCII and Latin-1. See [SMANIP.md](docs/packages/SMANIP.md).
 
 **Syntax convenience (2.4.54):** `function("f",(x))` now accepts a single argument without a trailing comma. The original `(x,)` spelling remains valid; ordinary tuples are unchanged.
+
+---
+
+**Tags:** `lumino` · `programming-language` · `historical` · `package-manager` · `cpp17` · `native-runtime` · `bytecode-vm`
