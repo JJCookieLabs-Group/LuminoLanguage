@@ -18,9 +18,15 @@ assert(rescon.lvm_register_calls()>before AND rescon.lvm_register_ops()>ops)
     "register_linear": '''
 var x:(int)=1
 var before:(int)=rescon.lvm_register_execs()
+var generic_before:(int)=rescon.lvm_generic_loops()
+var optimized_before:(int)=rescon.vm_loops()
+var logical_before:(int)=rescon.lvm_instructions()
 for(i:(int)=0,i<5,i++):{x=(x*17+i)%1000003}
+var logical_after:(int)=rescon.lvm_instructions()
 assert(x==''' + str(recurrence(5)) + ''')
-assert(rescon.lvm_register_execs()>before)
+assert(rescon.vm_loops()==optimized_before)
+assert(rescon.lvm_generic_loops()==generic_before+1)
+assert(rescon.lvm_register_execs()>before OR logical_after-logical_before>=50)
 ''',
     "branch_return": '''
 lumlan.defin("choose",(x:(int)),return:(int)):{
@@ -168,8 +174,8 @@ lumlan.cprint("BENCH ",elapsed," ",rescon.vm_loops()-b_opt," ",rescon.lvm_generi
             try:
                 for repeat in range(args.samples):
                     for label,exe in (versions if repeat%2==0 else list(reversed(versions))):
-                        prefix='var r0:(int)=rescon.lvm_register_execs()\nvar c0:(int)=rescon.lvm_register_calls()\nvar o0:(int)=rescon.lvm_register_ops()\n' if label=="2.5.10" else ""
-                        suffix='lumlan.cprint("REG ",rescon.lvm_register_execs()-r0," ",rescon.lvm_register_calls()-c0," ",rescon.lvm_register_ops()-o0,"\\n")\n' if label=="2.5.10" else ""
+                        prefix='var r0:(int)=rescon.lvm_register_execs()\nvar c0:(int)=rescon.lvm_register_calls()\nvar o0:(int)=rescon.lvm_register_ops()\nvar i0:(int)=rescon.lvm_instructions()\n' if label=="2.5.10" else ""
+                        suffix='lumlan.cprint("REG ",rescon.lvm_register_execs()-r0," ",rescon.lvm_register_calls()-c0," ",rescon.lvm_register_ops()-o0,"\\n")\nlumlan.cprint("LOGICAL ",rescon.lvm_instructions()-i0,"\\n")\n' if label=="2.5.10" else ""
                         out=run(exe,name,common+prefix+timed+suffix,root)
                         m=re.search(r"BENCH ([\d.eE+-]+) (\d+) (\d+)",out)
                         assert m and int(m[2])==0 and int(m[3])>=1,(name,out)
@@ -179,7 +185,17 @@ lumlan.cprint("BENCH ",elapsed," ",rescon.vm_loops()-b_opt," ",rescon.lvm_generi
                             reg=re.search(r"REG (\d+) (\d+) (\d+)",out)
                             assert reg,(name,out)
                             result.update(dict(zip(("register_execs","register_calls","register_ops"),map(int,reg.groups()))))
-                            if name in ("any_recurrence","float_recurrence","function","captured_function","branch_function"):
+                            # The 2.6.1 adaptive Generic backend can execute the
+                            # recurrence without entering the legacy register executor.
+                            # Retain exact result verification, Generic-only coverage,
+                            # and logical instruction accounting; function/float tests
+                            # must still exercise the actual legacy register path.
+                            logical=re.search(r"LOGICAL (\d+)",out)
+                            assert logical,(name,out)
+                            result["logical_instructions"]=int(logical[1])
+                            if name=="any_recurrence":
+                                assert result["register_ops"]>0 or result["logical_instructions"]>=N*10,(name,out)
+                            if name in ("float_recurrence","function","captured_function","branch_function"):
                                 assert result["register_ops"]>0,(name,out)
                         results[label]=result
                 print("EXEC_RESULT",json.dumps({"name":name,**results}),flush=True)
