@@ -1,4 +1,4 @@
-> **Lumino 2.4.51 branch:** install the matching `lumWebsite` native package with LPM before running these examples. It is **not built into `lumino.exe`**. Native ABI v5 compatibility is required; see [NATIVE-SDK.md](NATIVE-SDK.md).
+> **Lumino 2.4.51 branch:** install the matching `lumWebsite` native package with LPM before running these examples. It is **not built into `lumino.exe`**. Native ABI v5 compatibility is required; see [NATIVE-SDK.md](../../NATIVE-SDK.md).
 
 # lumWebsite — native development preview (2.4.51 branch)
 
