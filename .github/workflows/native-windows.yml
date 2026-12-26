@@ -41,6 +41,8 @@ on:
       - 'tests/test_lpr_routing.py'
       - 'tests/test_lpr_versions.cpp'
       - 'tests/test_runtime_contract260.py'
+      - 'tests/test_module_cli.py'
+      - 'tests/module_cli_native.cpp'
       - 'tests/test_lvm_local.py'
       - 'lpm_paths.hpp'
       - 'tests/lpm-test.cmake'
@@ -126,6 +128,11 @@ jobs:
         run: |
           python tests/test_console_alpha2.py dist/lumino.exe
           if ($LASTEXITCODE -ne 0) { throw 'Console tests failed' }
+      - name: Test module CLI with native and source modules
+        shell: pwsh
+        run: |
+          python tests/test_module_cli.py dist/lumino.exe build/nativecli.dll
+          if ($LASTEXITCODE -ne 0) { throw 'Module CLI tests failed' }
       - name: Test thin VS Code manifest
         shell: pwsh
         run: node scripts/test_vscode_single_file.js
