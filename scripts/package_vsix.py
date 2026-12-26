@@ -22,8 +22,11 @@ def validate(out):
         assert identity is not None
         assert identity.attrib['Version']==meta['version'] and identity.attrib['Id']==meta['name']
         assert identity.attrib['Publisher']==meta['publisher']
+        gallery=ET.fromstring(z.read('extension.vsixmanifest')).find('.//v:GalleryFlags',ns)
+        assert gallery is not None and gallery.text=='Public'
+        assert not any(x.attrib.get('Id')=='Microsoft.VisualStudio.Code.PreRelease' and x.attrib.get('Value','').lower()=='true' for x in ET.fromstring(z.read('extension.vsixmanifest')).iter())
         assert re.fullmatch(r'\d+\.\d+\.\d+',meta['version'])
-        assert meta.get('main')=='./extension.js' and meta.get('preview') is True
+        assert meta.get('main')=='./extension.js' and meta.get('preview') is False
         assert set(meta['activationEvents'])=={'onLanguage:lumino','onDebugResolve:lumino','onDebug:lumino','onCommand:lumino.runFile'}
         assert 'luminoRuntimeVersion' not in meta
         c=meta['contributes']

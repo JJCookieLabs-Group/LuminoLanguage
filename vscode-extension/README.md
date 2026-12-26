@@ -1,4 +1,4 @@
-# Lumino Language 2.6.0 (preview)
+# Lumino Language 2.6.0
 
 A small, platform-neutral Visual Studio Code extension for `.lmno` files:
 

@@ -27,6 +27,7 @@ if(process.platform!=='win32'){
 }
 // The thin extension exposes only the Run command, not task providers.
 const meta=require('../vscode-extension/package.json');
+assert.equal(meta.preview,false);
 assert.deepEqual(Object.keys(meta.contributes.configuration.properties),['lumino.executablePath']);
 for(const obsolete of ['keybindings','snippets'])assert.equal(meta.contributes[obsolete],undefined);
 assert.equal(meta.contributes.commands.length,1);

@@ -1,4 +1,4 @@
-## 2.6.0 — thin language/run/debugger extension (preview)
+## 2.6.0 — stable language/run/debugger extension
 
 - Add the ▶ Run Lumino File button and interactive terminal for saved .lmno files.
 
