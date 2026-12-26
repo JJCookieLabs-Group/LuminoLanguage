@@ -1,0 +1,35 @@
+addm //Console,math//
+#[Console,math]#.init()
+function prime(n:(int);return:(bool)):{
+    if(n<2):{return FALSE}
+    if(n==2):{return TRUE}
+    if(n%2==0):{return FALSE}
+    var limit:(int)=math.isqrt(n)
+    for(var i:(int)=3,i<=limit,i+=2):{
+        if(n%i==0):{return FALSE}
+    }
+    return TRUE
+}
+assert(prime(104729) AND NOT prime(104725) AND prime(2) AND NOT prime(1))
+function search(n:(any),stop:(int);return:(int)):{
+    for(var i:(int)=1,i<=stop,i++):{
+        if(i*3>=n):{return i}
+    }
+    return -1
+}
+assert(search(10,10)==4 AND search(9.5,10)==4 AND search(100,10)==-1)
+function search_div(n:(int),bound:(int),step:(int);return:(int)):{
+    for(var i:(int)=3,i<=bound,i+=step):{
+        if(n%i==0):{return i}
+    }
+    return -1
+}
+assert(search_div(49,7,2)==7 AND search_div(104729,323,2)==-1)
+function overflow_return(;return:(int)):{
+    for(var i:(int)=9223372036854775806,i<=9223372036854775807,i++):{
+        if(i*2>18446744073709551613):{return i}
+    }
+    return -1
+}
+assert(overflow_return()==9223372036854775807)
+Console.println("PHASE6E_FRAME_SEARCH_OK")

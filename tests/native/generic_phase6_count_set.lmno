@@ -1,0 +1,49 @@
+addm //Console,rescon//
+#[Console,rescon]#.init()
+function count_chars(s:(string);return:(int)):{
+    var needles:(set)=set("aeé中🙂")
+    var n:(int)=0
+    for(c:(char) in s):{if(c in needles):{n++}}
+    return n
+}
+assert(count_chars("aé中🙂xyz")==4 AND count_chars("")==0)
+function count_non(s:(string);return:(int)):{
+    var needles:(set)=set("ab")
+    var n:(int)=0
+    for(c:(char) in s):{if(c NOT in needles):{n+=2}}
+    return n
+}
+assert(count_non("axby中")==6)
+function wide_count(s:(string);return:(int)):{
+    var n:(int)=9223372036854775806
+    for(c:(char) in s):{if(c in "a"):{n++}}
+    return n
+}
+assert(wide_count("aaaa")==9223372036854775810)
+function make_chars(s:(string);return:(set)):{
+    var r:(set)=set(s)
+    var length:(int)=r.len()
+    return r
+}
+var first:(set)=make_chars("abca")
+first.add("z")
+var second:(set)=make_chars("abca")
+assert(first.len()==4 AND second.len()==3 AND NOT ("z" in second))
+for(v:(char) in second):{var x:(string)=v x+="!"}
+assert(second==set("abc"))
+function make_set(items:(any);return:(set)):{
+    var r:(set)=set(items)
+    var length:(int)=r.len()
+    return r
+}
+list a=[3,1,3,2]
+var u:(set)=make_set(a)
+a.append(9)
+assert(u==set([3,1,2]))
+var other:(set)=make_set(u)
+other.add(8)
+assert(NOT (8 in u) AND 8 in other)
+assert(make_set([1,"a",TRUE,1])==set([1,"a",TRUE]))
+rescon.gc_collect()
+assert(count_chars("aa🙂")==3)
+Console.println("PHASE6F_COUNT_SET_OK")

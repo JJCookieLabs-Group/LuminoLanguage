@@ -1,0 +1,22 @@
+addm //Console//
+Console.init()
+var sum:(int)=0
+for(var i:(int)=1000,i>=0,i-=2):{sum+=i}
+assert(sum==250500)
+var n:(int)=0
+for(var i:(int)=-10,i<10,i+=2):{n+=i}
+assert(n==-10)
+var fixed:(int)=7
+var count:(int)=0
+for(var i:(int)=3,i<=13,i+=2):{count+=fixed}
+assert(count==42)
+var wide:(int)=9223372036854775806
+for(var i:(int)=0,i<4,i++):{wide+=i}
+assert(wide==9223372036854775812)
+var edge:(int)=0
+for(var i:(int)=9223372036854775806,i<=9223372036854775807,i++):{edge+=1}
+assert(edge==2)
+var dec:(int)=0
+for(var i:(int)=8,i>0,i+=-3):{dec+=i}
+assert(dec==15)
+Console.println("PHASE6D_ACCUMULATE_OK")

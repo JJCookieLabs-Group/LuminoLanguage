@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          ref: 88a75e30cb153f59a675548749a41e77a53a2cdc
+          ref: fe87963721dc52bfb0b86c364e651640ad0986ee
           path: baseline
       - name: Linux dependencies
         if: runner.os == 'Linux'
@@ -52,6 +52,7 @@ jobs:
           cmake --build baseline/build --target lumino --parallel 1
           python3 tests/benchmarks/compare_generic261.py baseline/build/lumino build/lumino generic261-results --samples 5
           python3 tests/benchmarks/benchmark_control_flow.py baseline/build/lumino build/lumino --samples 5 --out generic261-results/control-flow.json --cases-dir generic261-results/control-flow-cases
+          python3 tests/test_generic_frame_errors.py baseline/build/lumino build/lumino
       - name: Windows build, full suite and phase benchmark
         if: runner.os == 'Windows'
         shell: msys2 {0}
@@ -64,6 +65,7 @@ jobs:
           cmake --build baseline/build --target lumino --parallel 1
           PYTHONUTF8=1 python tests/benchmarks/compare_generic261.py baseline/build/lumino.exe build/lumino.exe generic261-results --samples 5
           PYTHONUTF8=1 python tests/benchmarks/benchmark_control_flow.py baseline/build/lumino.exe build/lumino.exe --samples 5 --out generic261-results/control-flow.json --cases-dir generic261-results/control-flow-cases
+          PYTHONUTF8=1 python tests/test_generic_frame_errors.py baseline/build/lumino.exe build/lumino.exe
       - uses: actions/upload-artifact@v4
         if: always()
         with:

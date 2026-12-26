@@ -435,14 +435,14 @@ struct Runtime{CallFramePool call_frames;CallFrameStorage* active_call_frame=nul
     ~Runtime(){tasks.reset();if(lvs_gc_enabled&&(root||!modules.empty())){root.reset();modules.clear();try{gc_collect();}catch(...){}}}
     void begin_worker(const fs::path& s,const fs::path& b,bool typed){
         vm_enabled=typed;source=s;base=b;resources=rescon_impl::Controller{};
-        active_bindings=nullptr;active_call_frame=nullptr;call_frames.available.clear();generic_flow_cache.clear();generic_flow_clock=0;line=0;
+        active_bindings=nullptr;active_call_frame=nullptr;call_frames.available.clear();generic_flow_cache.clear();generic_flow_clock=0;generic_frame_cache.clear();generic_ascii_chars.fill({});line=0;
         lvm_slot_hits=lvm_slot_misses=lvm_register_execs=lvm_register_calls=lvm_register_ops=0;
         vm_loops=lvm_instructions=lvm_generic_loops=lvm_fast_calls=lvm_tight_loops=0;lvm_local_calls=lvm_local_ops=lvm_local_call_loops=0;
         lvs_gc_enabled=!clvs_external_native;root=scope();builtins(root);
     }
     void end_worker() noexcept {
         tasks.reset();root.reset();modules.clear();loading.clear();extensions.clear();
-        active_bindings=nullptr;active_call_frame=nullptr;call_frames.available.clear();generic_flow_cache.clear();generic_flow_clock=0;source.clear();base.clear();line=0;
+        active_bindings=nullptr;active_call_frame=nullptr;call_frames.available.clear();generic_flow_cache.clear();generic_flow_clock=0;generic_frame_cache.clear();generic_ascii_chars.fill({});source.clear();base.clear();line=0;
         lvm_slot_hits=lvm_slot_misses=lvm_register_execs=lvm_register_calls=lvm_register_ops=0;
         vm_loops=lvm_instructions=lvm_generic_loops=lvm_fast_calls=lvm_tight_loops=0;lvm_local_calls=lvm_local_ops=lvm_local_call_loops=0;
         if(lvs_gc_enabled)try{gc_collect();}catch(...){}
@@ -494,6 +494,7 @@ S virtual_scope(V f,const A& args){
     }return s;
 }
 [[gnu::noinline]] V pooled_ordinary_call(const V& f,std::span<const V> args){
+    if(!vm_enabled){V quick;if(try_generic_frame(f,args,quick))return quick;}
     const auto& def=f->bytecode();CallFrameLease lease(call_frames,active_call_frame,f->scope());
     auto s=lease.frame->scope;const auto& ps=def->params;
     if(args.size()>ps.size())throw Error("too many arguments");
@@ -1145,6 +1146,26 @@ struct RegisterValue {
 // Guarded generic superinstruction. The actual iteration is preserved; only
 // repeated lexical lookup, boxing and opcode dispatch are removed. A failed
 // guard or overflow resumes the boxed interpreter at an iteration boundary.
+struct GenericAccumulateOutcome {int64_t index,sum;uint64_t completed;bool done;};
+template<lvm::ScalarOp Compare,bool IndexValue>
+#if defined(__GNUC__) && !defined(__clang__)
+__attribute__((optimize("O3")))
+#endif
+[[gnu::noinline]] static GenericAccumulateOutcome generic_accumulate_hot(int64_t x,int64_t sum,int64_t bound,int64_t step,int64_t rhs){
+    using B=lvm::ScalarOp;uint64_t completed=0;
+    while(Compare==B::Lt?x<bound:Compare==B::Le?x<=bound:Compare==B::Gt?x>bound:x>=bound){
+        int64_t next,next_sum;
+#if defined(__GNUC__) || defined(__clang__)
+        if(__builtin_add_overflow(x,step,&next)||__builtin_add_overflow(sum,IndexValue?x:rhs,&next_sum))
+            return {x,sum,completed,false};
+#else
+        if(!scalar_int(B::Add,x,step,next)||!scalar_int(B::Add,sum,IndexValue?x:rhs,next_sum))
+            return {x,sum,completed,false};
+#endif
+        x=next;sum=next_sum;++completed;
+    }
+    return {x,sum,completed,true};
+}
 [[gnu::noinline,gnu::cold]] bool generic_counted_loop(const lvm::Instruction& inst,const S& s,bool is_for){
     using O=lvm::Op;using B=lvm::ScalarOp;
     if(task_control::current||clvs_external_native||lumino_debug::active())return false;
@@ -1184,6 +1205,16 @@ struct RegisterValue {
         if(is_for)store_register(b[1],*acc,RegisterValue::integer(a));
         store_register(u[1],*index,RegisterValue::integer(x));
     };
+    if(is_for&&b[1].scalar==B::Add&&(u[1].scalar==B::Add||step!=INT64_MIN)&&
+       (c[2].scalar==B::Lt||c[2].scalar==B::Le||c[2].scalar==B::Gt||c[2].scalar==B::Ge)){
+        const auto delta=u[1].scalar==B::Add?step:-step;
+        GenericAccumulateOutcome out;
+        auto run=[&]<B C>(){return rhs_b==index?generic_accumulate_hot<C,true>(x,a,bound,delta,rhs):generic_accumulate_hot<C,false>(x,a,bound,delta,rhs);};
+        switch(c[2].scalar){case B::Lt:out=run.template operator()<B::Lt>();break;case B::Le:out=run.template operator()<B::Le>();break;case B::Gt:out=run.template operator()<B::Gt>();break;default:out=run.template operator()<B::Ge>();break;}
+        x=out.index;a=out.sum;changed=out.completed!=0;lvm_instructions+=out.completed*7;
+        if(!out.done){flush();return false;}
+        lvm_instructions+=3;if(c[2].line)line=c[2].line;flush();return true;
+    }
     auto test=[&]{
         switch(c[2].scalar){
         case B::Eq:return x==bound;case B::Ne:return x!=bound;case B::Lt:return x<bound;
@@ -1300,6 +1331,8 @@ struct RegisterValue {
     return true;
 }
 #include "lvm_generic_flow.inc"
+#include "lvm_generic_frame.inc"
+#include "lvm_generic_search.inc"
 [[gnu::noinline]] void frame_declare_register(ReusableBodyFrame& frame,const lvm::Instruction& i,RegisterValue value){
     const auto type=dtype(i.names);bool constant=has(i.names,"const");
     if(frame.scope->data.count(i.t))throw Error("already declared: "+i.t);
@@ -1752,7 +1785,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
                 else while(condition(i.blocks[0],s)){if(loop(i.blocks[1],reuse?s:scope(s),"while",reuse)=="break")break;lumino_debug::statement(i.line,s);}
             }else{
                 auto q=scope(s);execute_statement(i.blocks[0],q);
-                if(!vm_enabled&&(generic_counted_loop(i,q,true)||generic_flow_loop(p,i,q))) [[unlikely]] {q->cleanup();break;}
+                if(!vm_enabled&&(generic_counted_loop(i,q,true)||generic_search_loop(i,q)||generic_flow_loop(p,i,q))) [[unlikely]] {q->cleanup();break;}
                 bool reuse=lvm::scope_free(i.blocks[3]);
                 {
                     SlotCacheGuard guard(active_bindings,q,i.blocks[1],reuse&&lvm::foreach_scope_reusable(i.blocks[1])&&lvm::foreach_scope_reusable(i.blocks[2])&&lvm::foreach_scope_reusable(i.blocks[3]));
