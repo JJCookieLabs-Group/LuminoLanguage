@@ -1,0 +1,11 @@
+name: LPM version routing
+on: [push, workflow_dispatch]
+jobs:
+  routing:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y libboost-dev libcurl4-openssl-dev libssl-dev ninja-build
+      - run: g++ -std=c++17 -O2 tests/test_lpr_versions.cpp -o /tmp/test_routes && /tmp/test_routes
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 2 --target lpm
+      - run: python3 tests/test_lpr_routing.py build/lpm
