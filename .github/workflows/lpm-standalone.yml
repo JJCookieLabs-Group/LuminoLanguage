@@ -1,0 +1,125 @@
+name: LPM 0.3.1 independent updater
+on:
+  push:
+    branches: [lpm-independent-0.3.1]
+    paths:
+      - lpm.cpp
+      - scripts/install-lpm.ps1
+      - tests/test_lpm_standalone.py
+      - tests/test_lpm_installer.ps1
+      - .github/workflows/lpm-standalone.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-boost
+      - name: Build standalone LPM
+        shell: msys2 {0}
+        run: g++ -std=c++23 -O2 -static lpm.cpp -o lpm.exe -lwinhttp -lbcrypt
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumino-2.6.2-windows-x64
+          run-id: 52003351362
+          github-token: ${{ github.token }}
+          path: candidate-artifact
+      - name: Retrieve unchanged stable and candidate runtime fixtures
+        shell: pwsh
+        run: |
+          $base='https://raw.githubusercontent.com/JJCookieLabs-Group/LuminoLanguage/316d7f688ef465c206bad6e2eabdffdaeddb8422/downloads'
+          Invoke-WebRequest -UseBasicParsing "$base/lumino-runtime-windows-x64.zip" -OutFile stable.zip
+          $expected=(Invoke-WebRequest -UseBasicParsing "$base/lumino-runtime-windows-x64.zip.sha256").Content.Trim().Split(' ')[0]
+          if ((Get-FileHash stable.zip -Algorithm SHA256).Hash -ine $expected) { throw 'Stable archive checksum mismatch' }
+          Expand-Archive stable.zip stable
+          $zip=Get-ChildItem candidate-artifact -Recurse -Filter 'lumino-2.6.2-windows-x64.zip' | Select-Object -First 1
+          if (!$zip) { throw 'Candidate runtime archive missing' }
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath candidate
+      - name: Verify same LPM detects and routes both real runtimes
+        shell: pwsh
+        run: |
+          $stable=Get-ChildItem stable -Recurse -Filter lumino.exe | Select-Object -First 1
+          $candidate=Get-ChildItem candidate -Recurse -Filter lumino.exe | Select-Object -First 1
+          python tests/test_lpm_standalone.py lpm.exe $stable.FullName $candidate.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'LPM routing failed' }
+          & tests/test_lpm_installer.ps1 -NewLpm (Resolve-Path lpm.exe).Path -RuntimeRoot $stable.DirectoryName
+          & tests/test_lpm_installer.ps1 -NewLpm (Resolve-Path lpm.exe).Path -RuntimeRoot $candidate.DirectoryName
+          $sha=(Get-FileHash lpm.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$sha  lpm.exe" | Set-Content -Encoding ASCII lpm.exe.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LPM-0.3.1-windows-x64
+          path: |
+            lpm.exe
+            lpm.exe.sha256
+            scripts/install-lpm.ps1
+          if-no-files-found: error
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y libboost-dev libcurl4-openssl-dev libssl-dev
+      - name: Build independent LPM
+        run: g++ -std=c++23 -O2 lpm.cpp -o lpm -lcurl -lssl -lcrypto -pthread
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumino-2.6.2-linux-x64
+          run-id: 52003351362
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Detect actual 2.6.2 runtime and refuse absent runtime
+        run: |
+          ./lpm --version
+          if ./lpm --runtime-version; then exit 1; fi
+          runtime=$(find candidate -type f -name lumino | head -1)
+          test -n "$runtime"
+          chmod +x "$runtime"
+          cp lpm "$(dirname "$runtime")/lpm"
+          chmod +x "$(dirname "$runtime")/lpm"
+          test "$("$(dirname "$runtime")/lpm" --runtime-version)" = 2.6.2
+          LUMINO_HOME="$(mktemp -d)" python tests/test_lpr_routing.py "$(dirname "$runtime")/lpm"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LPM-0.3.1-linux-x64
+          path: lpm
+          if-no-files-found: error
+  publish:
+    needs: [windows, linux]
+    if: github.ref == 'refs/heads/lpm-independent-0.3.1'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: lpm-independent-0.3.1
+      - uses: actions/download-artifact@v4
+        with:
+          name: LPM-0.3.1-windows-x64
+          path: published
+      - name: Publish only independently tested LPM executable and checksum
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cd published
+          tr -d '\r' < lpm.exe.sha256 > verified.sha256
+          sha256sum -c verified.sha256
+          cd ..
+          mkdir -p downloads
+          cp published/lpm.exe downloads/lpm.exe
+          cp published/verified.sha256 downloads/lpm.exe.sha256
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add downloads/lpm.exe downloads/lpm.exe.sha256
+          git diff --cached --quiet && exit 0
+          git commit -m 'Publish tested standalone LPM 0.3.1'
+          git push origin HEAD:lpm-independent-0.3.1

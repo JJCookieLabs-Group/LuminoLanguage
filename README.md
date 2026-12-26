@@ -1,3 +1,13 @@
+# LPM 0.3.1 | Independent package manager
+
+> Independent LPM distribution for existing Lumino 2.6.x installations. The Lumino engine source is unchanged.
+
+[Install/update LPM only](docs/LPM-STANDALONE.md) · [LPR package registry](https://github.com/LuminoLanguage/LuminoPackageRegistry)
+
+**Tags:** lumino, lpm, package-manager, windows, standalone, version-routing
+
+---
+
 <p align="center"><img src="vscode-extension/images/logo.png" alt="Lumino logo" width="100"></p>
 
 # Lumino — 2.6.2
