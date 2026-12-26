@@ -74,4 +74,4 @@ var pair:(tuple)="(1,2)".tuple()
 
 ## String manipulation module
 
-Import `addm //smanip//` and call `smanip.init()` to use `value.smanip.method(...)`. See [SMANIP.md](SMANIP.md) for all methods, conversions and compatibility notes.
+Import `addm //smanip//` and call `smanip.init()` to use `value.smanip.method(...)`. See [SMANIP.md](docs/packages/SMANIP.md) for all methods, conversions and compatibility notes.
