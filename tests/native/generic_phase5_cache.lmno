@@ -1,0 +1,55 @@
+addm //Console,rescon//
+#[Console,rescon]#.init()
+var global_total:(any)=3
+function calc(n:(any);return:(int)):{
+    var local:(int)=0
+    for(var i:(int)=0,i<n,i++):{
+        if(i%2==0 OR i%3==0):{local+=i}
+        else():{local--}
+    }
+    return local
+}
+assert(calc(10)==29)
+assert(calc(3.0)==1)
+assert(calc(7)==13)
+rescon.gc_collect()
+assert(calc(10)==29)
+function update(n:(int);return:(any)):{
+    for(var i:(int)=0,i<n,i++):{
+        if(i%2==0):{global_total+=2}
+        else():{global_total++}
+    }
+    return global_total
+}
+assert(update(4)==9)
+global_total=2.5
+assert(update(4)==8.5)
+global_total=0
+assert(update(4)==6)
+function early(n:(int);return:(int)):{
+    for(var i:(int)=0,i<n,i++):{
+        if(i>2):{return i}
+    }
+    return -1
+}
+assert(early(8)==3 AND early(2)==-1 AND early(9)==3)
+var ok:(int)=0
+for(var t:(int)=0,t<100,t++):{if(calc(10)==29 AND early(9)==3):{ok++}}
+assert(ok==100)
+function factory(seed:(int);return:(any)):{
+    var state:(int)=seed
+    function next(n:(int);return:(int)):{
+        for(var i:(int)=0,i<n,i++):{
+            if(i%2==0):{state+=2}
+            else():{state++}
+        }
+        return state
+    }
+    return next
+}
+var a:(any)=factory(3)
+var b:(any)=factory(100)
+assert(a(3)==8 AND b(3)==105 AND a(2)==11)
+rescon.gc_collect()
+assert(b(2)==108 AND a(4)==17)
+Console.println("PHASE5F_CACHE_OK")

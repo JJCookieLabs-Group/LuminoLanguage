@@ -435,14 +435,14 @@ struct Runtime{CallFramePool call_frames;CallFrameStorage* active_call_frame=nul
     ~Runtime(){tasks.reset();if(lvs_gc_enabled&&(root||!modules.empty())){root.reset();modules.clear();try{gc_collect();}catch(...){}}}
     void begin_worker(const fs::path& s,const fs::path& b,bool typed){
         vm_enabled=typed;source=s;base=b;resources=rescon_impl::Controller{};
-        active_bindings=nullptr;active_call_frame=nullptr;call_frames.available.clear();line=0;
+        active_bindings=nullptr;active_call_frame=nullptr;call_frames.available.clear();generic_flow_cache.clear();generic_flow_clock=0;line=0;
         lvm_slot_hits=lvm_slot_misses=lvm_register_execs=lvm_register_calls=lvm_register_ops=0;
         vm_loops=lvm_instructions=lvm_generic_loops=lvm_fast_calls=lvm_tight_loops=0;lvm_local_calls=lvm_local_ops=lvm_local_call_loops=0;
         lvs_gc_enabled=!clvs_external_native;root=scope();builtins(root);
     }
     void end_worker() noexcept {
         tasks.reset();root.reset();modules.clear();loading.clear();extensions.clear();
-        active_bindings=nullptr;active_call_frame=nullptr;call_frames.available.clear();source.clear();base.clear();line=0;
+        active_bindings=nullptr;active_call_frame=nullptr;call_frames.available.clear();generic_flow_cache.clear();generic_flow_clock=0;source.clear();base.clear();line=0;
         lvm_slot_hits=lvm_slot_misses=lvm_register_execs=lvm_register_calls=lvm_register_ops=0;
         vm_loops=lvm_instructions=lvm_generic_loops=lvm_fast_calls=lvm_tight_loops=0;lvm_local_calls=lvm_local_ops=lvm_local_call_loops=0;
         if(lvs_gc_enabled)try{gc_collect();}catch(...){}
@@ -1202,6 +1202,104 @@ struct RegisterValue {
     lvm_instructions+=3;if(c[2].line)line=c[2].line;
     flush();return true;
 }
+// Adaptive Generic foreach kernels: test the actual runtime collection
+// representation and lexical bindings, not declared static types or typed VM
+// recipes. The guards are conservative; all other cases use normal bytecode.
+[[gnu::noinline,gnu::cold]] bool generic_each_adaptive(const lvm::Instruction& inst,const S& s,const V& source,const string& type){
+    using O=lvm::Op;using B=lvm::ScalarOp;
+    if(task_control::current||clvs_external_native||lumino_debug::active())return false;
+    const auto& body=inst.blocks[1]->ins;
+    auto lookup=[&](const string& name)->Binding*{
+        if(name==inst.t)return nullptr; // loop declaration shadows lexical bindings
+        for(auto q=s;q;q=q->parent()){
+            if(q->resolver)return nullptr;
+            auto it=q->data.find(name);if(it!=q->data.end())return &it->second;
+        }return nullptr;
+    };
+    // A single builtin append on packed integer sequences: maintain the
+    // iteration snapshot, including source/destination aliases and COW.
+    if(clvs_hash_enabled()&&(type=="int"||type=="any")&&body.size()==2&&
+       body[0].op==O::Call&&body[1].op==O::Pop&&body[0].site){
+        const auto& site=*body[0].site;
+        if(site.kind==lvm::CallSite::Member&&!site.direct_attr&&site.name=="append"&&site.receiver&&
+           site.receiver->ins.size()==1&&site.receiver->ins[0].op==O::Load&&site.args.size()==1&&
+           !site.args[0].named&&site.args[0].code&&site.args[0].code->ins.size()==1&&
+           site.args[0].code->ins[0].op==O::Load&&site.args[0].code->ins[0].t==inst.t){
+            auto* dst=lookup(site.receiver->ins[0].t);
+            if(dst&&dst->v&&dst->v->type_id==LVSId::List){
+                const auto& v=dst->v;auto typed=dynamic_cast<const LVSTypedList*>(v.get());
+                if(auto packed=clvs_native_list(v);packed&&(!typed||typed->element_type=="int"||typed->element_type=="any")){
+                    const CLVSIntBuffer* buf=nullptr;
+                    if(source->type_id==LVSId::List){if(auto p=clvs_native_list(source))buf=&p->native_values;}
+                    if(source->type_id==LVSId::Tuple){if(auto p=clvs_native_tuple(source))buf=&p->native_values;}
+                    if(buf){
+                        CLVSIntBuffer snapshot=*buf;
+                        for(size_t j=0;j<snapshot.size();++j){packed->native_values.push_back(snapshot.get(j));lvm_instructions+=4;}
+                        return true;
+                    }
+                    if(source->type_id==LVSId::Set)if(auto p=clvs_packed_set(source)){
+                        auto keys=p->copy_keys();for(auto key:keys){packed->native_values.push_back(key);lvm_instructions+=4;}return true;
+                    }
+                }
+            }
+        }
+    }
+    // A string membership conditional followed by one scalar update. Resolve
+    // target once, prove it cannot be modified by the body, iterate every
+    // UTF-8 group and apply the actual checked increment/decrement.
+    if(source->type_id!=LVSId::String||
+       (type!="char"&&type!="string"&&type!="str"&&type!="any")||
+       body.size()!=1||body[0].op!=O::IfBlock||body[0].blocks.size()!=2||
+       !body[0].blocks[0]||!body[0].blocks[1])return false;
+    const auto& test=body[0].blocks[0]->ins;const auto& action=body[0].blocks[1]->ins;
+    if(test.size()!=3||test[0].op!=O::Load||test[0].t!=inst.t||
+       test[2].op!=O::Binary||(test[2].t!="in"&&test[2].t!="NOT in")||
+       action.size()!=2||action[0].op!=O::Const||!action[0].constant||
+       action[0].constant->type_id!=LVSId::SmallInt||action[1].op!=O::CompoundName||
+       (action[1].scalar!=B::Add&&action[1].scalar!=B::Sub))return false;
+    auto* dst=lookup(action[1].t);if(!dst||dst->constant||!dst->v||
+       dst->v->type_id!=LVSId::SmallInt||(dst->type!="int"&&dst->type!="any"))return false;
+    V target;
+    if(test[1].op==O::Const)target=test[1].constant;
+    else if(test[1].op==O::Load){auto* p=lookup(test[1].t);if(p&&p!=dst)target=p->v;}
+    if(!target)return false;
+    int64_t total=dst->v->small_value(),step=action[0].constant->small_value(),delta,worst;
+    const auto& input=source->sread();
+    // Bound the maximum possible update before starting: on potential overflow
+    // use the ordinary generic interpreter to retain exact BigInt behavior.
+    if(input.size()>uint64_t(INT64_MAX)||!scalar_int(B::Mul,step,static_cast<int64_t>(input.size()),delta)||
+       !scalar_int(action[1].scalar,total,delta,worst))return false;
+    std::array<unsigned char,256> ascii{};
+    vector<std::string_view> multi;
+    bool string_target=target->type_id==LVSId::String;
+    if(string_target){
+        for(unsigned char c:target->sread())ascii[c]=1;
+    }else if(target->type_id==LVSId::Set&&!clvs_packed_set(target)&&!clvs_frozen_flat(target)){
+        auto items=clvs_sequence(target);
+        for(const auto& item:items){
+            if(item->type_id!=LVSId::String)return false;
+            const auto& v=item->sread();
+            if(v.size()==1)ascii[static_cast<unsigned char>(v[0])]=1;else multi.emplace_back(v);
+        }
+    }else return false;
+    bool positive=test[2].t=="in",changed=false;
+    for(size_t i=0;i<input.size();){
+        size_t j=i+1;while(j<input.size()&&(static_cast<unsigned char>(input[j])&0xc0)==0x80)++j;
+        const auto group=std::string_view(input).substr(i,j-i);
+        bool has=j==i+1?ascii[static_cast<unsigned char>(input[i])]!=0:
+            string_target?target->sread().find(group)!=string::npos:std::find(multi.begin(),multi.end(),group)!=multi.end();
+        lvm_instructions+=4;
+        if(has==positive){
+            // Overflow is impossible given the maximum-update proof.
+            total=action[1].scalar==B::Add?total+step:total-step;
+            changed=true;lvm_instructions+=2;
+        }
+        i=j;
+    }
+    if(changed)store_register(action[1],*dst,RegisterValue::integer(total));
+    return true;
+}
+#include "lvm_generic_flow.inc"
 [[gnu::noinline]] void frame_declare_register(ReusableBodyFrame& frame,const lvm::Instruction& i,RegisterValue value){
     const auto type=dtype(i.names);bool constant=has(i.names,"const");
     if(frame.scope->data.count(i.t))throw Error("already declared: "+i.t);
@@ -1647,14 +1745,14 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
             if(vm_enabled&&!lumino_debug::active()&&i.typed_recipe&&clvs_compact::try_loop(i.typed_recipe,s)){++vm_loops;break;}
             ++lvm_generic_loops;
             if(i.op==O::While){
-                if(!vm_enabled&&generic_counted_loop(i,s,false)) [[unlikely]] break;
+                if(!vm_enabled&&(generic_counted_loop(i,s,false)||generic_flow_loop(p,i,s))) [[unlikely]] break;
                 bool reuse=lvm::scope_free(i.blocks[1]);
                 SlotCacheGuard guard(active_bindings,s,i.blocks[0],reuse&&lvm::foreach_scope_reusable(i.blocks[0])&&lvm::foreach_scope_reusable(i.blocks[1]));
                 if(!reuse&&!clvs_external_native&&!lumino_debug::active()&&reusable_flat_frame(i.blocks[1])) [[unlikely]] {reusable_while(i,s);}
                 else while(condition(i.blocks[0],s)){if(loop(i.blocks[1],reuse?s:scope(s),"while",reuse)=="break")break;lumino_debug::statement(i.line,s);}
             }else{
                 auto q=scope(s);execute_statement(i.blocks[0],q);
-                if(!vm_enabled&&generic_counted_loop(i,q,true)) [[unlikely]] {q->cleanup();break;}
+                if(!vm_enabled&&(generic_counted_loop(i,q,true)||generic_flow_loop(p,i,q))) [[unlikely]] {q->cleanup();break;}
                 bool reuse=lvm::scope_free(i.blocks[3]);
                 {
                     SlotCacheGuard guard(active_bindings,q,i.blocks[1],reuse&&lvm::foreach_scope_reusable(i.blocks[1])&&lvm::foreach_scope_reusable(i.blocks[2])&&lvm::foreach_scope_reusable(i.blocks[3]));
@@ -1725,6 +1823,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
             ++lvm_generic_loops;
             auto source=execute(i.blocks[0],s);
             auto type=dtype(i.names);
+            if(!vm_enabled&&generic_each_adaptive(i,s,source,type)) [[unlikely]] break;
             bool reusable=lvm::foreach_scope_reusable(i.blocks[1]);
             if(reusable&&!clvs_external_native&&!lumino_debug::active()&&source->type_id==LVSId::String&&
                 (type=="char"||type=="string"||type=="str"||type=="any")) [[unlikely]] {

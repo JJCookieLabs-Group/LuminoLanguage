@@ -1,0 +1,42 @@
+addm //Console//
+Console.init()
+list src:(int)=[1,2,3]
+list dst:(int)=[]
+for(v:(int) in src):{dst.append(v)}
+assert(dst==[1,2,3])
+for(v:(int) in src):{src.append(v)}
+assert(src==[1,2,3,1,2,3])
+var alias:(lst)=dst
+for(v:(any) in alias):{dst.append(v)}
+assert(dst==[1,2,3,1,2,3])
+tuple t:(int)=(4,5,6)
+for(v:(int) in t):{dst.append(v)}
+assert(dst==[1,2,3,1,2,3,4,5,6])
+var unique:(set)=set([7,9,7,8])
+for(v:(int) in unique):{dst.append(v)}
+assert(dst==[1,2,3,1,2,3,4,5,6,7,9,8])
+var n:(int)=0
+var letters:(string)="Aé中🙂Bé"
+for(c:(char) in letters):{if(c in "é🙂"):{n++}}
+assert(n==3)
+var glyphs:(set)=set(["A","中","🙂"])
+for(c:(char) in letters):{if(c in glyphs):{n+=2}}
+assert(n==9)
+for(c:(char) in letters):{if(c in glyphs):{n-=1}}
+assert(n==6)
+var prefix:(int)=9223372036854775806
+for(c:(char) in "aaa"):{if(c in "a"):{prefix++}}
+assert(prefix==9223372036854775809)
+var mixed:(set)=set(["A",1,TRUE,"é"])
+var m:(int)=0
+for(c:(char) in letters):{if(c in mixed):{m++}}
+assert(m==3)
+list mixed_list=[1,"a",2]
+list out=[]
+for(v:(any) in mixed_list):{out.append(v)}
+assert(out==mixed_list)
+var unchanged:(string)=letters
+var p:(int)=0
+for(c:(char) in letters):{if(c in letters):{p++}}
+assert(p==letters.len() AND unchanged==letters)
+Console.println("PHASE5_ADAPTIVE_OK")
