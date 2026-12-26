@@ -56,7 +56,7 @@ pkgExtension.defin("main",(args:(lst)),return:(int)):{
         target = home / "packages" / "ext" / "nativecli" / plugin.name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(plugin, target)
-        write(target.parent / "native.sha256", hashlib.sha256(target.read_bytes()).hexdigest()+"\n")
+        (target.parent / "native.sha256").write_bytes((hashlib.sha256(target.read_bytes()).hexdigest()+"\n").encode("ascii"))
         payload = ["--gui", "", "two words", "a\\b", '"quotes"', "é 中文 😄", "--check"]
         run("--mdl", "nativecli", *payload, expected=len(payload),
             output="".join("["+value+"]\n" for value in payload))
