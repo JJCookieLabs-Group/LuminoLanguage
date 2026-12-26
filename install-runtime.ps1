@@ -64,7 +64,13 @@ function Verify-Runtime([string]$Root) {
     $luminoVersion = (& (Join-Path $Root 'lumino.exe') --version | Out-String).Trim()
     if ($LASTEXITCODE -ne 0 -or $luminoVersion -notmatch '^Lumino 2\.6\.0(?:\s|$)') { throw "Unexpected Lumino runtime: $luminoVersion" }
     $lpmVersion = (& (Join-Path $Root 'lpm.exe') --version | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or $lpmVersion -notmatch '^LPM\s+0\.2(?:\.|\s|$)') { throw "Unexpected LPM runtime: $lpmVersion" }
+    if ($LASTEXITCODE -ne 0 -or $lpmVersion -notmatch '^LPM\s+0\.[23](?:\.|\s|$)') { throw "Unexpected LPM runtime: $lpmVersion" }
+    # LPM 0.3 embeds its exact target engine for version-aware packages.
+    # Older 0.2 runtime bundles remain installable during the transition.
+    if ($lpmVersion -match '^LPM\s+0\.3(?:\.|\s|$)') {
+        $targetVersion = (& (Join-Path $Root 'lpm.exe') --runtime-version | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or $targetVersion -ne '2.6.0') { throw "LPM runtime target mismatch: $targetVersion" }
+    }
     Write-Host $luminoVersion
     Write-Host $lpmVersion
 }

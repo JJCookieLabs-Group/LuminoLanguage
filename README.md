@@ -1,8 +1,8 @@
 # Lumino — Native programming language
 
-> **Lumino 2.6.0** · Native C++23 runtime · LVM, CLVS, LAVS and LVCS. The [2.5.0 stable branch](https://github.com/JJCookieLabs-Group/LuminoLanguage/tree/native-2.5.0) is preserved. Native modules require the matching SDK; old 2.5 source can temporarily use `LUMINO_LEGACY=1` during migration.
+> **Lumino 2.6.0 Stable** · Native C++23 runtime · LVM, CLVS, LAVS and LVCS. The [2.5.0 stable branch](https://github.com/JJCookieLabs-Group/LuminoLanguage/tree/native-2.5.0) is preserved. Native modules require the matching SDK; old 2.5 source can temporarily use `LUMINO_LEGACY=1` during migration.
 
-Lumino is a typed programming language with arbitrary-precision integers, explicit imports, first-class functions and classes, an optimized bytecode VM and the LPM package manager. It runs without a Python interpreter.
+Lumino is a typed programming language with arbitrary-precision integers, explicit imports, first-class functions and classes, an optimized bytecode VM and the version-aware LPM 0.3 package manager. It runs without a Python interpreter.
 
 ## Try Lumino 2.6.0
 
@@ -12,7 +12,7 @@ from #Console# use {println("Hello, Lumino!")}
 
 Save as `hello.lmno` and run `lumino hello.lmno`.
 
-For Windows x64, use the [runtime-only installer](https://raw.githubusercontent.com/JJCookieLabs-Group/LuminoLanguage/vsix/install-runtime.ps1) (Lumino and LPM) or the [runtime ZIP](https://raw.githubusercontent.com/JJCookieLabs-Group/LuminoLanguage/vsix/downloads/lumino-runtime-windows-x64.zip). The lightweight [VSIX](https://raw.githubusercontent.com/JJCookieLabs-Group/LuminoLanguage/vsix/downloads/lumino-2.6.0.vsix) uses the installed engine and provides syntax highlighting, completion, run and debugging.
+For Windows x64, use the [runtime-only installer](https://raw.githubusercontent.com/JJCookieLabs-Group/LuminoLanguage/vsix/install-runtime.ps1) (Lumino and LPM) or the [runtime ZIP](https://raw.githubusercontent.com/JJCookieLabs-Group/LuminoLanguage/vsix/downloads/lumino-runtime-windows-x64.zip). The Windows binary archive is published after its own successful CI. The lightweight [VSIX](https://raw.githubusercontent.com/JJCookieLabs-Group/LuminoLanguage/vsix/downloads/lumino-2.6.0.vsix) uses the installed engine and provides syntax highlighting, completion, run and debugging.
 
 **[Run Lumino online](https://luminolanguage.github.io/playground/)** — select **2.6.0 · C++ / WASM**. Browser execution has virtual files and no desktop native modules, worker threads, shell, or host metrics.
 
@@ -24,7 +24,7 @@ function main(;return:(VOID)):{
 main()
 ~~~
 
-See [2.6 syntax](SYNTAX_260.md), [Console](CONSOLE.md), [multitasks](MULTITASKS.md), [debugging](DEBUGGER.md), [LVM and values](LVS.md), and [LPM](LPM.md). The optimized LVM uses guarded native/register operations with generic fallback, not JIT or persistent bytecode. Benchmark with `lumino tests/benchmarks/duel260.lmno`; run repeated comparisons on the same machine.
+See [2.6 syntax](SYNTAX_260.md), [Console](CONSOLE.md), [multitasks](MULTITASKS.md), [debugging](DEBUGGER.md), [LVM and values](LVS.md), and [LPM](LPM.md) and [version-aware package routing](LPR_ROUTING.md). The optimized LVM uses guarded native/register operations with generic fallback, not JIT or persistent bytecode. Benchmark with `lumino tests/benchmarks/duel260.lmno`; run repeated comparisons on the same machine.
 
 ## Quick start
 
@@ -60,15 +60,37 @@ cmake --install build --prefix dist
 
 Linux builds that include LPM need the documented development dependencies for libcurl/OpenSSL. See [native build notes](NATIVE.md).
 
+### Running installed modules
+
+Run a module without creating a separate script:
+
+~~~bash
+lumino --mdl MODULE [ARGS...]
+~~~
+
+`--module` is an alias. For example, an installed package named `jjc1` may provide `lumino --mdl jjc1 --gui` or `lumino --mdl jjc1 create ...`. Arguments are passed unchanged as a list of strings (excluding the executable, option and module name). The command uses normal module resolution; it does not install a missing package automatically.
+
+A source module must expose a public `pkgExtension` method named `main` accepting that list:
+
+~~~lmno
+addm //pkgExtension, Console//
+#[pkgExtension, Console]#.init()
+pkgExtension.defin("main",(args:(lst)),return:(int)):{
+    for (arg:(string) in args):{Console.println(arg)}
+    return 0
+}
+~~~
+
+Native modules may export a callable named `main` with the same argument contract. Return an integer between 0 and 255 as the process exit status, or `VOID` for success (0). Unknown modules, missing entry points and invalid return values fail with a diagnostic and nonzero exit status.
+
 ### VS Code
 
 The extension source is under [`vscode-extension/`](vscode-extension/). On trusted workspaces, open a saved `.lmno` file and use **▶ Run Lumino File** or F5 to debug. Install the [2.6.0 VSIX](https://raw.githubusercontent.com/JJCookieLabs-Group/LuminoLanguage/vsix/downloads/lumino-2.6.0.vsix) through Extensions: Install from VSIX. The extension does not bundle the runtime. Marketplace publication is separate.
 
 ## Documentation
 
-The full French guide and language reference are still the 2.5 reference; start with the 2.6 syntax and Console links above for current programs.
-
-- **[Programming guide (French, 2.5.0)](Guide-Lumino.md)** — learn syntax step by step.
+- **[Programming guide (French, 2.6.0)](Guide-Lumino-2.6.0.md)** — 21 chapters with tested examples, from Hello World to packages and multitasking.
+- [Archived programming guide (French, 2.5.0)](Guide-Lumino.md) — for legacy programs.
 - **[Language reference](LANGUAGE.md)** — expressions, data, functions and modules.
 - **[Playground](playground/)** and [playground instructions](playground/README.md).
 - **[VM & values](LVS.md)** · **[Resource control](RESCON.md)** · **[Package manager](LPM.md)**.

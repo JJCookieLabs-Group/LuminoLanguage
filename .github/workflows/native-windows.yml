@@ -14,6 +14,8 @@ on:
       - 'smanip.hpp'
       - 'rescon.hpp'
       - 'lumino_vm.hpp'
+      - 'lvm_local.hpp'
+      - 'lvm_local_runtime.inc'
       - 'lvm_bytecode.hpp'
       - 'lce.hpp'
       - 'lvm_compact.hpp'
@@ -35,6 +37,13 @@ on:
       - 'tests/test_from_load.py'
       - 'examples/httpserver.lmno'
       - 'lpm.cpp'
+      - 'lpr_versions.hpp'
+      - 'tests/test_lpr_routing.py'
+      - 'tests/test_lpr_versions.cpp'
+      - 'tests/test_runtime_contract260.py'
+      - 'tests/test_module_cli.py'
+      - 'tests/module_cli_native.cpp'
+      - 'tests/test_lvm_local.py'
       - 'lpm_paths.hpp'
       - 'tests/lpm-test.cmake'
       - 'tests/run-filemgr.cmake'
@@ -119,6 +128,11 @@ jobs:
         run: |
           python tests/test_console_alpha2.py dist/lumino.exe
           if ($LASTEXITCODE -ne 0) { throw 'Console tests failed' }
+      - name: Test module CLI with native and source modules
+        shell: pwsh
+        run: |
+          python tests/test_module_cli.py dist/lumino.exe build/nativecli.dll
+          if ($LASTEXITCODE -ne 0) { throw 'Module CLI tests failed' }
       - name: Test thin VS Code manifest
         shell: pwsh
         run: node scripts/test_vscode_single_file.js
@@ -128,6 +142,11 @@ jobs:
       - name: Test alpha2 source scaffolds and LPM
         shell: pwsh
         run: node scripts/test_alpha2_tools.js dist/lumino.exe dist/lpm.exe
+      - name: Test version-aware package routing
+        shell: pwsh
+        run: |
+          python tests/test_lpr_routing.py dist/lpm.exe
+          if ($LASTEXITCODE -ne 0) { throw "LPM routing test failed" }
       - name: Verify the embedded runtime Play icon
         shell: pwsh
         run: python scripts/test_windows_icon.py dist/lumino.exe lumino.ico

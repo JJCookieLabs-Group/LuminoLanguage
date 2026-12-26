@@ -1,6 +1,12 @@
-## 2.6.0
+## 2.6.0 — Stable
 
-### Experimental COW branch updates
+- Adopt the validated local-register LVM, native loops and packed collection optimizations, with generic fallback preserving semantics.
+- Correct collection/math/time/random argument contracts; exact floating-point sum, exponent range and ULP edge cases; runtime statement-line diagnostics.
+- Version-aware LPM 0.3.0 with per-package variants, semantic compatibility ranges and legacy registry support (see LPR_ROUTING.md).
+- Stable, lightweight VS Code extension (syntax, completion, run button, debugger) using an independent runtime. Native C++23 WebAssembly Playground.
+- Keep 2.5.0 and older branches available for migration.
+
+### Development history
 
 - Add a native, stdio-based interactive debugger for the main source: verified breakpoints, variables, stepping and call frames; normal execution remains unchanged.
 - Select controlled/uncontrolled typed loop kernels once, avoiding cancellation-check overhead in ordinary main-thread loops.
