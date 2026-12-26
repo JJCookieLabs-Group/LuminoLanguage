@@ -35,9 +35,14 @@ Console.println(result["code"])
 
 Commands are synchronous and noninteractive; stdin is closed (EOF).
 Timeout is 1–600000 milliseconds. Each stream has an 8 MiB capture cap;
-excess output is drained without storing it. Linux starts a private
+excess output is drained without storing it. A UTF-8 scalar cut by the
+cap is removed rather than returned as an incomplete character. Linux starts a private
 process group, Windows starts a Job Object, and timeout asks the OS to
-terminate the spawned group. Child working directory is optional and never
+terminate the spawned group. Remaining processes in the owned group/job
+are also terminated on normal completion, even if they closed capture pipes.
+A child that deliberately escapes the process group is outside this guarantee.
+An explicit relative executable path is resolved from the specified child cwd.
+Child working directory is optional and never
 changes Lumino's own cwd. Launch failures and invalid inputs throw a
 LuminoError. A nonzero process exit code is returned normally.
 Windows preserves valid UTF-8 output and otherwise converts the OEM code page;
@@ -81,7 +86,9 @@ systcm.free(p)
 - `memcpy(dest,src,n)` and `memmove(dest,src,n)` safely copy overlapping
   buffers; `memset(dest,byte,n)` fills a region.
 - `readBytes(p,n)` returns bytes; `writeBytes(p,bytes_or_integer_list)` writes
-  raw bytes. Transfers are limited to 1 MiB per call.
+  raw bytes. Native byte buffers are stored compactly (one byte per element);
+legacy SDK access to boxed elements can materialize them on demand.
+Transfers are limited to 1 MiB per call.
 - `readString(p,n)` / `writeString(p,text)` read/write raw string bytes; no
   automatic NUL. `strlen(p)` measures bytes until the first zero terminator.
   `readCString(p)` / `writeCString(p,text)` use a bounded NUL terminator;
@@ -137,3 +144,7 @@ in browser WASM; C-like memory operations are bounded native buffers.
 
 These operations require the native OS (not browser WASM). There are now
 **64 public names** (including aliases).
+
+
+Path arguments preserve filesystem traversal through symbolic links, including
+parent-directory components (`..`); atomic writes do not lexically collapse them.

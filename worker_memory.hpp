@@ -50,7 +50,7 @@ struct MemoryEstimate {
         case LVSId::Tuple:{auto& x=static_cast<const LVSTuple&>(*v);array(x.a_.capacity(),sizeof(V));if(auto p=clvs_native_tuple(v))integer_buffer(p->native_values);else if(auto p=dynamic_cast<const CLVSFixedTupleStorage*>(v.get()))if(!p->legacy)array(p->length,sizeof(V));break;}
         case LVSId::Set:{auto& x=static_cast<const LVSSet&>(*v);array(x.a_.capacity(),sizeof(V));flat(x.flat);if(auto p=dynamic_cast<const LVSIndexedSet*>(v.get()))hash(p->index);break;}
         case LVSId::Dict:{auto& x=static_cast<const LVSDict&>(*v);array(x.dict_.capacity(),sizeof(pair<V,V>));flat(x.flat);if(auto p=dynamic_cast<const LVSIndexedDict*>(v.get()))hash(p->index);break;}
-        case LVSId::Bytes:{auto& x=static_cast<const LVSBytes&>(*v);array(x.a_.capacity(),sizeof(V));for(auto& i:x.a_)value(i);break;}
+        case LVSId::Bytes:{if(auto p=clvs_native_bytes(v)){charge(p->capacity());break;}auto& x=static_cast<const LVSBytes&>(*v);array(x.a_.capacity(),sizeof(V));for(auto& i:x.a_)value(i);break;}
         default:break;
         }
         if(auto p=clvs_native_table(v);p&&storage(p->data.get())){

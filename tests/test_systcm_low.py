@@ -47,6 +47,20 @@ systcm.free(p)
 systcm.free(q)
 assert(systcm.memStats()["buffers"]==0)
 ''',
+ "packed-bytes":'''
+var p:(int)=systcm.malloc(1048576)
+systcm.memset(p,42,1048576)
+var b:(bytes)=systcm.readBytes(p,1048576)
+assert(b.len()==1048576 AND b[-1]==42)
+assert(b.contains(42) AND NOT b.contains(255))
+assert(b.find(42)==0 AND b.count(42)==1048576)
+assert(b.copy()==b AND b.deepCopy()==b)
+assert(b[0:3]==bytes([42,42,42]))
+systcm.memset(p,0,1048576)
+systcm.writeBytes(p,b)
+assert(systcm.load8(p)==42 AND systcm.load8(systcm.ptrAdd(p,1048575))==42)
+systcm.free(p)
+''',
  "bounds-and-stale":'''
 var p:(int)=systcm.malloc(4)
 systcm.store32(p,123456)

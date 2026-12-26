@@ -49,7 +49,7 @@ struct DataCopy {
         // and turn an inexpensive snapshot into hundreds of thousands of
         // heap allocations. Memoization still preserves aliases inside the
         // snapshot while its local GC registry never sees a foreign wrapper.
-        if(clvs_native_list(v)||clvs_native_tuple(v)||clvs_native_table(v)){
+        if(clvs_native_list(v)||clvs_native_tuple(v)||clvs_native_table(v)||clvs_native_bytes(v)){
             auto r=v->clone();memo.emplace(v.get(),r);return r;
         }
         if(auto flat=clvs_flat_snapshot(v)){memo.emplace(v.get(),flat);return flat;}

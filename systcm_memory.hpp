@@ -105,6 +105,7 @@ inline V signed_value(uint64_t n,unsigned width,bool sign){
 inline std::vector<unsigned char> bytes(V v){
     if(v->type_id!=LVSId::Bytes&&v->type_id!=LVSId::List&&v->type_id!=LVSId::Tuple)throw Error("systcm: expected bytes or integer sequence");
     if(clvs_collection_size(v)>max_transfer)throw Error("systcm: byte transfer exceeds 1 MiB");
+    if(auto packed=clvs_native_bytes(v))return *packed;
     std::vector<unsigned char> data;data.reserve(clvs_collection_size(v));
     for(auto& x:clvs_sequence(v))data.push_back(byte(x));return data;
 }
@@ -133,7 +134,7 @@ inline void add_functions(map<string,V>& f){
     f["memcpy"]=native([mem](A a){count(a,3,"memcpy");mem->copy(pointer(a[0]),pointer(a[1]),size_arg(a[2],"count"));return a[0];});
     f["memmove"]=f["memcpy"];
     f["memset"]=native([mem](A a){count(a,3,"memset");mem->fill(pointer(a[0]),size_arg(a[2],"count"),byte(a[1]));return a[0];});
-    f["readBytes"]=native([mem](A a){count(a,2,"readBytes");auto b=mem->read(pointer(a[0]),size_arg(a[1],"count",max_transfer));A out;out.reserve(b.size());for(auto x:b)out.push_back(integer_small(x));return arr(std::move(out),"bytes");});
+    f["readBytes"]=native([mem](A a){count(a,2,"readBytes");return packed_bytes(mem->read(pointer(a[0]),size_arg(a[1],"count",max_transfer)));});
     f["writeBytes"]=native([mem](A a){count(a,2,"writeBytes");mem->write(pointer(a[0]),bytes(a[1]));return val();});
     f["readString"]=native([mem](A a){count(a,2,"readString");auto b=mem->read(pointer(a[0]),size_arg(a[1],"size"));return text(std::string(b.begin(),b.end()));});
     f["writeString"]=native([mem](A a){count(a,2,"writeString");auto s=stringval(a[1]);if(s.size()>max_buffer)throw Error("systcm: string exceeds buffer limit");mem->write(pointer(a[0]),{s.begin(),s.end()});return val();});

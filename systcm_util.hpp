@@ -42,7 +42,8 @@ inline V secure_int(V low,V high){
 }
 inline fs::path path(V v){
     auto s=stringval(v);if(s.empty()||s.find('\0')!=std::string::npos)throw Error("systcm: invalid path");
-    return fs::absolute(lpm_paths::from_utf8(s)).lexically_normal();
+    // Resolve .. through the actual filesystem, not lexically before symlinks.
+    return fs::absolute(lpm_paths::from_utf8(s));
 }
 inline std::vector<unsigned char> data(V v){
     if(v->type_id==LVSId::String){auto s=stringval(v);if(s.size()>max_write)throw Error("systcm: atomic write exceeds 16 MiB");return {s.begin(),s.end()};}
@@ -168,7 +169,7 @@ inline V which(const std::string& n){
 template<class F> inline V wrap(F fn){try{return fn();}catch(const std::exception&e){throw Error("systcm: "+string(e.what()));}}
 inline void add_functions(map<string,V>& f){
     using systcm_memory::count;using systcm_memory::size_arg;
-    f["secureBytes"]=native([](A a){count(a,1,"secureBytes");auto b=secure(size_arg(a[0],"length",max_random));A out;out.reserve(b.size());for(auto x:b)out.push_back(integer_small(x));return arr(std::move(out),"bytes");});
+    f["secureBytes"]=native([](A a){count(a,1,"secureBytes");return packed_bytes(secure(size_arg(a[0],"length",max_random)));});
     f["secureHex"]=native([](A a){count(a,1,"secureHex");return text(hex(secure(size_arg(a[0],"length",max_random))));});
     f["secureInt"]=native([](A a){count(a,2,"secureInt");return secure_int(a[0],a[1]);});
     f["uuid4"]=native([](A a){count(a,0,"uuid4");return text(uuid());});

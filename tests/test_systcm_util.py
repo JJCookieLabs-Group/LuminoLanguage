@@ -61,12 +61,23 @@ assert(systcm.which({lit("cmd" if os.name=="nt" else "sh")})!=VOID)
 assert(systcm.which("systcm_nonexistent_program_9382741")==VOID)
 ''',
  }
+ if os.name!="nt":
+  real=d/"real"; (real/"sub").mkdir(parents=True)
+  alias=d/"alias"; alias.symlink_to(real/"sub",target_is_directory=True)
+  wrong=d/"target.txt"; correct=real/"target.txt"
+  cases["symlink-parent"]=f'''
+var r:(dct)=systcm.atomicWrite({lit(alias/".."/"target.txt")},"after")
+assert(r["committed"] AND r["bytes"]==5)
+'''
  for mode,vm,loc,clvs in [('generic','0','0','1'),('typed','1','0','1'),('optimized','1','1','1'),('typed-unpacked','1','0','0')]:
   for name,src in cases.items():
+   if name=="symlink-parent":
+    wrong.write_text("wrong-before"); correct.write_text("correct-before")
    script.write_text('addm //systcm,Console//\n#[systcm,Console]#.init()\n'+src+'Console.println("UTIL_OK")\n',encoding="utf-8")
    r=subprocess.run([str(engine),str(script)],cwd=td,env={**os.environ,"LUMINO_VM":vm,"LUMINO_LVM_LOCAL":loc,"LUMINO_CLVS":clvs},capture_output=True,encoding="utf-8",timeout=30)
    assert r.returncode==0 and r.stdout.strip()=="UTIL_OK",(mode,name,r.stdout,r.stderr)
    if name=="atomic-write":assert file.read_bytes()==bytes([0,255,1,2,])
+   if name=="symlink-parent":assert wrong.read_text()=="wrong-before" and correct.read_text()=="after"
    print("PASS",mode,name,flush=True)
  assert not any(d.glob(".systcm-*.tmp"))
  print(f"{len(cases)*4}/{len(cases)*4} native utility cases passed")

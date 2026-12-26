@@ -69,8 +69,8 @@ inline V encode(const string& s,const A& a){
     bool utf16=name=="utf16"||name=="utf16le"||name=="utf16be";
     bool utf32=name=="utf32"||name=="utf32le"||name=="utf32be";
     if(!utf8&&!ascii&&!latin&&!utf16&&!utf32)throw Error("ValueError: smanip.encode unknown encoding '"+a[0]->sread()+"'");
-    A out;
-    auto byte=[&](unsigned b){out.push_back(integer(b&255));};
+    vector<unsigned char> out;
+    auto byte=[&](unsigned b){out.push_back(static_cast<unsigned char>(b&255));};
     auto unit=[&](unsigned u,unsigned width,bool be){
         for(unsigned j=0;j<width;++j)byte(u>>(8*(be?width-1-j:j)));
     };
@@ -89,7 +89,7 @@ inline V encode(const string& s,const A& a){
             else{cp-=0x10000;unit(0xd800+(cp>>10),2,be);unit(0xdc00+(cp&1023),2,be);}
         }else unit(cp,4,be);
     }
-    return arr(out,"bytes");
+    return packed_bytes(std::move(out));
 }
 
 inline V apply(V v,const string& n,const A& a){

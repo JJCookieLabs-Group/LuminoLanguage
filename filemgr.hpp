@@ -1,7 +1,7 @@
 // Native file manager. Included after Lumino's value model.
 static fs::path file_path(V v){return lpm_paths::from_utf8(stringval(v));}
 static string file_data(const fs::path& p){ifstream in(p,ios::binary);if(!in)throw Error("OSError: cannot read file");string r((istreambuf_iterator<char>(in)),{});if(in.bad())throw Error("OSError: read failed");return r;}
-static string binary_string(V v){if(v->k()!="bytes"&&v->k()!="lst"&&v->k()!="tuple")throw Error("TypeError: expected bytes or integer sequence");string r;for(auto x:v->a()){check(x,"byte");r+=static_cast<char>(small(x));}return r;}
+static string binary_string(V v){if(v->k()!="bytes"&&v->k()!="lst"&&v->k()!="tuple")throw Error("TypeError: expected bytes or integer sequence");if(auto p=clvs_native_bytes(v))return string(p->begin(),p->end());string r;for(auto x:v->a()){check(x,"byte");r+=static_cast<char>(small(x));}return r;}
 static void save_data(const fs::path& p,const string& data,bool append=false){ofstream out(p,ios::binary|(append?ios::app:ios::trunc));if(!out)throw Error("OSError: cannot open file for writing");out.write(data.data(),static_cast<streamsize>(data.size()));out.close();if(!out)throw Error("OSError: write failed");}
 static void new_destination(const fs::path& p){if(fs::exists(p)||fs::is_symlink(p))throw Error("FileExistsError: destination exists");}
 static double file_timestamp(const fs::path& p,bool accessed){
@@ -21,7 +21,7 @@ static map<string,V> filemgr_functions(){
     reg("islink",1,[](A a){return make_lumino_bool(fs::is_symlink(file_path(a[0])));});
     reg("read",1,[](A a){auto s=file_data(file_path(a[0]));string r;for(size_t i=0;i<s.size();i++){if(s[i]=='\r'){if(i+1<s.size()&&s[i+1]=='\n')i++;r+='\n';}else r+=s[i];}return text(r);});
     for(string n:{"write","append","writebytes","appendbytes"})reg(n,2,[n](A a){bool bin=n.find("bytes")!=string::npos;auto s=bin?binary_string(a[1]):stringval(a[1]);save_data(file_path(a[0]),s,n.rfind("append",0)==0);return integer(bin?s.size():iterable(text(s)).size());});
-    reg("readbytes",1,[](A a){A r;for(unsigned char c:file_data(file_path(a[0])))r.push_back(integer(c));return arr(r,"bytes");});
+    reg("readbytes",1,[](A a){auto raw=file_data(file_path(a[0]));return packed_bytes(vector<unsigned char>(raw.begin(),raw.end()));});
     reg("create",1,[](A a){auto p=file_path(a[0]);new_destination(p);save_data(p,"");return val();});
     reg("delete",1,[](A a){auto p=file_path(a[0]);if((fs::is_directory(p)&&!fs::is_symlink(p))||!fs::remove(p))throw Error("OSError: cannot delete file");return val();});
     reg("mkdir",1,[](A a){fs::create_directories(file_path(a[0]));return val();});

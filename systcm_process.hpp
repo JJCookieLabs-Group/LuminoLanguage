@@ -4,6 +4,7 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -44,6 +45,21 @@ inline void append(std::string& dst,bool& truncated,const char* data,size_t n){
     auto keep=std::min(n,max_capture-dst.size());
     dst.append(data,keep);if(keep<n)truncated=true;
 }
+// A capture limit is a byte limit. Avoid returning half of a UTF-8 scalar
+// when a valid text stream is cut at that boundary. Other raw bytes remain
+// unchanged (Linux has no mandatory encoding for stdout/stderr).
+inline void trim_incomplete_utf8(std::string& s,bool truncated){
+    if(!truncated||s.empty())return;
+    size_t i=s.size()-1;
+    while(i>0&&(static_cast<unsigned char>(s[i])&0xc0)==0x80)--i;
+    unsigned c=static_cast<unsigned char>(s[i]);
+    size_t width=c>=0xc2&&c<=0xdf?2:c>=0xe0&&c<=0xef?3:c>=0xf0&&c<=0xf4?4:0;
+    if(width&&s.size()-i<width)s.resize(i);
+}
+inline void finish_capture(std::string& s,bool& truncated){
+    if(s.size()>max_capture){s.resize(max_capture);truncated=true;}
+    trim_incomplete_utf8(s,truncated);
+}
 #if defined(__EMSCRIPTEN__)
 inline Result execute(const std::string&,const std::vector<std::string>&,long long,const std::string&,bool,const std::atomic<bool>*){
     throw std::runtime_error("systcm is not available in a browser");
@@ -75,10 +91,37 @@ inline std::wstring system_shell(){
     std::wstring p(32768,L'\0');auto n=GetSystemDirectoryW(p.data(),static_cast<UINT>(p.size()));if(!n||n>=p.size())winfail("GetSystemDirectory");
     p.resize(n);return p+L"\\cmd.exe";
 }
-inline std::wstring program_path(const std::wstring& p){
-    // SearchPath follows Windows executable search rules. Explicit paths are
-    // passed directly. Scripts require an explicit shell command.
-    if(p.find(L'\\')!=std::wstring::npos||p.find(L'/')!=std::wstring::npos||p.find(L':')!=std::wstring::npos)return p;
+inline std::wstring program_path(const std::wstring& p,const std::wstring& cwd=L""){
+    namespace fs=std::filesystem;
+    const fs::path name(p);
+    if(!cwd.empty()){
+        const auto base=fs::absolute(fs::path(cwd));
+        if(name.is_absolute())return name.wstring();
+        if(name.has_root_name())throw std::runtime_error("drive-relative executable path is ambiguous with cwd");
+        if(name.has_parent_path()||name.has_root_directory())return (base/name).wstring();
+        // Search PATH relative to the child's requested directory, never
+        // implicitly the parent's working directory.
+        DWORD n=GetEnvironmentVariableW(L"PATH",nullptr,0);
+        std::wstring paths(n,L'\0');
+        if(n){DWORD got=GetEnvironmentVariableW(L"PATH",paths.data(),n);if(got>=n)throw std::runtime_error("PATH changed during executable lookup");paths.resize(got);}
+        if(n){
+            for(size_t i=0;i<=paths.size();){
+                auto j=paths.find(L';',i);if(j==std::wstring::npos)j=paths.size();
+                auto part=paths.substr(i,j-i);if(part.size()>=2&&part.front()==L'"'&&part.back()==L'"')part=part.substr(1,part.size()-2);
+                fs::path dir(part);
+                // Ignore drive-relative PATH entries; resolving them would
+                // depend on process-global drive working directories.
+                if(!dir.has_root_name()||dir.is_absolute()){
+                    auto candidate=(dir.is_absolute()?dir:base/dir)/name;
+                    if(!candidate.has_extension())candidate+=L".exe";
+                    std::error_code ec;if(fs::is_regular_file(candidate,ec))return candidate.wstring();
+                }
+                if(j==paths.size())break;i=j+1;
+            }
+        }
+        throw std::runtime_error("executable lookup failed in child PATH");
+    }
+    if(name.has_parent_path()||name.has_root_name()||name.has_root_directory())return p;
     std::wstring buf(32768,L'\0');
     DWORD n=SearchPathW(nullptr,p.c_str(),L".exe",static_cast<DWORD>(buf.size()),buf.data(),nullptr);
     if(!n||n>=buf.size())winfail("executable lookup");buf.resize(n);return buf;
@@ -119,12 +162,12 @@ inline void normalize_text(std::string& s){
 }
 inline Result execute(const std::string& program,const std::vector<std::string>& args,long long timeout,const std::string& cwd,bool shell,const std::atomic<bool>* cancel=nullptr){
     auto start=Clock::now();Result r;
-    auto exe=shell?system_shell():program_path(wide(program));
+    auto wd=wide(cwd);
+    auto exe=shell?system_shell():program_path(wide(program),wd);
     std::wstring cmd=quote(exe);
     if(shell)cmd+=L" /D /S /C \""+wide(program)+L"\"";
     else for(const auto& a:args)cmd+=L" "+quote(wide(a));
     if(cmd.size()>=32767)throw std::runtime_error("Windows command line too long");
-    auto wd=wide(cwd);
     Handle out_r,out_w,err_r,err_w,stdin_h,job,process,thread;
     pipe_pair(out_r,out_w);pipe_pair(err_r,err_w);
     SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE};
@@ -166,7 +209,10 @@ inline Result execute(const std::string& program,const std::vector<std::string>&
     }
     DWORD code=0;if(!GetExitCodeProcess(process.value,&code))winfail("GetExitCodeProcess");
     r.code=r.cancelled?125:r.timed_out?124:static_cast<long long>(code);
+    finish_capture(r.out,r.out_truncated);finish_capture(r.err,r.err_truncated);
     normalize_text(r.out);normalize_text(r.err);
+    // OEM -> UTF-8 conversion may grow the captured string.
+    finish_capture(r.out,r.out_truncated);finish_capture(r.err,r.err_truncated);
     r.elapsed_ms=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
     return r;
 }
@@ -226,28 +272,43 @@ inline Result execute(const std::string& program,const std::vector<std::string>&
     check(posix_spawnattr_setpgroup(&attr,0),"spawn group");
     check(posix_spawnattr_setflags(&attr,POSIX_SPAWN_SETPGROUP),"spawn flags");
     pid_t pid=-1;check(posix_spawnp(&pid,raw[0],&actions,&attr,raw.data(),environ),"launch");
-    struct Child{pid_t pid;bool reaped=false;~Child(){if(!reaped){kill(-pid,SIGKILL);int st;while(waitpid(pid,&st,0)<0&&errno==EINTR){}}}}child{pid};
+    // Keep the leader unreaped until process-group cleanup. Its PID cannot
+    // be recycled while we may still signal the owned group.
+    struct Child{
+        pid_t pid;bool reaped=false;
+        void terminate(){if(!reaped)kill(-pid,SIGKILL);}
+        int reap(){int st=0;pid_t w;do{w=waitpid(pid,&st,0);}while(w<0&&errno==EINTR);
+            if(w==pid){reaped=true;return st;}
+            if(w<0&&errno==ECHILD)reaped=true;
+            posixfail("waitpid",errno);
+        }
+        ~Child(){if(!reaped){terminate();int st;while(waitpid(pid,&st,0)<0&&errno==EINTR){}}}
+    }child{pid};
     out_w.close();err_w.close();
-    int status=0;auto deadline=start+std::chrono::milliseconds(timeout);
+    int status=0;bool exited=false;auto deadline=start+std::chrono::milliseconds(timeout);
     while(true){
         drain(out_r,r.out,r.out_truncated);drain(err_r,r.err,r.err_truncated);
-        if(!child.reaped){
-            auto w=waitpid(pid,&status,WNOHANG);
-            if(w==pid)child.reaped=true;else if(w<0&&errno!=EINTR){if(errno==ECHILD)child.reaped=true;posixfail("waitpid",errno);}
+        if(!exited){
+            siginfo_t info{};
+            int w=waitid(P_PID,pid,&info,WEXITED|WNOHANG|WNOWAIT);
+            if(w==0)exited=info.si_pid==pid;
+            else if(errno!=EINTR){if(errno==ECHILD)child.reaped=true;posixfail("waitid",errno);}
         }
-        if(child.reaped&&out_r.value<0&&err_r.value<0)break;
+        if(exited&&out_r.value<0&&err_r.value<0){
+            // Match Windows JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: descendants
+            // that no longer hold a capture pipe must not outlive this job.
+            child.terminate();status=child.reap();break;
+        }
         if((cancel&&cancel->load())||Clock::now()>=deadline){
-            r.cancelled=cancel&&cancel->load();r.timed_out=!r.cancelled;kill(-pid,SIGKILL);
-            if(!child.reaped){
-                while(waitpid(pid,&status,0)<0&&errno==EINTR){}
-                child.reaped=true;
-            }
+            r.cancelled=cancel&&cancel->load();r.timed_out=!r.cancelled;
+            child.terminate();status=child.reap();
             drain(out_r,r.out,r.out_truncated);drain(err_r,r.err,r.err_truncated);break;
         }
         pollfd fds[]={{out_r.value,POLLIN|POLLHUP,0},{err_r.value,POLLIN|POLLHUP,0}};
         int rc=poll(fds,2,2);
         if(rc<0&&errno!=EINTR)posixfail("poll",errno);
     }
+    finish_capture(r.out,r.out_truncated);finish_capture(r.err,r.err_truncated);
     r.code=r.cancelled?125:r.timed_out?124:WIFEXITED(status)?WEXITSTATUS(status):WIFSIGNALED(status)?128+WTERMSIG(status):125;
     r.elapsed_ms=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
     return r;
