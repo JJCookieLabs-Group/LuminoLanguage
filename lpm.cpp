@@ -21,6 +21,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <shellapi.h>
 #include <winhttp.h>
 #include <bcrypt.h>
 #else
@@ -55,6 +56,41 @@ const string& runtime_version(){
     }();
     return version;
 }
+// Windows CRT narrow argv/getenv use the active code page, not UTF-8.
+// Always consume the real Unicode command line and environment in LPM.
+#ifdef _WIN32
+string utf8_text(const wstring& v){
+    if(v.empty())return "";
+    int n=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,v.data(),int(v.size()),nullptr,0,nullptr,nullptr);
+    if(!n)throw runtime_error("Invalid Unicode argument/environment");
+    string out(size_t(n),'\0');
+    if(!WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,v.data(),int(v.size()),out.data(),n,nullptr,nullptr))throw runtime_error("Unicode conversion failed");
+    return out;
+}
+#endif
+string lpm_env(const char* key){
+#ifdef _WIN32
+    wstring k(key,key+strlen(key));
+    DWORD n=GetEnvironmentVariableW(k.c_str(),nullptr,0);
+    if(!n)return "";
+    wstring out(n,L'\0');DWORD got=GetEnvironmentVariableW(k.c_str(),out.data(),n);
+    if(got>=n)throw runtime_error("Environment changed while reading");
+    out.resize(got);return utf8_text(out);
+#else
+    auto p=getenv(key);return p?p:"";
+#endif
+}
+vector<string> lpm_args(int argc,char**argv){
+#ifdef _WIN32
+    int n=0;auto args=CommandLineToArgvW(GetCommandLineW(),&n);
+    if(!args)throw runtime_error("Cannot read command line");
+    vector<string> result;
+    try{for(int i=1;i<n;i++)result.push_back(utf8_text(args[i]));}catch(...){LocalFree(args);throw;}
+    LocalFree(args);return result;
+#else
+    return vector<string>(argv+1,argv+argc);
+#endif
+}
 const string remote="https://raw.githubusercontent.com/LuminoLanguage/LuminoPackageRegistry/main";
 [[noreturn]] void fail(string s){throw runtime_error(s);}
 string lower(string s){for(auto&c:s)c=char(tolower((unsigned char)c));return s;}
@@ -76,7 +112,7 @@ string download(string url){wstring w(url.begin(),url.end());URL_COMPONENTS u{};
 size_t receive(char*p,size_t a,size_t b,void*d){auto&s=*static_cast<string*>(d);if(a&&b>limit/a)return 0;size_t n=a*b;if(n>limit-s.size())return 0;try{s.append(p,n);}catch(...){return 0;}return n;}
 string download(string url){CURL*c=curl_easy_init();if(!c)fail("curl initialization failed");string s;curl_easy_setopt(c,CURLOPT_URL,url.c_str());curl_easy_setopt(c,CURLOPT_PROTOCOLS_STR,"https");curl_easy_setopt(c,CURLOPT_FOLLOWLOCATION,0L);curl_easy_setopt(c,CURLOPT_CONNECTTIMEOUT,10L);curl_easy_setopt(c,CURLOPT_TIMEOUT,30L);curl_easy_setopt(c,CURLOPT_USERAGENT,"Lumino-LPM/0.3.1");curl_easy_setopt(c,CURLOPT_WRITEFUNCTION,receive);curl_easy_setopt(c,CURLOPT_WRITEDATA,&s);auto code=curl_easy_perform(c);long status=0;curl_easy_getinfo(c,CURLINFO_RESPONSE_CODE,&status);curl_easy_cleanup(c);if(code!=CURLE_OK||status!=200)fail("Registry request failed: HTTP "+to_string(status)+" "+curl_easy_strerror(code));return s;}
 #endif
-string fetch(string rel){auto p=getenv("LPM_REGISTRY");string r=p&&*p?p:remote;if(r.rfind("https://",0)==0){while(r.back()=='/')r.pop_back();return download(r+"/"+rel);}if(r.find("://")!=string::npos)fail("Use HTTPS or a local registry directory");return read(lpm_paths::from_utf8(r)/lpm_paths::from_utf8(rel));}
+string fetch(string rel){string r=lpm_env("LPM_REGISTRY");if(r.empty())r=remote;if(r.rfind("https://",0)==0){while(r.back()=='/')r.pop_back();return download(r+"/"+rel);}if(r.find("://")!=string::npos)fail("Use HTTPS or a local registry directory");return read(lpm_paths::from_utf8(r)/lpm_paths::from_utf8(rel));}
 const string alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 string b64encode(const string& s){string out;for(size_t i=0;i<s.size();i+=3){unsigned a=(unsigned char)s[i],b=i+1<s.size()?(unsigned char)s[i+1]:0,c=i+2<s.size()?(unsigned char)s[i+2]:0;out+=alphabet[a>>2];out+=alphabet[((a&3)<<4)|(b>>4)];out+=i+1<s.size()?alphabet[((b&15)<<2)|(c>>6)]:'=';out+=i+2<s.size()?alphabet[c&63]:'=';}return out;}
 string b64decode(const string& s){if(s.empty()||s.size()%4||s.size()>limit)fail("Invalid base64 payload");string out;auto v=[](char c){auto n=alphabet.find(c);if(n==string::npos)fail("Invalid base64 payload");return unsigned(n);};for(size_t i=0;i<s.size();i+=4){auto a=v(s[i]),b=v(s[i+1]);bool p=s[i+2]=='=',q=s[i+3]=='=';if((p&&!q)||((p||q)&&i+4!=s.size()))fail("Invalid base64 padding");unsigned c=p?0:v(s[i+2]),d=q?0:v(s[i+3]);out+=char((a<<2)|(b>>4));if(!p)out+=char((b<<4)|(c>>2));if(!q)out+=char((c<<6)|d);if((p&&(b&15))||(q&&!p&&(c&3)))fail("Invalid base64 padding bits");}return out;}
@@ -87,7 +123,17 @@ if(format=="lmpkg-1"){if(scalar(t,"lumino")!=engine)fail("Incompatible source pa
 else if(format=="lmpkg-2"){p.is_native=true;if(scalar(t,"type")!="native"||scalar(t,"lumino")!="2.3-dev3"||scalar(t,"platform")!=native_platform()||(compatibility&&scalar(t,"abi")!=native_abi())||scalar(t,"entry")!=native_filename(p.name))fail("Incompatible native platform, engine or ABI");p.binary=b64decode(scalar(t,"binary"));if(hash256(p.binary)!=scalar(t,"binary_sha256"))fail("Native binary SHA-256 mismatch");}
 else fail("Incompatible package format");
 if(auto d=t.get_child_optional("dependencies")){unique(*d);if(!d->data().empty())fail("Invalid dependencies");for(auto&e:*d){namecheck(e.first);if(!e.second.empty())fail("Invalid dependency");vercheck(e.second.data());p.deps.emplace(e.first,e.second.data());}}return p;}
-fs::path store(){return lpm_paths::external();}
+fs::path store(){
+    auto home=lpm_env("LUMINO_HOME");
+    if(!home.empty())return fs::absolute(lpm_paths::from_utf8(home))/"packages"/"ext";
+    if(!lpm_paths::installation_root().empty()&&fs::is_directory(lpm_paths::installation_root()/"packages"/"int"))return lpm_paths::installation_root()/"packages"/"ext";
+#ifdef _WIN32
+    auto appdata=lpm_env("LOCALAPPDATA");if(!appdata.empty())return lpm_paths::from_utf8(appdata)/"Lumino"/"packages"/"ext";
+    fail("Set LUMINO_HOME");
+#else
+    return lpm_paths::external();
+#endif
+}
 fs::path dir(string n){namecheck(n);return store()/n;}
 bool present(string n){return fs::exists(dir(n));}
 Package installed(string n,bool compatibility=false){auto d=dir(n);auto p=parse(read(d/"package.lmpkg"),compatibility);if(p.name!=n||read(d/"sha256")!=hash256(p.raw)+"\n"||(p.is_native?(p.binary!=read(d/native_filename(n))||read(d/"native.sha256")!=hash256(p.binary)+"\n"):p.source!=read(d/(n+".lmno"))))fail("Installed package damaged: "+n);return p;}
@@ -163,4 +209,4 @@ int main(int argc,char**argv){
 #elif defined(__linux__)
  error_code ec;auto p=fs::read_symlink("/proc/self/exe",ec);if(!ec)lpm_paths::installation_root()=p.parent_path();
 #endif
-try{vector<string>a(argv+1,argv+argc);if(a.empty()||a[0]=="help"||a[0]=="--help"){cout<<"LPM 0.3.1 independent version-aware\ninstall NAME[@VERSION] | install FILE.lmpkg | uninstall NAME | update NAME|--all | search [NAME] | info NAME | versions NAME | --runtime-version | list [--int|--ext] | verify [NAME] | init NAME | build | --version\n";return 0;}auto c=a[0];if(c=="--runtime-version"){cout<<runtime_version()<<"\n";return 0;}if(c=="versions"&&a.size()==2){runtime_version();Resolver r;r.versions(a[1]);return 0;}if(c=="--version"){cout<<"LPM 0.3.1 (C++23)\n";return 0;}if(c=="--native-abi"){cout<<native_abi()<<"\n";return 0;}if(c=="list"&&(a.size()==1||(a.size()==2&&(a[1]=="--int"||a[1]=="--ext")))){if(a.size()==2&&a[1]=="--int"){for(string n:{"Console","pkgExtension","multitasks"})cout<<n<<" "<<runtime_version()<<" (internal)\n";if(lpr::matches(">=2.6.2 <2.7.0",lpr::version(runtime_version())))cout<<"systcm "<<runtime_version()<<" (internal)\n";for(string n:{"math","random","time","filemgr","OS","smanip","rescon"})cout<<n<<" 2.4-dev1 (internal)\n";}else for(auto&n:names())cout<<n<<" "<<installed(n).version<<"\n";return 0;}if(c=="verify"&&a.size()<=2){if(a.size()==2)verify(a[1]);else for(auto&n:names())verify(n);return 0;}if(c=="uninstall"&&a.size()==2){auto n=a[1];if(!present(n))fail("Not installed");for(auto&o:names())if(o!=n&&installed(o).deps.count(n))fail("Required by "+o);fs::remove_all(dir(n));cout<<"Uninstalled "<<n<<"\n";return 0;}if(c=="init"&&a.size()==2){namecheck(a[1]);auto d=lpm_paths::from_utf8(a[1]);if(!fs::create_directory(d))fail("Project exists");ptree t;t.put("format","lmpkg-1");t.put("name",a[1]);t.put("version","0.1.0");t.put("lumino",engine);t.put("runtime_range",">=2.6.0 <2.7.0");write(d/"package.json",jsonout(t));write(d/(a[1]+".lmno"),"addm //Console//\nConsole.init()\nfunction hello(; return:(VOID)):{Console.println(\"Hello!\")}\n");return 0;}if(c=="build"&&a.size()==1){auto t=json(read("package.json"));unique(t);auto n=scalar(t,"name");namecheck(n);if(scalar(t,"format")=="lmpkg-2"){auto binary=read(native_filename(n));t.put("type","native");t.put("lumino","2.3-dev3");t.put("platform",native_platform());t.put("abi",native_abi());t.put("entry",native_filename(n));t.put("binary_sha256",hash256(binary));t.put("binary",b64encode(binary));}else t.put("source",read(n+".lmno"));auto p=parse(jsonout(t));if(p.raw.size()>limit)fail("Package too large");auto f=p.name+"-"+p.version+(p.is_native?"-"+native_platform():"")+".lmpkg";if(fs::exists(f))fail("Output exists");write(f,p.raw);cout<<f<<"\nSHA-256: "<<hash256(p.raw)<<"\n";return 0;}if(c=="install"&&a.size()==2){runtime_version();if(fs::path(a[1]).extension()==".lmpkg"){cout<<"Local package: no remote authenticity check\n";apply({parse(read(lpm_paths::from_utf8(a[1])))});return 0;}Resolver r;auto pos=a[1].find('@');r.resolve(a[1].substr(0,pos),pos==string::npos?"":a[1].substr(pos+1));apply(r.plan);return 0;}if(c=="update"&&a.size()==2){runtime_version();Resolver r;auto ns=a[1]=="--all"?names():vector<string>{a[1]};for(auto&n:ns){if(!present(n))fail("Not installed");r.resolve(n);}apply(r.plan);return 0;}if(c=="search"&&a.size()<=2){Resolver r;for(auto&i:r.idx)if(a.size()==1||lower(i.first).find(lower(a[1]))!=string::npos)cout<<i.first<<" "<<r.latest(i.first)<<" "<<i.second.get<string>("description","")<<"\n";return 0;}if(c=="info"&&a.size()==2){Resolver r;cout<<jsonout(r.info(a[1]));return 0;}fail("Unknown command or invalid arguments");}catch(const exception&e){cerr<<"LPMError: "<<e.what()<<"\n";return 1;}}
+try{auto a=lpm_args(argc,argv);if(a.empty()||a[0]=="help"||a[0]=="--help"){cout<<"LPM 0.3.1 independent version-aware\ninstall NAME[@VERSION] | install FILE.lmpkg | uninstall NAME | update NAME|--all | search [NAME] | info NAME | versions NAME | --runtime-version | list [--int|--ext] | verify [NAME] | init NAME | build | --version\n";return 0;}auto c=a[0];if(c=="--runtime-version"){cout<<runtime_version()<<"\n";return 0;}if(c=="versions"&&a.size()==2){runtime_version();Resolver r;r.versions(a[1]);return 0;}if(c=="--version"){cout<<"LPM 0.3.1 (C++23)\n";return 0;}if(c=="--native-abi"){cout<<native_abi()<<"\n";return 0;}if(c=="list"&&(a.size()==1||(a.size()==2&&(a[1]=="--int"||a[1]=="--ext")))){if(a.size()==2&&a[1]=="--int"){for(string n:{"Console","pkgExtension","multitasks"})cout<<n<<" "<<runtime_version()<<" (internal)\n";if(lpr::matches(">=2.6.2 <2.7.0",lpr::version(runtime_version())))cout<<"systcm "<<runtime_version()<<" (internal)\n";for(string n:{"math","random","time","filemgr","OS","smanip","rescon"})cout<<n<<" 2.4-dev1 (internal)\n";}else for(auto&n:names())cout<<n<<" "<<installed(n).version<<"\n";return 0;}if(c=="verify"&&a.size()<=2){if(a.size()==2)verify(a[1]);else for(auto&n:names())verify(n);return 0;}if(c=="uninstall"&&a.size()==2){auto n=a[1];if(!present(n))fail("Not installed");for(auto&o:names())if(o!=n&&installed(o).deps.count(n))fail("Required by "+o);fs::remove_all(dir(n));cout<<"Uninstalled "<<n<<"\n";return 0;}if(c=="init"&&a.size()==2){namecheck(a[1]);auto d=lpm_paths::from_utf8(a[1]);if(!fs::create_directory(d))fail("Project exists");ptree t;t.put("format","lmpkg-1");t.put("name",a[1]);t.put("version","0.1.0");t.put("lumino",engine);t.put("runtime_range",">=2.6.0 <2.7.0");write(d/"package.json",jsonout(t));write(d/(a[1]+".lmno"),"addm //Console//\nConsole.init()\nfunction hello(; return:(VOID)):{Console.println(\"Hello!\")}\n");return 0;}if(c=="build"&&a.size()==1){auto t=json(read("package.json"));unique(t);auto n=scalar(t,"name");namecheck(n);if(scalar(t,"format")=="lmpkg-2"){auto binary=read(native_filename(n));t.put("type","native");t.put("lumino","2.3-dev3");t.put("platform",native_platform());t.put("abi",native_abi());t.put("entry",native_filename(n));t.put("binary_sha256",hash256(binary));t.put("binary",b64encode(binary));}else t.put("source",read(n+".lmno"));auto p=parse(jsonout(t));if(p.raw.size()>limit)fail("Package too large");auto f=p.name+"-"+p.version+(p.is_native?"-"+native_platform():"")+".lmpkg";if(fs::exists(f))fail("Output exists");write(f,p.raw);cout<<f<<"\nSHA-256: "<<hash256(p.raw)<<"\n";return 0;}if(c=="install"&&a.size()==2){runtime_version();if(lpm_paths::from_utf8(a[1]).extension()==".lmpkg"){cout<<"Local package: no remote authenticity check\n";apply({parse(read(lpm_paths::from_utf8(a[1])))});return 0;}Resolver r;auto pos=a[1].find('@');r.resolve(a[1].substr(0,pos),pos==string::npos?"":a[1].substr(pos+1));apply(r.plan);return 0;}if(c=="update"&&a.size()==2){runtime_version();Resolver r;auto ns=a[1]=="--all"?names():vector<string>{a[1]};for(auto&n:ns){if(!present(n))fail("Not installed");r.resolve(n);}apply(r.plan);return 0;}if(c=="search"&&a.size()<=2){Resolver r;for(auto&i:r.idx)if(a.size()==1||lower(i.first).find(lower(a[1]))!=string::npos)cout<<i.first<<" "<<r.latest(i.first)<<" "<<i.second.get<string>("description","")<<"\n";return 0;}if(c=="info"&&a.size()==2){Resolver r;cout<<jsonout(r.info(a[1]));return 0;}fail("Unknown command or invalid arguments");}catch(const exception&e){cerr<<"LPMError: "<<e.what()<<"\n";return 1;}}
