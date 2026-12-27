@@ -11,6 +11,8 @@ inline map<string,V> os_functions(){
     auto add=[&](string n,size_t count,function<V(A)> fn){f[n]=native([n,count,fn](A args){if(args.size()!=count)throw Error("OS."+n+" expects "+to_string(count)+" arguments");return fn(args);});};
 #ifdef _WIN32
     const string platform="Windows",sep="\\",pathsep=";";
+#elif defined(__APPLE__)
+    const string platform="macOS",sep="/",pathsep=":";
 #else
     const string platform="Linux",sep="/",pathsep=":";
 #endif
@@ -29,6 +31,7 @@ inline map<string,V> os_functions(){
     });
     add("iswindows",0,[platform](A){return make_lumino_bool(platform=="Windows");});
     add("islinux",0,[platform](A){return make_lumino_bool(platform=="Linux");});
+    add("ismacos",0,[platform](A){return make_lumino_bool(platform=="macOS");});
     add("cwd",0,[](A){return text(lpm_paths::utf8(fs::current_path()));});
     add("chdir",1,[](A a){fs::current_path(lpm_paths::from_utf8(stringval(a[0])));return val();});
     add("tempdir",0,[](A){return text(lpm_paths::utf8(fs::temp_directory_path()));});

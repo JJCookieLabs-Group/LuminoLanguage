@@ -614,7 +614,7 @@ bool try_local_call_loop(const lvm::Instruction& inst,const S& scope){
                         // alias or shared backing always forces a new list.
                         bool reused=false;
                         if(dst->v&&dst->v.use_count()==1&&dst->v->type_id==LVSId::List&&!dynamic_cast<LVSTypedList*>(dst->v.get())){
-                            if(auto packed=clvs_native_list(dst->v);packed&&packed->native_values.data.unique()){
+                            if(auto packed=clvs_native_list(dst->v);packed&&packed->native_values.data.use_count()==1){
                                 auto& data=*packed->native_values.data;
                                 if(auto narrow=std::get_if<CLVSIntBuffer::Narrow>(&data);narrow&&
                                    all_of(scratch.begin(),scratch.end(),CLVSIntBuffer::fits)&&narrow->capacity()<=max<size_t>(64,scratch.size()*4)){

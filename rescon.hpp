@@ -4,12 +4,20 @@
 #else
 #include <sys/resource.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach/mach.h>
+#include <sys/sysctl.h>
+#endif
 #endif
 namespace rescon_impl {
 inline void arity(const A& a,size_t n){if(a.size()!=n)throw Error("rescon: incorrect number of arguments");}
 inline uint64_t memory(){
 #ifdef _WIN32
  PROCESS_MEMORY_COUNTERS p{};if(!GetProcessMemoryInfo(GetCurrentProcess(),&p,sizeof(p)))throw Error("rescon: memory unavailable");return p.WorkingSetSize;
+#elif defined(__APPLE__)
+ mach_task_basic_info_data_t info{};mach_msg_type_number_t count=MACH_TASK_BASIC_INFO_COUNT;
+ if(task_info(mach_task_self(),MACH_TASK_BASIC_INFO,reinterpret_cast<task_info_t>(&info),&count)!=KERN_SUCCESS)throw Error("rescon: memory unavailable");
+ return info.resident_size;
 #else
  std::ifstream f("/proc/self/statm");uint64_t total=0,rss=0;long page=sysconf(_SC_PAGESIZE);if(!(f>>total>>rss)||page<=0)throw Error("rescon: memory unavailable");return rss*uint64_t(page);
 #endif
@@ -18,12 +26,22 @@ inline uint64_t peak(){
 #ifdef _WIN32
  PROCESS_MEMORY_COUNTERS p{};if(!GetProcessMemoryInfo(GetCurrentProcess(),&p,sizeof(p)))throw Error("rescon: peak unavailable");return p.PeakWorkingSetSize;
 #else
- struct rusage r{};if(getrusage(RUSAGE_SELF,&r)!=0)throw Error("rescon: peak unavailable");return uint64_t(r.ru_maxrss)*1024;
+ struct rusage r{};if(getrusage(RUSAGE_SELF,&r)!=0)throw Error("rescon: peak unavailable");return uint64_t(r.ru_maxrss)
+#ifndef __APPLE__
+ *1024
+#endif
+ ;
 #endif
 }
 inline uint64_t physical(bool available){
 #ifdef _WIN32
  MEMORYSTATUSEX m{};m.dwLength=sizeof(m);if(!GlobalMemoryStatusEx(&m))throw Error("rescon: physical memory unavailable");return available?m.ullAvailPhys:m.ullTotalPhys;
+#elif defined(__APPLE__)
+ if(!available){uint64_t bytes=0;size_t len=sizeof(bytes);if(sysctlbyname("hw.memsize",&bytes,&len,nullptr,0))throw Error("rescon: physical memory unavailable");return bytes;}
+ mach_port_t host=mach_host_self();vm_size_t page=0;vm_statistics64_data_t stats{};mach_msg_type_number_t count=HOST_VM_INFO64_COUNT;
+ auto page_status=host_page_size(host,&page);auto info_status=host_statistics64(host,HOST_VM_INFO64,reinterpret_cast<host_info64_t>(&stats),&count);mach_port_deallocate(mach_task_self(),host);
+ if(page_status!=KERN_SUCCESS||info_status!=KERN_SUCCESS)throw Error("rescon: available memory unavailable");
+ return (uint64_t(stats.free_count)+uint64_t(stats.inactive_count))*uint64_t(page);
 #else
  std::ifstream f("/proc/meminfo");string key;uint64_t value;string unit;while(f>>key>>value>>unit)if(key==(available?"MemAvailable:":"MemTotal:"))return value*1024;throw Error("rescon: physical memory unavailable");
 #endif

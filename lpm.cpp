@@ -57,7 +57,7 @@ string fetch(string rel){auto p=getenv("LPM_REGISTRY");string r=p&&*p?p:remote;i
 const string alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 string b64encode(const string& s){string out;for(size_t i=0;i<s.size();i+=3){unsigned a=(unsigned char)s[i],b=i+1<s.size()?(unsigned char)s[i+1]:0,c=i+2<s.size()?(unsigned char)s[i+2]:0;out+=alphabet[a>>2];out+=alphabet[((a&3)<<4)|(b>>4)];out+=i+1<s.size()?alphabet[((b&15)<<2)|(c>>6)]:'=';out+=i+2<s.size()?alphabet[c&63]:'=';}return out;}
 string b64decode(const string& s){if(s.empty()||s.size()%4||s.size()>limit)fail("Invalid base64 payload");string out;auto v=[](char c){auto n=alphabet.find(c);if(n==string::npos)fail("Invalid base64 payload");return unsigned(n);};for(size_t i=0;i<s.size();i+=4){auto a=v(s[i]),b=v(s[i+1]);bool p=s[i+2]=='=',q=s[i+3]=='=';if((p&&!q)||((p||q)&&i+4!=s.size()))fail("Invalid base64 padding");unsigned c=p?0:v(s[i+2]),d=q?0:v(s[i+3]);out+=char((a<<2)|(b>>4));if(!p)out+=char((b<<4)|(c>>2));if(!q)out+=char((c<<6)|d);if((p&&(b&15))||(q&&!p&&(c&3)))fail("Invalid base64 padding bits");}return out;}
-string native_filename(string n){return n+(native_platform().rfind("windows-",0)==0?".dll":".so");}
+string native_filename(string n){return n+(native_platform().rfind("windows-",0)==0?".dll":native_platform().rfind("macos-",0)==0?".dylib":".so");}
 struct Package{string name,version,source,raw;map<string,string>deps;bool is_native=false;string binary;};
 Package parse(string raw){auto t=json(raw);unique(t);auto format=scalar(t,"format");Package p;p.name=scalar(t,"name");p.version=scalar(t,"version");p.raw=move(raw);namecheck(p.name);vercheck(p.version);if(t.get_child_optional("runtime_range")&&!lpr::matches(scalar(t,"runtime_range"),lpr::version(runtime_version)))fail("Incompatible package runtime range");
 if(format=="lmpkg-1"){if(scalar(t,"lumino")!=engine)fail("Incompatible source package engine");p.source=scalar(t,"source");if(p.source.empty()||p.source.find('\0')!=string::npos)fail("Invalid source");}
@@ -137,6 +137,8 @@ void verify(string n){auto p=installed(n);for(auto&d:p.deps)if(!present(d.first)
 int main(int argc,char**argv){
 #ifdef _WIN32
  wchar_t path[32768];auto n=GetModuleFileNameW(nullptr,path,32768);if(n>0&&n<32768)lpm_paths::installation_root()=fs::path(wstring(path,n)).parent_path();
+#elif defined(__APPLE__)
+ lpm_paths::installation_root()=lpm_paths::mac_executable_dir();
 #elif defined(__linux__)
  error_code ec;auto p=fs::read_symlink("/proc/self/exe",ec);if(!ec)lpm_paths::installation_root()=p.parent_path();
 #endif

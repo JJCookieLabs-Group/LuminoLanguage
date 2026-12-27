@@ -8,6 +8,8 @@ inline fs::path native_package_path(const string& n){
     if(!regex_match(n,regex("[A-Za-z][A-Za-z0-9_]{0,63}")))throw Error("invalid native module name");
 #ifdef _WIN32
     return lpm_paths::external()/n/(n+".dll");
+#elif defined(__APPLE__)
+    return lpm_paths::external()/n/(n+".dylib");
 #else
     return lpm_paths::external()/n/(n+".so");
 #endif

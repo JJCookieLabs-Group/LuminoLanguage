@@ -251,7 +251,7 @@ struct CLVSIntBuffer {
             data=make_shared<Data>(std::move(a));
         }else data=make_shared<Data>(std::move(items));
     }
-    void detach(){if(!data.unique())data=make_shared<Data>(*data);}
+    void detach(){if(data.use_count()!=1)data=make_shared<Data>(*data);}
     size_t size()const{if(auto r=std::get_if<Run>(data.get()))return r->length;if(auto a=std::get_if<Narrow>(data.get()))return a->size();return std::get<Wide>(*data).size();}
     bool empty()const{return size()==0;}
     int64_t get(size_t i)const{if(auto r=std::get_if<Run>(data.get()))return static_cast<int64_t>(at(*r,i));if(auto a=std::get_if<Narrow>(data.get()))return (*a)[i];return std::get<Wide>(*data)[i];}
@@ -517,7 +517,7 @@ struct CLVSPackedIntTable {
         bool sequential=true;
     };
     shared_ptr<Storage> data=make_shared<Storage>();
-    void detach(){if(!data.unique())data=make_shared<Storage>(*data);}
+    void detach(){if(data.use_count()!=1)data=make_shared<Storage>(*data);}
     size_t count() const{return data->dense_mode?(data->sequential?data->dense_values.size():data->order.size()):data->native_items.size();}
     bool has_dense(int64_t key) const {
         auto k=static_cast<uint64_t>(key);

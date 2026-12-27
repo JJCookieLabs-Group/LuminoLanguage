@@ -1,0 +1,60 @@
+name: Lumino 2.6.2 macOS native runtime
+on:
+  workflow_dispatch:
+  push:
+    branches: [native-macos-2.6.2]
+permissions:
+  contents: read
+jobs:
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          brew install boost curl openssl@3 ninja pkg-config
+          echo "PKG_CONFIG_PATH=$(brew --prefix curl)/lib/pkgconfig:$(brew --prefix openssl@3)/lib/pkgconfig" >> "$GITHUB_ENV"
+      - name: Build native executables
+        run: |
+          uname -m
+          clang++ --version
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DCMAKE_PREFIX_PATH="$(brew --prefix boost)" -DCMAKE_EXE_LINKER_FLAGS=-Wl,-headerpad_max_install_names -DCMAKE_MODULE_LINKER_FLAGS=-Wl,-headerpad_max_install_names
+          cmake --build build --parallel 1
+      - name: Test full runtime
+        run: |
+          ctest --test-dir build --output-on-failure
+          python3 tests/test_systcm.py build/lumino build/lpm
+          python3 tests/test_systcm_low.py build/lumino
+          python3 tests/test_systcm_util.py build/lumino
+          python3 tests/test_lpr_routing.py build/lpm
+          ./build/lumino tests/native/macos_smoke.lmno
+          ./build/lumino tests/benchmarks/duel260.lmno
+      - name: Build relocatable distribution
+        run: |
+          cmake --install build --prefix dist
+          python3 scripts/bundle_macos.py dist
+          file dist/lumino dist/lpm
+          ./dist/lumino --version
+          ./dist/lpm --version
+          ./dist/lumino tests/native/macos_smoke.lmno
+          python3 tests/test_website_native.py dist/lumino dist/lpm dist/native-build/lumWebsite.dylib
+          mkdir -p release
+          tar -czf release/lumino-runtime-macos-${{ matrix.arch }}.tar.gz -C dist .
+          (cd release && shasum -a 256 *.tar.gz > lumino-runtime-macos-${{ matrix.arch }}.tar.gz.sha256)
+          mkdir -p "$RUNNER_TEMP/relocated runtime"
+          tar -xzf release/lumino-runtime-macos-${{ matrix.arch }}.tar.gz -C "$RUNNER_TEMP/relocated runtime"
+          (cd /tmp && "$RUNNER_TEMP/relocated runtime/lumino" --version && "$RUNNER_TEMP/relocated runtime/lpm" --version)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumino-2.6.2-macos-${{ matrix.arch }}
+          path: release/
+          if-no-files-found: error

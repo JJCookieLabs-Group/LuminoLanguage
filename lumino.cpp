@@ -2099,6 +2099,8 @@ void Runtime::multitask_module(const function<void(string,V)>& add){
 fs::path executable_dir(const char* arg){
 #ifdef _WIN32
     vector<wchar_t> path(32768); DWORD n=GetModuleFileNameW(nullptr,path.data(),static_cast<DWORD>(path.size())); if(n>0&&n<path.size())return fs::path(wstring(path.data(),n)).parent_path();
+#elif defined(__APPLE__)
+    return lpm_paths::mac_executable_dir();
 #elif defined(__linux__)
     error_code ec; auto p=fs::read_symlink("/proc/self/exe",ec); if(!ec)return p.parent_path();
 #endif

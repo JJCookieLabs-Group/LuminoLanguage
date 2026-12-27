@@ -226,8 +226,15 @@ struct FD {
 };
 [[noreturn]] inline void posixfail(const char* op,int error){throw std::runtime_error(std::string(op)+": "+std::strerror(error));}
 inline void pipe_pair(FD&r,FD&w){
-    int f[2];if(pipe2(f,O_CLOEXEC))posixfail("pipe",errno);
+    int f[2];
+#ifdef __APPLE__
+    if(pipe(f))posixfail("pipe",errno);
     r.value=f[0];w.value=f[1];
+    if(fcntl(r.value,F_SETFD,FD_CLOEXEC)<0||fcntl(w.value,F_SETFD,FD_CLOEXEC)<0)posixfail("fcntl CLOEXEC",errno);
+#else
+    if(pipe2(f,O_CLOEXEC))posixfail("pipe",errno);
+    r.value=f[0];w.value=f[1];
+#endif
     // Ensure descriptors cannot accidentally coincide with child stdio.
     for(FD* fd:{&r,&w})if(fd->value<3){int n=fcntl(fd->value,F_DUPFD_CLOEXEC,3);if(n<0)posixfail("dup",errno);fd->close();fd->value=n;}
     int flags=fcntl(r.value,F_GETFL);if(flags<0||fcntl(r.value,F_SETFL,flags|O_NONBLOCK)<0)posixfail("fcntl",errno);
@@ -259,10 +266,12 @@ inline Result execute(const std::string& program,const std::vector<std::string>&
     check(posix_spawn_file_actions_adddup2(&actions,out_w.value,STDOUT_FILENO),"stdout");
     check(posix_spawn_file_actions_adddup2(&actions,err_w.value,STDERR_FILENO),"stderr");
     for(int fd:{out_r.value,out_w.value,err_r.value,err_w.value})check(posix_spawn_file_actions_addclose(&actions,fd),"close pipe");
-#if defined(__GLIBC__) && __GLIBC_PREREQ(2,34)
+#if defined(__GLIBC__)
+#if __GLIBC_PREREQ(2,34)
     check(posix_spawn_file_actions_addclosefrom_np(&actions,3),"close inherited descriptors");
 #endif
-#if defined(__GLIBC__)
+#endif
+#if defined(__GLIBC__) || defined(__APPLE__)
     if(!cwd.empty())check(posix_spawn_file_actions_addchdir_np(&actions,cwd.c_str()),"working directory");
 #else
     if(!cwd.empty())throw std::runtime_error("working directory unavailable on this platform");
@@ -270,7 +279,11 @@ inline Result execute(const std::string& program,const std::vector<std::string>&
     // New private process group allows timeout cleanup without touching any
     // unrelated process or the Lumino process itself.
     check(posix_spawnattr_setpgroup(&attr,0),"spawn group");
-    check(posix_spawnattr_setflags(&attr,POSIX_SPAWN_SETPGROUP),"spawn flags");
+    short flags=POSIX_SPAWN_SETPGROUP;
+#ifdef __APPLE__
+    flags|=POSIX_SPAWN_CLOEXEC_DEFAULT;
+#endif
+    check(posix_spawnattr_setflags(&attr,flags),"spawn flags");
     pid_t pid=-1;check(posix_spawnp(&pid,raw[0],&actions,&attr,raw.data(),environ),"launch");
     // Keep the leader unreaped until process-group cleanup. Its PID cannot
     // be recycled while we may still signal the owned group.
