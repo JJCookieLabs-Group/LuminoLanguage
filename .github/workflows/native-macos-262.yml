@@ -21,13 +21,22 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install build dependencies
         run: |
-          brew install boost curl openssl@3 ninja pkg-config
+          # Avoid rebuilding Homebrew's entire Boost dependency graph on Intel.
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1
+          for formula in curl openssl@3 ninja pkg-config; do
+            brew list --versions "$formula" >/dev/null 2>&1 || brew install "$formula"
+          done
+          cd "$RUNNER_TEMP"
+          curl -fL --retry 3 https://archives.boost.io/release/1.90.0/source/boost_1_90_0.tar.bz2 -o boost.tar.bz2
+          echo "49551aff3b22cbc5c5a9ed3dbc92f0e23ea50a0f7325b0d198b705e8ee3fc305  boost.tar.bz2" | shasum -a 256 -c -
+          tar -xjf boost.tar.bz2 boost_1_90_0/boost boost_1_90_0/LICENSE_1_0.txt
+          echo "LUMINO_BOOST_HEADERS=$RUNNER_TEMP/boost_1_90_0" >> "$GITHUB_ENV"
           echo "PKG_CONFIG_PATH=$(brew --prefix curl)/lib/pkgconfig:$(brew --prefix openssl@3)/lib/pkgconfig" >> "$GITHUB_ENV"
       - name: Build native executables
         run: |
           uname -m
           clang++ --version
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DCMAKE_PREFIX_PATH="$(brew --prefix boost)" -DCMAKE_EXE_LINKER_FLAGS=-Wl,-headerpad_max_install_names -DCMAKE_MODULE_LINKER_FLAGS=-Wl,-headerpad_max_install_names
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DLUMINO_BOOST_HEADERS="$LUMINO_BOOST_HEADERS" -DCMAKE_EXE_LINKER_FLAGS=-Wl,-headerpad_max_install_names -DCMAKE_MODULE_LINKER_FLAGS=-Wl,-headerpad_max_install_names
           cmake --build build --parallel 1
       - name: Test full runtime
         run: |
@@ -42,6 +51,7 @@ jobs:
         run: |
           cmake --install build --prefix dist
           python3 scripts/bundle_macos.py dist
+          cp "$LUMINO_BOOST_HEADERS/LICENSE_1_0.txt" dist/licenses/Boost-LICENSE.txt
           file dist/lumino dist/lpm
           ./dist/lumino --version
           ./dist/lpm --version

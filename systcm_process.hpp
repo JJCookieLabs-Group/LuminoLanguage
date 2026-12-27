@@ -1,4 +1,5 @@
 #pragma once
+#include <filesystem>
 #include <algorithm>
 #include <atomic>
 #include <array>
@@ -284,7 +285,14 @@ inline Result execute(const std::string& program,const std::vector<std::string>&
     flags|=POSIX_SPAWN_CLOEXEC_DEFAULT;
 #endif
     check(posix_spawnattr_setflags(&attr,flags),"spawn flags");
-    pid_t pid=-1;check(posix_spawnp(&pid,raw[0],&actions,&attr,raw.data(),environ),"launch");
+    // Darwin may resolve the executable before applying child chdir actions.
+    // Preserve argv[0], and anchor explicit relative paths to the requested cwd.
+    std::string executable=argv[0];
+#ifdef __APPLE__
+    if(!cwd.empty()&&executable.find('/')!=std::string::npos&&!std::filesystem::path(executable).is_absolute())
+        executable=(std::filesystem::absolute(std::filesystem::path(cwd))/executable).string();
+#endif
+    pid_t pid=-1;check(posix_spawnp(&pid,executable.c_str(),&actions,&attr,raw.data(),environ),"launch");
     // Keep the leader unreaped until process-group cleanup. Its PID cannot
     // be recycled while we may still signal the owned group.
     struct Child{

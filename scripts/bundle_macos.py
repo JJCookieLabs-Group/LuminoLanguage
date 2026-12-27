@@ -28,8 +28,10 @@ while pending:
         if seen[dest]!=origin:raise RuntimeError(f"Library name collision: {dest}")
         continue
     seen[dest]=origin;changes=[]
+    ident=cmd("otool","-D",str(origin)).splitlines()[1:]
+    identities={s.strip() for s in ident}
     for dep in deps(origin):
-        if system(dep):continue
+        if system(dep) or dep in identities:continue
         real=resolve(dep,origin)
         if real==origin.resolve():continue # dylib's own identity
         if not real.is_file():raise RuntimeError(f"Missing library: {dep}")
@@ -38,8 +40,8 @@ while pending:
         if not target.exists():
             shutil.copy2(real,target);target.chmod(0o755)
             for parent in real.parents:
-                if parent.parent.parent.name=="Cellar":
-                    name=parent.parent.name
+                if parent.parent.name=="Cellar":
+                    name=parent.parts[-2]
                     for pat in ("LICENSE*","COPYING*","NOTICE*","COPYRIGHT*"):
                         for f in parent.glob(pat):
                             if f.is_file():
