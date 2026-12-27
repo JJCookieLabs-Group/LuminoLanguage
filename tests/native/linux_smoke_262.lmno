@@ -1,0 +1,8 @@
+addm //Console, OS, rescon, systcm//
+#[Console, OS, rescon, systcm]#.init()
+assert(OS.platform()=="Linux" AND OS.islinux() AND NOT OS.ismacos())
+assert(OS.architecture()=="arm64" OR OS.architecture()=="x86_64")
+assert(rescon.memory()>0 AND rescon.memory_peak()>0 AND rescon.memory_total()>0)
+assert(rescon.memory_available()>=0 AND systcm.available())
+assert(systcm.secureBytes(32).len()==32)
+Console.println("LINUX_OK ",OS.architecture())

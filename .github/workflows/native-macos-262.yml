@@ -1,4 +1,4 @@
-name: Lumino 2.6.2 macOS native runtime
+name: Lumino 2.6.2 macOS and Linux full validation
 on:
   workflow_dispatch:
   push:
@@ -6,20 +6,26 @@ on:
 permissions:
   contents: read
 jobs:
-  macos:
+  native:
     strategy:
       fail-fast: false
       matrix:
         include:
           - runner: macos-15
             arch: arm64
+            platform: macos
           - runner: macos-15-intel
             arch: x64
+            platform: macos
+          - runner: ubuntu-24.04
+            arch: x64
+            platform: linux
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - name: Install build dependencies
+      - name: Install macOS build dependencies
+        if: runner.os == 'macOS'
         run: |
           # Avoid rebuilding Homebrew's entire Boost dependency graph on Intel.
           export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1
@@ -32,39 +38,92 @@ jobs:
           tar -xjf boost.tar.bz2 boost_1_90_0/boost boost_1_90_0/LICENSE_1_0.txt
           echo "LUMINO_BOOST_HEADERS=$RUNNER_TEMP/boost_1_90_0" >> "$GITHUB_ENV"
           echo "PKG_CONFIG_PATH=$(brew --prefix curl)/lib/pkgconfig:$(brew --prefix openssl@3)/lib/pkgconfig" >> "$GITHUB_ENV"
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y libboost-dev libcurl4-openssl-dev libssl-dev ninja-build
       - name: Build native executables
+        id: build
         run: |
           uname -m
-          clang++ --version
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DLUMINO_BOOST_HEADERS="$LUMINO_BOOST_HEADERS" -DCMAKE_EXE_LINKER_FLAGS=-Wl,-headerpad_max_install_names -DCMAKE_MODULE_LINKER_FLAGS=-Wl,-headerpad_max_install_names
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            clang++ --version
+            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DLUMINO_BOOST_HEADERS="$LUMINO_BOOST_HEADERS" -DCMAKE_EXE_LINKER_FLAGS=-Wl,-headerpad_max_install_names -DCMAKE_MODULE_LINKER_FLAGS=-Wl,-headerpad_max_install_names
+          else
+            g++ --version
+            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          fi
           cmake --build build --parallel 1
-      - name: Test full runtime
+      - name: Full CTest suite
+        if: steps.build.outcome == 'success' && !cancelled()
+        run: ctest --test-dir build --output-on-failure --output-junit "$RUNNER_TEMP/ctest.xml"
+      - name: Test systcm, package routing and host metrics
+        if: steps.build.outcome == 'success' && !cancelled()
         run: |
-          ctest --test-dir build --output-on-failure
           python3 tests/test_systcm.py build/lumino build/lpm
           python3 tests/test_systcm_low.py build/lumino
           python3 tests/test_systcm_util.py build/lumino
           python3 tests/test_lpr_routing.py build/lpm
-          ./build/lumino tests/native/macos_smoke.lmno
-          ./build/lumino tests/benchmarks/duel260.lmno
-      - name: Build relocatable distribution
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            ./build/lumino tests/native/macos_smoke.lmno
+          else
+            ./build/lumino tests/native/linux_smoke_262.lmno
+          fi
+      - name: VM modes and benchmarks
+        if: steps.build.outcome == 'success' && !cancelled()
+        run: |
+          LUMINO_VM=1 LUMINO_LVM_LOCAL=0 ./build/lumino tests/typed-cache-guards.lmno
+          for pair in '0 0' '1 0' '1 1'; do
+            read -r vm local <<< "$pair"
+            echo "DUEL vm=$vm local=$local"
+            LUMINO_VM="$vm" LUMINO_LVM_LOCAL="$local" ./build/lumino tests/benchmarks/duel260.lmno
+          done
+      - name: Stress test VM modes, tasks and memory
+        if: steps.build.outcome == 'success' && !cancelled()
+        run: python3 tests/benchmarks/benchmark_complex_stress.py build/lumino "$RUNNER_TEMP/stress.json"
+      - name: Audit loops, collections and Unicode (legacy migration)
+        if: steps.build.outcome == 'success' && !cancelled()
+        run: LUMINO_LEGACY=1 python3 tests/benchmarks/audit_lvm.py build/lumino
+      - name: Build and verify relocated distribution
+        if: steps.build.outcome == 'success' && !cancelled()
         run: |
           cmake --install build --prefix dist
-          python3 scripts/bundle_macos.py dist
-          cp "$LUMINO_BOOST_HEADERS/LICENSE_1_0.txt" dist/licenses/Boost-LICENSE.txt
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            python3 scripts/bundle_macos.py dist
+            cp "$LUMINO_BOOST_HEADERS/LICENSE_1_0.txt" dist/licenses/Boost-LICENSE.txt
+            suffix=dylib
+            smoke=macos_smoke.lmno
+          else
+            suffix=so
+            smoke=linux_smoke_262.lmno
+            mkdir -p dist/licenses
+            cp /usr/share/doc/libboost-dev/copyright dist/licenses/Boost-copyright.txt
+          fi
           file dist/lumino dist/lpm
-          ./dist/lumino --version
-          ./dist/lpm --version
-          ./dist/lumino tests/native/macos_smoke.lmno
-          python3 tests/test_website_native.py dist/lumino dist/lpm dist/native-build/lumWebsite.dylib
           mkdir -p release
-          tar -czf release/lumino-runtime-macos-${{ matrix.arch }}.tar.gz -C dist .
-          (cd release && shasum -a 256 *.tar.gz > lumino-runtime-macos-${{ matrix.arch }}.tar.gz.sha256)
-          mkdir -p "$RUNNER_TEMP/relocated runtime"
-          tar -xzf release/lumino-runtime-macos-${{ matrix.arch }}.tar.gz -C "$RUNNER_TEMP/relocated runtime"
-          (cd /tmp && "$RUNNER_TEMP/relocated runtime/lumino" --version && "$RUNNER_TEMP/relocated runtime/lpm" --version)
+          archive="lumino-runtime-${{ matrix.platform }}-${{ matrix.arch }}.tar.gz"
+          tar -czf "release/$archive" -C dist .
+          (cd release && shasum -a 256 "$archive" > "$archive.sha256" && shasum -a 256 -c "$archive.sha256")
+          root="$RUNNER_TEMP/relocated runtime"
+          mkdir -p "$root"
+          tar -xzf "release/$archive" -C "$root"
+          cd /tmp
+          unset LUMINO_HOME LPM_REGISTRY
+          "$root/lumino" --version
+          "$root/lpm" --version
+          "$root/lumino" "$GITHUB_WORKSPACE/tests/native/$smoke"
+          LUMINO_LEGACY=1 python3 "$GITHUB_WORKSPACE/tests/test_website_native.py" "$root/lumino" "$root/lpm" "$root/native-build/lumWebsite.$suffix"
+          python3 "$GITHUB_WORKSPACE/tests/test_lpr_routing.py" "$root/lpm"
+          echo "RELOCATED_RUNTIME_OK"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.build.outcome == 'success'
+        with:
+          name: Lumino-2.6.2-test-results-${{ matrix.platform }}-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/ctest.xml
+            ${{ runner.temp }}/stress.json
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-2.6.2-macos-${{ matrix.arch }}
+          name: Lumino-2.6.2-${{ matrix.platform }}-${{ matrix.arch }}
           path: release/
           if-no-files-found: error

@@ -75,6 +75,13 @@ with tempfile.TemporaryDirectory() as td:
         p=subprocess.run([EXE,str(missing)],env=ENV,capture_output=True,text=True)
         assert p.returncode!=0 and "integrity mismatch" in p.stderr,p.stderr
         installed.write_bytes(original)
+        # Ensure native packages work in the 2.6 syntax without migration mode.
+        strict=d/"strict.lmno"
+        strict.write_text('addm //lumWebsite// as //lw//\nlw.init()\nlw.title("Strict 2.6.2")\nlw.text("Native package OK")\nlw.export("strict.html")\n',encoding="utf-8")
+        p=subprocess.run([EXE,str(strict)],cwd=d,env=ENV | {"LUMINO_LEGACY":"0"},capture_output=True,text=True,timeout=20)
+        assert p.returncode==0,(p.stdout,p.stderr)
+        assert "Native package OK" in (d/"strict.html").read_text(encoding="utf-8")
+        print("PASS: strict 2.6 native package")
     # Render / export / legacy named syntax and HTML escaping.
     source=d/"static_test.lmno"
     source.write_text('''addm //lumlan//
