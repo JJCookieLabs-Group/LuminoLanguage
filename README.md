@@ -1,10 +1,12 @@
 <p align="center"><img src="vscode-extension/images/logo.png" alt="Lumino logo" width="100"></p>
 
-# Lumino — 2.6.2 Stable
+# Lumino Programming Language — 2.6.2 Stable
 
 <p align="center"><img alt="Stable release" src="https://img.shields.io/badge/Stable-2.6.2-228B22"> <img alt="C++23" src="https://img.shields.io/badge/runtime-C%2B%2B23-2457A7"> <img alt="Native VM" src="https://img.shields.io/badge/VM-LVM-64748B"></p>
 
 **Native system programming and Typed VM.** Lumino 2.6.2 Stable adds the integrated systcm System Command Module (64 public names), including controlled process execution, bounds-checked native buffers, integer/float memory operations, file locks, atomic writes and OS-backed randomness. It also includes Typed VM optimizations and compact byte buffers. Windows, Linux, LPM and VSIX validation passed on the engine commit [`7acafe7`](https://github.com/JJCookieLabs-Group/LuminoLanguage/commit/7acafe739ed8aed7c7ded4bdec617d6d4e97d5d1).
+
+**[Official Lumino website](https://luminolanguage.github.io/)** · [Documentation](https://luminolanguage.github.io/docs/) · [Online playground](https://luminolanguage.github.io/playground/) · [Downloads](https://luminolanguage.github.io/download/)
 
 ## Downloads
 
