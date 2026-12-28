@@ -1,0 +1,13 @@
+addm //Console, keyboard//
+#[Console, keyboard]#.init()
+
+if (NOT keyboard.available()):{
+    Console.println("Interactive terminal required")
+}
+else():{
+    while (TRUE):{
+        var key:(string)=keyboard.read()
+        if (key=="ESC" OR key=="CTRL+C"):{break}
+        Console.println(key)
+    }
+}

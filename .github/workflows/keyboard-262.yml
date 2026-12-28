@@ -1,0 +1,80 @@
+name: Keyboard native package 1.0.0 (Lumino 2.6.2)
+on:
+  workflow_dispatch:
+  push:
+    branches: [package-keyboard-2.6.2]
+permissions:
+  contents: read
+jobs:
+  keyboard:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: linux-x64
+          - runner: windows-latest
+            platform: windows-x64
+          - runner: macos-15-intel
+            platform: macos-x64
+          - runner: macos-15
+            platform: macos-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y libboost-dev libcurl4-openssl-dev libssl-dev ninja-build
+      - name: macOS dependencies
+        if: runner.os == 'macOS'
+        run: |
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1
+          for formula in curl openssl@3 ninja pkg-config; do
+            brew list --versions "$formula" >/dev/null 2>&1 || brew install "$formula"
+          done
+          cd "$RUNNER_TEMP"
+          curl -fL --retry 3 https://archives.boost.io/release/1.90.0/source/boost_1_90_0.tar.bz2 -o boost.tar.bz2
+          echo "49551aff3b22cbc5c5a9ed3dbc92f0e23ea50a0f7325b0d198b705e8ee3fc305  boost.tar.bz2" | shasum -a 256 -c -
+          tar -xjf boost.tar.bz2 boost_1_90_0/boost
+          echo "LUMINO_BOOST_HEADERS=$RUNNER_TEMP/boost_1_90_0" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=$(brew --prefix curl)/lib/pkgconfig:$(brew --prefix openssl@3)/lib/pkgconfig" >> "$GITHUB_ENV"
+      - name: Build and verify POSIX package
+        if: runner.os != 'Windows'
+        run: |
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DLUMINO_BOOST_HEADERS="$LUMINO_BOOST_HEADERS"
+            suffix=dylib
+          else
+            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+            suffix=so
+          fi
+          cmake --build build --parallel 1 --target lumino lpm keyboard
+          python3 tests/test_keyboard_native.py build/lumino build/lpm "build/keyboard.$suffix" release
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-boost
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+      - name: Build Windows package
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 1 --target lumino lpm keyboard
+          cp /ucrt64/bin/libstdc++-6.dll /ucrt64/bin/libgcc_s_seh-1.dll /ucrt64/bin/libwinpthread-1.dll build/
+      - name: Verify Windows package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: python tests/test_keyboard_native.py build/lumino.exe build/lpm.exe build/keyboard.dll release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: keyboard-1.0.0-${{ matrix.platform }}
+          path: release/*.lmpkg
+          if-no-files-found: error
