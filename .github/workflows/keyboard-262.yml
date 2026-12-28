@@ -1,4 +1,4 @@
-name: Keyboard native package 1.0.0 (Lumino 2.6.2)
+name: Keyboard native package 1.1.0 (Lumino 2.6.2)
 on:
   workflow_dispatch:
   push:
@@ -75,6 +75,6 @@ jobs:
         run: python tests/test_keyboard_native.py build/lumino.exe build/lpm.exe build/keyboard.dll release
       - uses: actions/upload-artifact@v4
         with:
-          name: keyboard-1.0.0-${{ matrix.platform }}
+          name: keyboard-1.1.0-${{ matrix.platform }}
           path: release/*.lmpkg
           if-no-files-found: error
