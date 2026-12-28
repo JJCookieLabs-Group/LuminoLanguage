@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory() as td:
     package_dir.mkdir()
     shutil.copy2(plugin, package_dir / plugin.name)
     (package_dir / "package.json").write_text(json.dumps({
-        "format": "lmpkg-2", "name": "keyboard", "version": "1.0.0", "dependencies": {}
+        "format": "lmpkg-2", "name": "keyboard", "version": "1.0.0", "runtime_range": ">=2.6.2 <2.6.3", "dependencies": {}
     }), encoding="utf-8")
     def run(argv, cwd=root, **kw):
         return subprocess.run([str(x) for x in argv], cwd=cwd, env=env, timeout=30,
@@ -59,7 +59,8 @@ with tempfile.TemporaryDirectory() as td:
                         os.write(master, payload)
                     out, err = proc.communicate(timeout=10)
                     assert proc.returncode == 0, (out, err)
-                    assert termios.tcgetattr(slave) == old, "terminal attributes not restored"
+                    actual = termios.tcgetattr(slave)
+                    assert actual == old, ("terminal attributes not restored", old, actual)
                     return out.decode("utf-8")
                 finally:
                     if proc.poll() is None:
