@@ -12,6 +12,8 @@ jobs:
       - run: g++ -std=c++23 -O1 -DLUMINO_LAZY_CRYPTO=1 -pthread lumino.cpp -ldl -o lumino-dev
       - run: python3 tests/native/test_lmc.py ./lumino-dev
       - run: python3 tests/native/test_code_extension.py ./lumino-dev
+      - run: python3 tests/native/test_code_extension_fast.py ./lumino-dev
+      - run: python3 tests/benchmarks/bench_code_extension.py ./lumino-dev 100000 3
       - run: python3 tests/benchmarks/bench_lmc.py ./lumino-dev
       - uses: actions/upload-artifact@v4
         with:
@@ -32,4 +34,6 @@ jobs:
       - run: g++ -std=c++23 -O1 -pthread lumino.cpp -o lumino-dev.exe -lbcrypt -lws2_32 -lpsapi -lshell32
       - run: python tests/native/test_lmc.py ./lumino-dev.exe
       - run: python tests/native/test_code_extension.py ./lumino-dev.exe
+      - run: python tests/native/test_code_extension_fast.py ./lumino-dev.exe
+      - run: python tests/benchmarks/bench_code_extension.py ./lumino-dev.exe 100000 3
       - run: python tests/benchmarks/bench_lmc.py ./lumino-dev.exe

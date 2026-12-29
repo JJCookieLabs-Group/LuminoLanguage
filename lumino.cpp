@@ -1601,6 +1601,7 @@ V register_call(const V& f,const V* args,size_t count){
     if(d.op==O::CompoundName)compound_register(d,dst,std::move(result));else store_register(d,dst,std::move(result));
     return true;
 }
+#include "code_extension_fast.inc"
 V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A* locals=nullptr,shared_ptr<lvm::Function> active_fn=nullptr,bool discard_result=false){
     int at=p&&!p->ins.empty()?p->ins.front().line:0;try{
     using O=lvm::Op;
@@ -1808,6 +1809,10 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
         case O::Enum:{auto v=val("enum");v->scope()=scope();size_t j=0;for(auto& x:i.names)declare(v->scope(),x,"any",enum_value(i.t+"."+x,j++),true);declare(s,i.t,"any",v,true);break;}
         case O::IfBlock:for(size_t j=0;j<i.blocks.size();j+=2)if(!i.blocks[j]||condition(i.blocks[j],s)){blockrun(i.blocks[j+1],s);break;}break;
         case O::While:case O::For:{
+            if(i.op==O::For&&!clvs_external_native&&!task_control::current&&!lumino_debug::active()&&try_extension_call_loop(i,s)){
+                if(vm_enabled){++vm_loops;++lvm_tight_loops;}else ++lvm_generic_loops;
+                break;
+            }
             if(i.op==O::For&&vm_enabled&&lvm_local_enabled&&!clvs_external_native&&!task_control::current&&!lumino_debug::active()&&try_local_call_loop(i,s)){
                 ++vm_loops;++lvm_tight_loops;++lvm_local_call_loops;break;
             }

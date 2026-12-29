@@ -9,21 +9,33 @@ struct Context {
 inline Context process;
 inline bool name(const string& s){return s=="codeExtension"||s=="pkgExtension";}
 inline void set(const vector<string>& a,size_t first,string entry,string mode){
-    process.args.assign(a.begin()+first,a.end());
-    process.entry=std::move(entry);process.mode=std::move(mode);
+    process.args.assign(a.begin()+first,a.end());process.entry=std::move(entry);process.mode=std::move(mode);
 }
-inline void arity(const A& a,size_t n){if(a.size()!=n)throw Error("codeExtension: incorrect number of arguments");}
+enum class Op:uint8_t{Args,Argc,Arg,HasArg,Entry,Executable,Cwd,Mode,Version,IsCompiled,Other};
+inline constexpr std::array<std::pair<string_view,Op>,10> members{{
+    {"args",Op::Args},{"argc",Op::Argc},{"arg",Op::Arg},{"hasArg",Op::HasArg},
+    {"entry",Op::Entry},{"executable",Op::Executable},{"cwd",Op::Cwd},{"mode",Op::Mode},
+    {"version",Op::Version},{"isCompiled",Op::IsCompiled}
+}};
+inline Op lookup(string_view n){for(auto [key,op]:members)if(n==key)return op;return Op::Other;}
+inline size_t arity(Op op){return op==Op::Arg||op==Op::HasArg?1:0;}
+inline V invoke(Op op,std::span<const V> a){
+    if(a.size()!=arity(op))throw Error("codeExtension: incorrect number of arguments");
+    switch(op){
+    case Op::Args:{A out;out.reserve(process.args.size());for(auto& x:process.args)out.push_back(text(x));return arr(std::move(out));}
+    case Op::Argc:return integer(process.args.size());
+    case Op::Arg:{auto i=small(a[0]);if(i<0||uint64_t(i)>=process.args.size())throw Error("codeExtension: argument index out of range");return text(process.args[size_t(i)]);}
+    case Op::HasArg:{const auto key=stringval(a[0]);return make_lumino_bool(find(process.args.begin(),process.args.end(),key)!=process.args.end());}
+    case Op::Entry:return text(process.entry);
+    case Op::Executable:return text(process.executable);
+    case Op::Cwd:return text(lpm_paths::utf8(fs::current_path()));
+    case Op::Mode:return text(process.mode);
+    case Op::Version:return text(runtime_version);
+    case Op::IsCompiled:return make_lumino_bool(process.mode=="bytecode"||process.mode=="native");
+    default:throw Error("unknown codeExtension operation");
+    }
+}
 inline void bind(const S& s){
-    auto add=[&](const string& n,V f){declare(s,n,"any",std::move(f),true);};
-    add("args",native([](A a){arity(a,0);A out;out.reserve(process.args.size());for(auto& x:process.args)out.push_back(text(x));return arr(std::move(out));}));
-    add("argc",native([](A a){arity(a,0);return integer(process.args.size());}));
-    add("arg",native([](A a){arity(a,1);auto i=small(a[0]);if(i<0||uint64_t(i)>=process.args.size())throw Error("codeExtension: argument index out of range");return text(process.args[size_t(i)]);}));
-    add("hasArg",native([](A a){arity(a,1);auto key=stringval(a[0]);return make_lumino_bool(find(process.args.begin(),process.args.end(),key)!=process.args.end());}));
-    add("entry",native([](A a){arity(a,0);return text(process.entry);}));
-    add("executable",native([](A a){arity(a,0);return text(process.executable);}));
-    add("cwd",native([](A a){arity(a,0);return text(lpm_paths::utf8(fs::current_path()));}));
-    add("mode",native([](A a){arity(a,0);return text(process.mode);}));
-    add("version",native([](A a){arity(a,0);return text(runtime_version);}));
-    add("isCompiled",native([](A a){arity(a,0);return make_lumino_bool(process.mode=="bytecode"||process.mode=="native");}));
+    for(auto [n,op]:members)declare(s,string(n),"any",native([op](A a){return invoke(op,std::span<const V>(a.data(),a.size()));}),true);
 }
 }
