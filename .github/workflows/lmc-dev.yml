@@ -11,6 +11,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y g++ libboost-dev libcurl4-openssl-dev libssl-dev
       - run: g++ -std=c++23 -O1 -DLUMINO_LAZY_CRYPTO=1 -pthread lumino.cpp -ldl -o lumino-dev
       - run: python3 tests/native/test_lmc.py ./lumino-dev
+      - run: python3 tests/benchmarks/bench_lmc.py ./lumino-dev
       - uses: actions/upload-artifact@v4
         with:
           name: lumino-lmc-linux-dev
@@ -29,3 +30,4 @@ jobs:
           install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-boost mingw-w64-ucrt-x86_64-python
       - run: g++ -std=c++23 -O1 -pthread lumino.cpp -o lumino-dev.exe -lbcrypt -lws2_32 -lpsapi -lshell32
       - run: python tests/native/test_lmc.py ./lumino-dev.exe
+      - run: python tests/benchmarks/bench_lmc.py ./lumino-dev.exe
