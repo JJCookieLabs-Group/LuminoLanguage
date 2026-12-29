@@ -49,14 +49,14 @@ struct Writer {
     }
 };
 struct Reader {
-    const string& b; size_t pos=0, budget=max_items;shared_ptr<NameTable> symbols=make_shared<NameTable>();
+    string_view b; size_t pos=0, budget=max_items;shared_ptr<NameTable> symbols=make_shared<NameTable>();
     unsigned byte(){if(pos>=b.size())fail("truncated file");return static_cast<unsigned char>(b[pos++]);}
     bool flag(){auto n=byte();if(n>1)fail("invalid flag");return n!=0;}
     uint32_t u32(){uint32_t n=0;for(int j=0;j<4;++j)n|=uint32_t(byte())<<(8*j);return n;}
     uint64_t u64(){uint64_t n=0;for(int j=0;j<8;++j)n|=uint64_t(byte())<<(8*j);return n;}
     size_t items(){auto n=u32();if(n>budget||n>b.size()-pos)fail("section exceeds limit");budget-=n;return n;}
-    string str(){auto n=u32();if(n>max_string||n>b.size()-pos)fail("invalid string length");auto s=b.substr(pos,n);pos+=n;return s;}
-    vector<string> strings(){vector<string>a;auto n=items();for(size_t j=0;j<n;++j)a.push_back(str());return a;}
+    string str(){auto n=u32();if(n>max_string||n>b.size()-pos)fail("invalid string length");auto s=string(b.substr(pos,n));pos+=n;return s;}
+    vector<string> strings(){vector<string>a;auto n=items();a.reserve(min(n,size_t(4096)));for(size_t j=0;j<n;++j)a.push_back(str());return a;}
     V value(){
         switch(byte()){
         case 0:return {};case 1:return val();case 2:return val("unset");
@@ -68,7 +68,7 @@ struct Reader {
     }
     P code(unsigned depth=0){
         if(depth>256)fail("nesting limit");if(!flag())return {};
-        auto p=program();p->symbols=symbols;auto n=items();
+        auto p=program();p->symbols=symbols;auto n=items();p->ins.reserve(min(n,size_t(4096)));
         for(size_t j=0;j<n;++j){
             auto op=byte();if(op>unsigned(Op::LoadMembers)||op==unsigned(Op::LoadLocal))fail("invalid opcode");
             auto t=str();auto& i=emit(p,Op(op),std::move(t));i.u=str();i.count=u32();i.target=u32();
@@ -177,7 +177,7 @@ inline string encode(const P& p,uint32_t format=version){
     else if(format==2)payload=CompactWriter().finish(p);
     else fail("unsupported format version");
     Writer h;h.b.assign(magic,8);h.u32(format);h.u32(lumino_legacy_syntax()?1:0);h.u32(payload.size());h.u32(checksum(payload));
-    return h.b+payload;
+    h.b.reserve(h.b.size()+payload.size());h.b+=payload;return std::move(h.b);
 }
 inline P decode(const string& bytes,uint32_t* actual=nullptr,bool prepare=true,bool internal_link=false){
     if(bytes.size()<24||bytes.size()>max_size+24||bytes.compare(0,8,magic,8))fail("invalid magic or file size");
@@ -187,7 +187,7 @@ inline P decode(const string& bytes,uint32_t* actual=nullptr,bool prepare=true,b
     auto len=header.u32(),crc=header.u32();if(len!=bytes.size()-24)fail("invalid payload length");
     auto payload=string_view(bytes).substr(24);if(checksum(payload)!=crc)fail("checksum mismatch");
     P p;shared_ptr<NameTable> symbols;
-    if(format==1){string old(payload);Reader r{old};p=r.code();if(r.pos!=old.size())fail("trailing bytes");symbols=r.symbols;}
+    if(format==1){Reader r{payload};p=r.code();if(r.pos!=payload.size())fail("trailing bytes");symbols=r.symbols;}
     else{CompactReader r{payload};r.pools();p=r.code();if(r.pos!=payload.size())fail("trailing bytes");symbols=r.symbols;}
     validate(p);if(actual)*actual=format;
     if(prepare){Compiler compiler;compiler.symbols=symbols;rebuild_plans(p,compiler,lumino_vm::enabled());}

@@ -1,3 +1,12 @@
+## 2.6.3
+
+- LMC2 compact, source-free bytecode with checked LMC1 compatibility, CLI compilation, verification and disassembly.
+- Native internal packages are linked through verified LMC2 modules; built-in primitives and native extension ABI remain unchanged.
+- `codeExtension` provides process arguments and context; `pkgExtension` remains an alias. Large argument sets use indexed membership.
+- Compact integer lists and tuples support native find/count; compact lists reverse, clear, pop and delete without unnecessary materialization. Copy-on-write and mixed-type fallback are preserved.
+- Shorter LMC decode/encode and typed-plan reconstruction paths.
+- Publication is gated on Windows/Linux runtime, LMC, LPM, installer and VSIX validation.
+
 ## 2.6.2 — Stable (2026-12-26)
 
 - Integrate systcm (64 public names): owned process execution and asynchronous jobs, bounded native memory handles, typed integer/float access, OS-backed randomness, atomic writes and advisory file locks.

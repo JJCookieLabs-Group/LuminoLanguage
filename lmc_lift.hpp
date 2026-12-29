@@ -11,7 +11,8 @@ struct Lifter {
         case LVSId::Void:return mk("literal","VOID");
         case LVSId::Unset:return mk("lmc_unset");
         case LVSId::Bool:return mk("literal",v->b()?"TRUE":"FALSE");
-        case LVSId::SmallInt:case LVSId::BigInt:return mk("num",asint(v).str());
+        case LVSId::SmallInt:return mk("num",to_string(v->small_value()));
+        case LVSId::BigInt:return mk("num",asint(v).str());
         case LVSId::Float:if(!isfinite(v->d()))no();return mk("num",float_text(v->d()));
         case LVSId::String:return mk("str",v->sread());
         default:no();
@@ -106,7 +107,8 @@ inline bool equivalent(const P& a,const P& b);
 inline bool same_constant(const V& a,const V& b){
     if(!a||!b)return !a&&!b;if(a->type_id!=b->type_id)return false;
     switch(a->type_id){case LVSId::Void:case LVSId::Unset:return true;
-    case LVSId::SmallInt:case LVSId::BigInt:return asint(a)==asint(b);
+    case LVSId::SmallInt:return a->small_value()==b->small_value();
+    case LVSId::BigInt:return asint(a)==asint(b);
     case LVSId::Float:return std::bit_cast<uint64_t>(a->d())==std::bit_cast<uint64_t>(b->d());
     case LVSId::String:return a->sread()==b->sread();case LVSId::Bool:return a->b()==b->b();default:return false;}
 }

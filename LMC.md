@@ -1,6 +1,6 @@
-# Lumino 2.6.3-dev2 — LMC2 and codeExtension
+# Lumino 2.6.3 — LMC2 and codeExtension
 
-Development branch; not a replacement for the 2.6.2 stable release.
+LMC2 is the default compiled-bytecode format. LMC1 remains readable.
 
 ## CLI
 ```sh
@@ -82,10 +82,10 @@ Source-free compiled modules can be placed next to the caller, in modules/, or i
 existing external package directory. If both same-directory .lmno and .lmc exist, source
 wins. Explicit .init(), from-load and lazy from-use work for declaration-only modules.
 Top-level executable statements still require explicit .init(), as with source modules. LPM's external registry format remains unchanged. Native packages still need the
-matching ABI and platform. LMC1 is experimental and will reject unknown format revisions.
+matching ABI and platform. LMC1 is retained for compatibility; unknown format revisions are rejected.
 
 
-## Internal packages (2.6.3 development branch)
+## Internal packages (2.6.3)
 
 The internal packages use platform-neutral LMC2 link programs in
 `packages/int/<name>/<name>.lmc`. Import normally:

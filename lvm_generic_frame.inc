@@ -197,6 +197,7 @@ struct GenericFramePlan {
             }
             if(n=="pop"&&args.empty()){
                 task_control::poll();DepthGuard g(call_depth,512,"Recursion limit exceeded");
+                if(clvs_hash_enabled())if(auto p=clvs_native_list(obj)){auto n=p->native_values.size();if(!n)throw Error("IndexError: index out of bounds");return integer_small(p->native_values.erase_at(n-1));}
                 auto& a=obj->a();if(a.empty())throw Error("IndexError: index out of bounds");auto x=a.back();a.pop_back();return x;
             }
         }

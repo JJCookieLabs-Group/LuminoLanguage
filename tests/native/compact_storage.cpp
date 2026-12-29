@@ -1,6 +1,29 @@
 #include "native_values.hpp"
 void require(bool ok){if(!ok)throw Error("compact CLVS storage regression");}
 int main(){
+    {
+    CLVSIntBuffer ar;
+    for(int64_t i=0;i<100000;++i)ar.push_back(i*2);
+    require(std::holds_alternative<CLVSIntBuffer::Run>(*ar.data));
+    require(ar.find_index(199998)==99999&&ar.find_index(3)==CLVSIntBuffer::not_found);
+    require(ar.count(10)==1&&ar.count(3)==0);
+    auto ar_copy=ar;ar.reverse();
+    require(ar.data!=ar_copy.data&&ar.get(0)==199998&&ar_copy.get(0)==0);
+    require(std::holds_alternative<CLVSIntBuffer::Run>(*ar.data));
+    require(ar.erase_at(ar.size()-1)==0&&ar.erase_at(0)==199998);
+    require(std::holds_alternative<CLVSIntBuffer::Run>(*ar.data)&&ar.size()==99998);
+    ar.clear();require(ar.empty()&&ar_copy.size()==100000);
+    CLVSIntBuffer repeated;for(int i=0;i<100000;++i)repeated.push_back(9);
+    require(repeated.count(9)==100000&&repeated.find_index(9)==0);
+    require(repeated.erase_at(500)==9&&repeated.size()==99999&&std::holds_alternative<CLVSIntBuffer::Run>(*repeated.data));
+    CLVSIntBuffer wide({INT64_MAX,0,INT64_MIN,INT64_MAX});auto wide_copy=wide;
+    require(wide.count(INT64_MAX)==2&&wide.find_index(INT64_MIN)==2);
+    wide.reverse();require(wide.get(1)==INT64_MIN&&wide_copy.get(1)==0);
+    require(wide.erase_at(1)==INT64_MIN&&wide.size()==3);
+    CLVSIntBuffer extreme({0,INT64_MIN});extreme.reverse();
+    require(extreme.get(0)==INT64_MIN&&extreme.get(1)==0);
+    }
+
     auto raw_bytes=packed_bytes(vector<unsigned char>(1048576,42));
     require(clvs_native_bytes(raw_bytes)&&clvs_collection_size(raw_bytes)==1048576);
     require(indexv(raw_bytes,integer(-1))->i()==42&&clvs_native_bytes(raw_bytes));

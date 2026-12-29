@@ -291,14 +291,61 @@ struct CLVSIntBuffer {
         }
         std::get<Wide>(*data)[i]=v;
     }
-    bool contains(int64_t v)const{
+    static constexpr size_t not_found=numeric_limits<size_t>::max();
+    size_t find_index(int64_t v)const{
         if(auto r=std::get_if<Run>(data.get())){
-            if(r->length==0)return false;if(r->step==0)return r->first==v;
+            if(!r->length)return not_found;
+            if(!r->step)return r->first==v?0:not_found;
             Calc diff=Calc(v)-r->first,step=r->step;
-            if(diff%step)return false;Calc i=diff/step;return i>=0&&i<Calc(r->length);
+            if(diff%step)return not_found;
+            Calc i=diff/step;
+            return i>=0&&i<Calc(r->length)?static_cast<size_t>(i):not_found;
         }
-        if(auto a=std::get_if<Narrow>(data.get()))return fits(v)&&find(a->begin(),a->end(),static_cast<int32_t>(v))!=a->end();
-        const auto& a=std::get<Wide>(*data);return find(a.begin(),a.end(),v)!=a.end();
+        if(auto a=std::get_if<Narrow>(data.get())){
+            if(!fits(v))return not_found;
+            auto it=std::find(a->begin(),a->end(),static_cast<int32_t>(v));
+            return it==a->end()?not_found:static_cast<size_t>(it-a->begin());
+        }
+        const auto& a=std::get<Wide>(*data);auto it=std::find(a.begin(),a.end(),v);
+        return it==a.end()?not_found:static_cast<size_t>(it-a.begin());
+    }
+    bool contains(int64_t v)const{return find_index(v)!=not_found;}
+    size_t count(int64_t v)const{
+        if(auto r=std::get_if<Run>(data.get())){
+            if(!r->length)return 0;
+            if(!r->step)return r->first==v?r->length:0;
+            return find_index(v)!=not_found;
+        }
+        if(auto a=std::get_if<Narrow>(data.get()))
+            return fits(v)?static_cast<size_t>(std::count(a->begin(),a->end(),static_cast<int32_t>(v))):0;
+        const auto& a=std::get<Wide>(*data);return static_cast<size_t>(std::count(a.begin(),a.end(),v));
+    }
+    void reverse(){
+        if(size()<2)return;
+        if(auto r=std::get_if<Run>(data.get());r&&!r->step)return;
+        detach();
+        if(auto r=std::get_if<Run>(data.get())){
+            if(r->step!=INT64_MIN){r->first=static_cast<int64_t>(at(*r,r->length-1));r->step=-r->step;return;}
+            expand(r->first,false);
+        }
+        if(auto a=std::get_if<Narrow>(data.get()))std::reverse(a->begin(),a->end());
+        else {auto& w=std::get<Wide>(*data);std::reverse(w.begin(),w.end());}
+    }
+    void clear(){
+        if(!empty())data=make_shared<Data>(Run{});
+    }
+    int64_t erase_at(size_t i){
+        if(i>=size())throw Error("IndexError: index out of bounds");
+        int64_t result=get(i);detach();
+        if(auto r=std::get_if<Run>(data.get())){
+            if(r->length==1){*r=Run{};return result;}
+            if(!r->step||i==r->length-1){--r->length;return result;}
+            if(i==0){r->first=static_cast<int64_t>(at(*r,1));--r->length;return result;}
+            expand(r->first,false);
+        }
+        if(auto a=std::get_if<Narrow>(data.get()))a->erase(a->begin()+i);
+        else{auto& w=std::get<Wide>(*data);w.erase(w.begin()+i);}
+        return result;
     }
     void sort(){
         detach();

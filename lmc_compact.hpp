@@ -68,7 +68,7 @@ struct CompactReader {
     size_t items(){return claim(bounded(max_items));}
     string_view raw(size_t n){if(n>b.size()-pos)fail("truncated field");auto s=b.substr(pos,n);pos+=n;return s;}
     string str(){return strings_pool.at(bounded(strings_pool.size()-1));}
-    vector<string> strings(){vector<string>a;auto n=items();for(size_t j=0;j<n;++j)a.push_back(str());return a;}
+    vector<string> strings(){vector<string>a;auto n=items();a.reserve(min(n,size_t(4096)));for(size_t j=0;j<n;++j)a.push_back(str());return a;}
     uint64_t fixed64(){uint64_t x=0;for(unsigned j=0;j<8;++j)x|=uint64_t(byte())<<(j*8);return x;}
     V constant(){
         switch(byte()){
@@ -80,8 +80,8 @@ struct CompactReader {
         }
     }
     void pools(){
-        auto ns=items();for(size_t j=0;j<ns;++j){auto s=raw(bounded(max_string));if(s.empty())fail("empty pooled string");strings_pool.emplace_back(s);}
-        auto nc=items();for(size_t j=0;j<nc;++j)constants_pool.push_back(constant());
+        auto ns=items();strings_pool.reserve(1+min(ns,size_t(4096)));for(size_t j=0;j<ns;++j){auto s=raw(bounded(max_string));if(s.empty())fail("empty pooled string");strings_pool.emplace_back(s);}
+        auto nc=items();constants_pool.reserve(min(nc,size_t(4096)));for(size_t j=0;j<nc;++j)constants_pool.push_back(constant());
     }
     P code(unsigned depth=0){
         if(depth>256)fail("nesting limit");auto size=bounded(max_items+1);if(!size)return {};auto n=claim(size-1);

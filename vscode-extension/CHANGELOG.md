@@ -1,3 +1,7 @@
+## 2.6.3 — Runtime compatibility
+
+- Update extension metadata for Lumino 2.6.3; source editing, run and debugging remain independent of the runtime.
+
 ## 2.6.2 — systcm completion
 
 - Recognize the integrated System Command Module. No bundled runtime.
