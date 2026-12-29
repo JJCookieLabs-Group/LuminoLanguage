@@ -1,0 +1,43 @@
+addm //Console//
+Console.init()
+function f(x:(int);return:(int)):{return x*5-3}
+function g(x:(int);return:(int)):{
+    var y:(int)=x*17
+    if(y%2==0):{return y+7}
+    return y-9
+}
+function typed_work(n:(int);return:(lst)):{
+    list v:(int)=[]
+    for(var i:(int)=0,i<n,i++):{v.append(f(i))}
+    v.sort()
+    return v
+}
+function score(text:(string);return:(int)):{
+    var x:(int)=0
+    var acc:(int)=0
+    for(var i:(int)=0,i<5,i++):{
+      for(c:(char) in text):{
+        if(c=="界" OR c=="é" OR c=="🙂"):{acc+=5}
+        else(if(c==" ")):{continue}
+        else():{acc+=1}
+        if(c=="X"):{break}
+      }
+    }
+    return acc
+}
+function total(n:(int);return:(int)):{
+    var sum:(int)=0
+    for(var i:(int)=0,i<n,i++):{sum+=g(i)}
+    return sum
+}
+function wide(n:(int);return:(int)):{
+   var r:(int)=n
+   for(var i:(int)=0,i<3,i++):{r=f(r)}
+   return r
+}
+Console.println(typed_work(20))
+Console.println(score("a界é🙂 Xé"))
+Console.println(score(""))
+Console.println(score("á界é𐀀"))
+Console.println(total(120))
+Console.println(wide(9223372036854775807))

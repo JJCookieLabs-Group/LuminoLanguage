@@ -243,7 +243,7 @@ struct Compiler {
     shared_ptr<Function> function_def(N n){
         auto f=make_shared<Function>();f->name=n->t;f->module=n->u;f->cls=n->k()=="class";
         if(!f->cls){f->ret=n->names.at(0);for(auto& a:n->a()[0]->a())f->params.push_back({a->t,a->names,a->a().empty()?nullptr:expression(a->a()[0])});}
-        f->body=block(n->a()[1]);fast_function(f);virtual_function(f);inline_function(f,n);f->compact_call=lce::Compiler().compile(n);if(!lumino_legacy_syntax()&&!f->compact_call&&!f->fast_body&&!f->virtual_body)f->local_code=lvm_local::Compiler().compile(n);return f;
+        f->body=block(n->a()[1]);fast_function(f);virtual_function(f);inline_function(f,n);f->compact_call=lce::Compiler().compile(n);if(!lumino_legacy_syntax()){if(!f->compact_call&&!f->fast_body&&!f->virtual_body)f->local_code=lvm_local::Compiler().compile(n);else if(f->inline_int){auto local=lvm_local::Compiler().compile(n,true);if(local&&local->scalar_leaf)f->local_code=std::move(local);}}return f;
     }
     bool direct_arg(const N& n){
         if(!n)return false;const auto& k=n->k();

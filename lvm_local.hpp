@@ -3,17 +3,17 @@
 // Static local-register program. This compiler consumes AST only at the
 // existing compilation boundary; the runtime executes detached instructions.
 namespace lvm_local {
-enum class Type:uint8_t{Any,Int,Bool,Float,String,Char,List,Set,Tuple,Dict,Bytes,Void,Unsupported};
+enum class Type:uint8_t{Any,Int,Bool,Float,String,Char,List,IntList,Set,Tuple,Dict,Bytes,Void,Unsupported};
 inline Type type(const string& s){
     if(s=="any")return Type::Any;if(s=="int")return Type::Int;if(s=="bool")return Type::Bool;
     if(s=="float")return Type::Float;if(s=="string"||s=="str")return Type::String;if(s=="char")return Type::Char;
-    if(s=="lst")return Type::List;if(s=="set")return Type::Set;if(s=="tuple")return Type::Tuple;
+    if(s=="lst")return Type::List;if(s=="lst:int")return Type::IntList;if(s=="set")return Type::Set;if(s=="tuple")return Type::Tuple;
     if(s=="dct")return Type::Dict;if(s=="bytes")return Type::Bytes;if(s=="VOID"||s=="void")return Type::Void;
     return Type::Unsupported;
 }
 inline const char* spelling(Type t){switch(t){
 case Type::Int:return "int";case Type::Bool:return "bool";case Type::Float:return "float";case Type::String:return "string";
-case Type::Char:return "char";case Type::List:return "lst";case Type::Set:return "set";case Type::Tuple:return "tuple";
+case Type::Char:return "char";case Type::List:return "lst";case Type::IntList:return "lst:int";case Type::Set:return "set";case Type::Tuple:return "tuple";
 case Type::Dict:return "dct";case Type::Bytes:return "bytes";case Type::Void:return "VOID";default:return "any";}}
 // Frame-owned packed list temporaries. Any escape materializes exactly
 // one ordinary list, preserving aliasing for all references to the temp.
@@ -56,8 +56,8 @@ struct Cell {
         put(check(src.box(),spelling(t)));
     }
 };
-enum class Op:uint8_t{Const,Move,Binary,Not,Neg,Jump,JumpFalse,JumpTrue,BranchCompare,BranchModZero,
-    Call,Member,External,Index,List,AppendEach,CountEach,Stride,LoopStart,ScanReturn,UniqueList,LiteralCount,Nop,Return};
+enum class Op:uint8_t{Const,Move,Binary,Not,Neg,Jump,JumpFalse,JumpTrue,BranchCompare,BranchModZero,BranchStringSet,
+    Call,Member,External,Index,List,EachStart,EachNext,AppendEach,CountEach,Stride,LoopStart,ScanReturn,UniqueList,LiteralCount,Nop,Return};
 enum class Bin:uint8_t{Add,Sub,Mul,Mod,FloorDiv,Div,Eq,Ne,Lt,Le,Gt,Ge,In,NotIn,BitAnd,BitOr,BitXor,Unsupported};
 inline Bin bin(const string& s){
     if(s=="+")return Bin::Add;if(s=="-")return Bin::Sub;if(s=="*")return Bin::Mul;if(s=="%")return Bin::Mod;
@@ -82,7 +82,7 @@ struct LongScalarLoop{uint16_t limit_param=UINT16_MAX;int64_t start=0,limit=0,st
 struct Code{
     vector<Ins> ins;vector<Type> types;vector<Cell> constants;
     vector<Site> sites;vector<string> externals;vector<LongScalarLoop> long_scalar_loops;vector<Stride> strides;vector<Scan> scans;vector<CharTable> char_tables;
-    size_t arity=0;Type result=Type::Any;optional<pair<uint16_t,Type>> direct_unique;bool acyclic=true;optional<RankPipeline> rank_pipeline;
+    size_t arity=0;Type result=Type::Any;optional<pair<uint16_t,Type>> direct_unique;bool acyclic=true,scalar_leaf=false;optional<RankPipeline> rank_pipeline;
 };
 inline bool int_literal(const N& n,int64_t& x){
     if(!n)return false;
@@ -139,10 +139,10 @@ struct Compiler {
                 if(f->a().size()!=1||!allowed.count(f->t)){failed=true;return 0;}
                 receiver=expression(f->a()[0]);site.name=f->t;
                 auto rt=code.types[receiver];
-                bool sequence=rt==Type::List||rt==Type::Set||rt==Type::Tuple||rt==Type::Dict||rt==Type::Bytes||rt==Type::String;
+                bool sequence=(rt==Type::List||rt==Type::IntList)||rt==Type::Set||rt==Type::Tuple||rt==Type::Dict||rt==Type::Bytes||rt==Type::String;
                 bool math=(f->t=="isqrt"||f->t=="sqrt")&&f->a()[0]->k()=="name"&&!find_local(f->a()[0]->t);site.member=true;if(math)site.math_receiver=f->a()[0]->t;
-                if(!math&&!(sequence&&(f->t=="len"||f->t=="contains"||(rt==Type::List&&(f->t=="sort"||f->t=="append"))||
-                    ((rt==Type::List||rt==Type::Set)&&f->t=="reverse")))){failed=true;return 0;}
+                if(!math&&!(sequence&&(f->t=="len"||f->t=="contains"||((rt==Type::List||rt==Type::IntList)&&(f->t=="sort"||f->t=="append"))||
+                    (((rt==Type::List||rt==Type::IntList)||rt==Type::Set)&&f->t=="reverse")))){failed=true;return 0;}
             }else if(f->k()=="name"&&f->t!="function"&&!find_local(f->t)){site.name=f->t;}
             else{failed=true;return 0;}
             for(size_t j=1;j<a.size();++j){if(a[j]->k()=="named"){failed=true;return 0;}site.args.push_back(expression(a[j]));}
@@ -150,8 +150,35 @@ struct Compiler {
         }
         failed=true;return 0;
     }
+    // Pure disjunctions of equality against string literals can be checked
+    // with an exact membership table. No expressions with side effects or
+    // dynamic operands are accepted.
+    bool literal_disjunction(const N& n,optional<uint16_t>& source,CharTable& table,size_t& count){
+        if(!n||n->k()!="bin"||n->a().size()!=2)return false;
+        auto a=n->a()[0],b=n->a()[1];
+        if(n->t=="OR")return literal_disjunction(a,source,table,count)&&literal_disjunction(b,source,table,count);
+        if(n->t!="==")return false;
+        if((a->k()=="str"||a->k()=="format")&&b->k()=="name")std::swap(a,b);
+        if(a->k()!="name")return false;
+        string str;
+        if(b->k()=="str")str=b->t;
+        else if(b->k()=="format"){for(const auto& part:b->a()){if(part->k()!="str")return false;str+=part->t;}}
+        else return false;
+        auto slot=find_local(a->t);
+        if(!slot||(code.types[*slot]!=Type::Char&&code.types[*slot]!=Type::String)||(source&&*source!=*slot))return false;
+        source=*slot;
+        if(str.size()==1)table.ascii[static_cast<unsigned char>(str[0])]=1;else table.multi.push_back(str);
+        ++count;return true;
+    }
     size_t condition(const N& n){
         if(n&&n->k()=="bin"&&n->a().size()==2){
+            if(n->t=="OR"){
+                optional<uint16_t> src;CharTable table;size_t count=0;
+                if(literal_disjunction(n,src,table,count)&&src&&count>=2){
+                    auto id=static_cast<uint16_t>(code.char_tables.size());code.char_tables.push_back(std::move(table));
+                    auto pos=code.ins.size();emit({Op::BranchStringSet,0,*src,id});return pos;
+                }
+            }
             auto b=bin(n->t);auto x=n->a()[0],y=n->a()[1];
             int64_t zero;
             if((b==Bin::Eq||b==Bin::Ne)&&x->k()=="bin"&&x->t=="%"&&x->a().size()==2&&int_literal(y,zero)&&zero==0){
@@ -262,7 +289,20 @@ struct Compiler {
         }
         if(k=="if"){vector<size_t> ends;for(size_t i=0;i<a.size();i+=2){auto j=a[i]?condition(a[i]):size_t(-1);block(a[i+1]);if(j!=size_t(-1)){if(i+2<a.size())ends.push_back(jump(Op::Jump));patch(j,code.ins.size());}}
             for(auto j:ends)patch(j,code.ins.size());return;}
-        if(k=="each"){substantive=true;if(!each(n))failed=true;return;}
+        if(k=="each"){
+            substantive=true;if(each(n))return;
+            if(a.size()!=3||a[0]->names.size()!=1||a[1]->k()!="name"){failed=true;return;}
+            auto src=find_local(a[1]->t);auto t=type(a[0]->names[0]);
+            if(!src||code.types[*src]!=Type::String||(t!=Type::Char&&t!=Type::String&&t!=Type::Any)){failed=true;return;}
+            begin();auto snapshot=slot(Type::String),cursor=slot(Type::Int);
+            emit({Op::EachStart,snapshot,*src,cursor});
+            auto item=declare(a[0]->t,t);emit({Op::LoopStart});
+            auto top=code.ins.size();emit({Op::EachNext,item,snapshot,cursor});
+            loops.push_back({{}, {}, "for"});block(a[2]);
+            auto back=jump(Op::Jump);patch(back,top);auto done=code.ins.size();patch(top,done);
+            for(auto j:loops.back().breaks)patch(j,done);for(auto j:loops.back().continues)patch(j,top);
+            loops.pop_back();end();return;
+        }
         if(k=="for"||k=="while"){
             substantive=true;bool f=k=="for";begin();
             if(f){statement(a[0]);auto counter=find_local(a[0]->t);if(counter&&(stride(n,*counter)||scan(n,*counter))){end();return;}remember_long_scalar_loop(n);}
@@ -282,11 +322,13 @@ struct Compiler {
             case Op::Const:case Op::External:write(in.d);break;
             case Op::Move:case Op::Not:case Op::Neg:read(in.a);write(in.d);break;
             case Op::Binary:case Op::Index:read(in.a);read(in.b);write(in.d);break;
-            case Op::JumpFalse:case Op::JumpTrue:read(in.a);break;
+            case Op::JumpFalse:case Op::JumpTrue:case Op::BranchStringSet:read(in.a);break;
             case Op::BranchCompare:case Op::BranchModZero:read(in.a);read(in.b);break;
             case Op::Call:case Op::List:for(auto x:code.sites[in.a].args)read(x);write(in.d);break;
             case Op::Member:read(in.b);for(auto x:code.sites[in.a].args)read(x);write(in.d);break;
             case Op::AppendEach:read(in.a);read(in.d);break;
+            case Op::EachStart:read(in.a);write(in.d);write(in.b);break;
+            case Op::EachNext:read(in.a);read(in.b);write(in.d);write(in.b);break;
             case Op::CountEach:read(in.a);read(in.b);read(in.d);write(in.d);break;
             case Op::Stride:{auto s=code.strides[in.d];read(s.counter);read(s.limit);read(s.accumulator);read(s.value);write(s.counter);write(s.accumulator);break;}
             case Op::ScanReturn:{auto s=code.scans[in.d];read(s.counter);read(s.limit);read(s.left);read(s.right);read(s.result);write(s.counter);break;}
@@ -364,7 +406,7 @@ struct Compiler {
            v[p+2].op!=Op::Const||v[p+3].op!=Op::Return||p+4!=v.size())return;
         code.rank_pipeline=RankPipeline{v[0].a,constructor.args[0],v[4].binary,code.constants[v[3].a].integer,guard,from_length,offset};
     }
-    shared_ptr<const Code> compile(const N& n){
+    shared_ptr<const Code> compile(const N& n,bool allow_leaf=false){
         if(!n||n->k()!="def"||!n->u.empty()||n->names.size()!=1)return {};
         code.result=type(n->names[0]);if(code.result==Type::Unsupported)return {};
         begin();for(auto& p:n->a()[0]->a()){
@@ -375,7 +417,14 @@ struct Compiler {
         // Function top-level locals share the parameter lexical scope.
         for(auto& st:n->a()[1]->a())statement(st);
         auto d=expression(nullptr);emit({Op::Return,d});end();
-        if(failed||!substantive)return {};fuse_ordered_unique();find_rank_pipeline();for(size_t j=0;j<code.ins.size();++j){const auto& i=code.ins[j];if((i.op==Op::Jump||i.op==Op::JumpFalse||i.op==Op::JumpTrue||i.op==Op::BranchCompare||i.op==Op::BranchModZero)&&i.jump<=j)code.acyclic=false;}return make_shared<Code>(std::move(code));
+        if(failed||(!substantive&&!allow_leaf))return {};fuse_ordered_unique();find_rank_pipeline();for(size_t j=0;j<code.ins.size();++j){const auto& i=code.ins[j];if((i.op==Op::Jump||i.op==Op::JumpFalse||i.op==Op::JumpTrue||i.op==Op::BranchCompare||i.op==Op::BranchModZero)&&i.jump<=j)code.acyclic=false;}code.scalar_leaf=code.acyclic&&code.sites.empty()&&code.externals.empty()&&code.types.size()<=32&&
+            (code.result==Type::Int||code.result==Type::Bool||code.result==Type::Float)&&
+            std::all_of(code.types.begin(),code.types.end(),[](Type t){return t==Type::Int||t==Type::Bool||t==Type::Float||t==Type::Any;})&&
+            std::all_of(code.ins.begin(),code.ins.end(),[](const Ins& i){switch(i.op){
+                case Op::Const:case Op::Move:case Op::Binary:case Op::Not:case Op::Neg:case Op::Jump:case Op::JumpFalse:
+                case Op::JumpTrue:case Op::BranchCompare:case Op::BranchModZero:case Op::Return:case Op::Nop:return true;
+                default:return false;}});
+        return make_shared<Code>(std::move(code));
     }
 };
 } // lvm_local

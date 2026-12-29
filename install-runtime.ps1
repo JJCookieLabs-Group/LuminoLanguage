@@ -68,7 +68,7 @@ function Verify-Runtime([string]$Root) {
     # LPM 0.3 embeds its exact target engine for version-aware packages.
     if ($lpmVersion -match '^LPM\s+0\.3(?:\.|\s|$)') {
         $targetVersion = (& (Join-Path $Root 'lpm.exe') --runtime-version | Out-String).Trim()
-        if ($LASTEXITCODE -ne 0 -or $targetVersion -ne '2.6.3') { throw "LPM runtime target mismatch: $targetVersion" }
+        if ($LASTEXITCODE -ne 0 -or $targetVersion -ne '2.6.4') { throw "LPM runtime target mismatch: $targetVersion" }
     }
     Write-Host $luminoVersion
     Write-Host $lpmVersion
@@ -84,8 +84,8 @@ try {
         Copy-Item -LiteralPath $OfflineZip -Destination $zip
         Copy-Item -LiteralPath $OfflineSha256 -Destination $shaFile
     } else {
-        # Use the versioned release; the archive and checksum belong to 2.6.3.
-        $base = 'https://github.com/JJCookieLabs-Group/LuminoLanguage/releases/download/v2.6.3'
+        # Use the versioned release; the archive and checksum belong to 2.6.4.
+        $base = 'https://github.com/JJCookieLabs-Group/LuminoLanguage/releases/download/v2.6.4'
         Invoke-WebRequest -UseBasicParsing -Uri "$base/lumino-runtime-windows-x64.zip" -OutFile $zip
         Invoke-WebRequest -UseBasicParsing -Uri "$base/lumino-runtime-windows-x64.zip.sha256" -OutFile $shaFile
     }

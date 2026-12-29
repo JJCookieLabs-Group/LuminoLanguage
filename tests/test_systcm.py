@@ -8,10 +8,10 @@ def check(cmd,**kwargs):
     p=subprocess.run(cmd,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=30,**kwargs)
     assert p.returncode==0,(cmd,p.stdout,p.stderr)
     return p.stdout
-assert "Lumino 2.6.3" in check([str(engine),"--version"])
+assert "Lumino 2.6.4" in check([str(engine),"--version"])
 if lpm:
-    assert check([str(lpm),"--runtime-version"]).strip()=="2.6.3"
-    assert "systcm 2.6.3 (internal)" in check([str(lpm),"list","--int"])
+    assert check([str(lpm),"--runtime-version"]).strip()=="2.6.4"
+    assert "systcm 2.6.4 (internal)" in check([str(lpm),"list","--int"])
 py=lit(sys.executable)
 quoted_arg='a b; echo literal & "quoted" \\'
 shellcmd="echo hello & echo error 1>&2 & exit /b 7" if os.name=="nt" else "printf hello; printf error >&2; exit 7"
@@ -33,7 +33,7 @@ assert(r["code"]==0 AND r["stdout"]=={lit(quoted_arg)})
 assert(r["code"]==0 AND "work space" in r["stdout"])
 ''',
       "relative-executable":f'''var r:(dct)=systcm.exec({lit(os.path.relpath(engine,work))},["--version"],5000,{lit(work)})
-assert(r["code"]==0 AND "Lumino 2.6.3" in r["stdout"])
+assert(r["code"]==0 AND "Lumino 2.6.4" in r["stdout"])
 ''',
       "utf8-capture-boundary":f'''var r:(dct)={ex("import sys; sys.stdout.buffer.write(bytes([195,169])*4194303 + b'A' + bytes([195,169]))")}
 assert(r["code"]==0 AND r["stdout_truncated"] AND r["stdout"].len()==4194304 AND r["stdout"][-1]=="A")

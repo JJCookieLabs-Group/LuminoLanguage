@@ -89,7 +89,7 @@ else():{Console.println("COMPILED no")}
         equivalent_path(fields["ENTRY"], path)
         equivalent_path(fields["EXE"], engine)
         equivalent_path(fields["CWD"], root)
-        assert fields["VERSION"] == "2.6.3", fields
+        assert fields["VERSION"] == "2.6.4", fields
         assert fields["MODE"] == mode, fields
         assert fields["COMPILED"] == ("yes" if mode == "bytecode" else "no"), fields
 

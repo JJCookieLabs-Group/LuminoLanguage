@@ -8,9 +8,29 @@ V local_lookup(const S& scope,const string& name){
 }
 bool prefer_typed_numeric_loop(const V& f,std::span<const V> args){
     const auto& code=*f->bytecode()->local_code;
-    if(code.long_scalar_loops.empty()||!code.sites.empty()||!code.externals.empty()||
-       !code.scans.empty()||!code.strides.empty())return false;
+    if(!code.externals.empty()||!code.scans.empty()||!code.strides.empty())return false;
     for(auto t:code.types)if(t!=lvm_local::Type::Int&&t!=lvm_local::Type::Bool&&t!=lvm_local::Type::Any&&t!=lvm_local::Type::Float)return false;
+    // Keep the existing tight typed plan for scalar loops whose calls all
+    // have a proven inline recipe; otherwise the local VM would box or
+    // dispatch an otherwise inlinable call at every iteration.
+    if(!code.sites.empty()){
+        for(const auto& site:code.sites){
+            if(site.member||site.name.empty())return false;
+            auto target=local_lookup(f->scope(),site.name);
+            if(!target||target->type_id!=LVSId::Function||!target->bytecode()->inline_int)return false;
+        }
+        if(!code.acyclic)return true;
+        return false;
+    }
+    // A nested primitive loop benefits from compiling its entire control flow.
+    // Avoid selecting this path for calls, collections or non-scalar locals.
+    for(size_t j=0;j<code.ins.size();++j){
+        auto& i=code.ins[j];if(i.op!=lvm_local::Op::Jump||i.jump>=j)continue;
+        for(size_t k=i.jump;k<j;++k){
+            auto& in=code.ins[k];
+            if(in.op==lvm_local::Op::Jump&&in.jump>=i.jump&&in.jump<k)return true;
+        }
+    }
     for(const auto& hint:code.long_scalar_loops){
         auto limit=hint.limit;
         if(hint.limit_param!=UINT16_MAX){
@@ -62,6 +82,9 @@ static void local_binary(lvm_local::Cell& d,lvm_local::Bin op,const lvm_local::C
         default:break;}
     }
     if(x.kind==K::Bool&&y.kind==K::Bool&&(op==B::Eq||op==B::Ne)){d.put_bool((x.integer==y.integer)==(op==B::Eq));return;}
+    if(x.kind==K::Object&&y.kind==K::Object&&x.object->type_id==LVSId::String&&y.object->type_id==LVSId::String&&(op==B::Eq||op==B::Ne)){
+        d.put_bool((x.object->sread()==y.object->sread())==(op==B::Eq));return;
+    }
     d.put(::op(lvm_local::spelling(op),x.box(),y.box()));
 }
 static bool local_compare(lvm_local::Bin op,const lvm_local::Cell& x,const lvm_local::Cell& y){
@@ -315,6 +338,40 @@ bool try_typed_collection_call(const V& f,std::span<const V> args,V& result){
     }
     gc_maybe();++vm_loops;lvm_fast_calls+=2;return true;
 }
+// A guarded, acyclic primitive-only callee consumes the parent registers
+// directly. It shares the normal arithmetic and type checks, including BigInt.
+lvm_local::Cell local_scalar_leaf(const lvm_local::Code& code,const lvm_local::Site& site,const lvm_local::Cell* caller){
+    using O=lvm_local::Op;using K=lvm_local::Kind;using B=lvm_local::Bin;using C=lvm_local::Cell;
+    boost::container::small_vector<C,32> r;r.resize(code.types.size());size_t pc=0;uint64_t ops=0;
+    try{
+        for(size_t j=0;j<site.args.size();++j)r[j].coerce(caller[site.args[j]],code.types[j]);
+        while(pc<code.ins.size()){
+            const auto& i=code.ins[pc++];++ops;
+            switch(i.op){
+            case O::Const:r[i.d]=code.constants[i.a];break;
+            case O::Move:r[i.d].coerce(r[i.a],code.types[i.d]);break;
+            case O::Binary:if(i.c){C tmp;local_binary(tmp,i.binary,r[i.a],r[i.b]);r[i.d].coerce(tmp,code.types[i.d]);}else local_binary(r[i.d],i.binary,r[i.a],r[i.b]);break;
+            case O::Not:r[i.d].put_bool(!r[i.a].truthy());break;
+            case O::Neg:{if(r[i.a].kind==K::Float){r[i.d].put_float(-r[i.a].real);break;}C zero;zero.put_int(0);local_binary(r[i.d],B::Sub,zero,r[i.a]);break;}
+            case O::Jump:pc=i.jump;break;
+            case O::JumpFalse:if(!r[i.a].truthy())pc=i.jump;break;
+            case O::JumpTrue:if(r[i.a].truthy())pc=i.jump;break;
+            case O::BranchCompare:if(!local_compare(i.binary,r[i.a],r[i.b]))pc=i.jump;break;
+            case O::BranchModZero:{auto& x=r[i.a];auto& y=r[i.b];bool zero;
+                if(x.kind==K::Int&&y.kind==K::Int&&y.integer&&(x.integer!=INT64_MIN||y.integer!=-1))zero=x.integer%y.integer==0;
+                else{C mod,z;z.put_int(0);local_binary(mod,B::Mod,x,y);zero=local_compare(B::Eq,mod,z);}
+                if(zero!=(i.binary==B::Eq))pc=i.jump;break;}
+            case O::Return:{C result;result.coerce(r[i.d],code.result);lvm_local_ops+=ops;return result;}
+            case O::Nop:break;
+            default:throw Error("invalid scalar leaf instruction");
+            }
+        }
+        throw Error("invalid scalar leaf");
+    }catch(const LocatedError&){throw;}catch(const Error& e){
+        int at=0;if(!code.ins.empty()){size_t j=pc?min(pc-1,code.ins.size()-1):0;for(;;){if(code.ins[j].line){at=code.ins[j].line;break;}if(!j)break;--j;}}
+        throw LocatedError(e.what(),at?at:line);
+    }
+}
 V execute_local(const V& f,std::span<const V> args){
     using O=lvm_local::Op;using K=lvm_local::Kind;using B=lvm_local::Bin;using T=lvm_local::Type;using C=lvm_local::Cell;
     const auto& code=*f->bytecode()->local_code;
@@ -385,6 +442,11 @@ V execute_local(const V& f,std::span<const V> args){
         case O::JumpFalse:if(!r[i.a].truthy())pc=i.jump;break;
         case O::JumpTrue:if(r[i.a].truthy())pc=i.jump;break;
         case O::BranchCompare:if(!local_compare(i.binary,r[i.a],r[i.b]))pc=i.jump;break;
+        case O::BranchStringSet:{
+            const auto& value=r[i.a];auto checked=check(value.box(),"string");const auto& str=checked->sread();const auto& table=code.char_tables[i.b];
+            bool match=str.size()==1?table.ascii[static_cast<unsigned char>(str[0])]!=0:std::find(table.multi.begin(),table.multi.end(),str)!=table.multi.end();
+            if(!match)pc=i.jump;break;
+        }
         case O::BranchModZero:{
             auto& x=r[i.a];auto& y=r[i.b];bool zero;
             if(x.kind==K::Int&&y.kind==K::Int&&y.integer&&(x.integer!=INT64_MIN||y.integer!=-1))zero=x.integer%y.integer==0;
@@ -414,6 +476,7 @@ V execute_local(const V& f,std::span<const V> args){
             const auto& site=code.sites[i.a];auto target=scope->get(site.name);
             if(target->type_id==LVSId::Function&&target->bytecode()->local_code&&target->bytecode()->params.size()==site.args.size()){
                 const auto& child=*target->bytecode()->local_code;
+                if(child.scalar_leaf){DepthGuard guard(call_depth,512,"Recursion limit exceeded");++lvm_local_calls;++lvm_fast_calls;r[i.d]=local_scalar_leaf(child,site,r.data());break;}
                 if(code.acyclic&&temporary_count<2&&child.direct_unique){
                     auto [src,item_type]=*child.direct_unique;
                     // The call graph guard established the real set builtin.
@@ -453,7 +516,12 @@ V execute_local(const V& f,std::span<const V> args){
                 auto& items=obj->a();stable_sort(items.begin(),items.end(),lessv);r[i.d].put_void();break;
             }
             if(site.name=="append"&&site.args.size()==1&&obj->type_id==LVSId::List){
-                auto checked=list_element(obj,r[site.args[0]].box());
+                auto& arg=r[site.args[0]];
+                if(clvs_hash_enabled()&&arg.kind==K::Int)if(auto p=clvs_native_list(obj)){
+                    auto typed=dynamic_cast<const LVSTypedList*>(obj.get());
+                    if(!typed||typed->element_type=="int"||typed->element_type=="any"){p->native_values.push_back(arg.integer);r[i.d].put_void();break;}
+                }
+                auto checked=list_element(obj,arg.box());
                 if(clvs_hash_enabled()&&checked->type_id==LVSId::SmallInt)if(auto p=clvs_native_list(obj)){p->native_values.push_back(checked->small_value());r[i.d].put_void();break;}
                 obj->a().push_back(checked);r[i.d].put_void();break;
             }
@@ -467,6 +535,13 @@ V execute_local(const V& f,std::span<const V> args){
             }
             A values;values.reserve(site.args.size());for(auto j:site.args)values.push_back(r[j].box());
             r[i.d].put(call(member(obj,site.name),std::move(values)));break;}
+        case O::EachStart:r[i.d].put(check(r[i.a].box(),"string"));r[i.b].put_int(0);break;
+        case O::EachNext:{
+            const auto& text_value=r[i.a].object->sread();auto start=static_cast<size_t>(r[i.b].integer);
+            if(start>=text_value.size()){pc=i.jump;break;}
+            auto end=start+1;while(end<text_value.size()&&(static_cast<unsigned char>(text_value[end])&0xc0)==0x80)++end;
+            r[i.d].put(text(text_value.substr(start,end-start)));r[i.b].put_int(static_cast<int64_t>(end));break;
+        }
         case O::AppendEach:local_append_each(r[i.a].box(),r[i.d].box(),static_cast<T>(i.b));++local_loops;break;
         case O::CountEach:{
             auto count=local_count_each(r[i.a].box(),r[i.b].box(),i.binary==B::In);

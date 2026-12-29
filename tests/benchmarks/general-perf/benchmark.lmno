@@ -1,0 +1,114 @@
+addm //Console, time//
+#[Console, time]#.init()
+
+function next_value(x:(int);return:(int)):{
+    return (x*1664525+1013904223)%2147483647
+}
+function mix(x:(int),i:(int);return:(int)):{
+    var v:(int)=(x*37+i*101+17)%2147483647
+    if (v%2==0):{return (v*3+1)%2147483647}
+    return (v*5+7)%2147483647
+}
+function recurrence(seed:(int),scale:(int);return:(int)):{
+    var x:(int)=seed
+    var acc:(int)=0
+    for (var i:(int)=0,i<200000*scale,i++):{
+        x=next_value(x)
+        acc=(acc+x)%2147483647
+    }
+    return acc
+}
+function branches(seed:(int),scale:(int);return:(int)):{
+    var x:(int)=seed
+    var acc:(int)=0
+    for (var i:(int)=0,i<128*scale,i++):{
+        for (var j:(int)=0,j<256,j++):{
+            x=(x*33+i+j+1)%2147483647
+            if ((x%3==0 AND j%2==0) OR (x%5==1 AND i%7==2)):{
+                acc=(acc+x)%2147483647
+            }
+            else():{acc=(acc+x%997)%2147483647}
+        }
+    }
+    return acc
+}
+function calls(seed:(int),scale:(int);return:(int)):{
+    var x:(int)=seed
+    var acc:(int)=0
+    for (var i:(int)=0,i<100000*scale,i++):{
+        x=mix(x,i)
+        acc=(acc+x)%2147483647
+    }
+    return acc
+}
+function arrays(seed:(int),scale:(int);return:(int)):{
+    var x:(int)=seed
+    var acc:(int)=0
+    list nums:(int)=[]
+    for (var i:(int)=0,i<40000*scale,i++):{
+        x=next_value(x)
+        nums.append(x%100000)
+    }
+    for (var i:(int)=1,i<nums.len(),i++):{
+        acc=(acc+nums[i]*3+nums[i-1])%2147483647
+    }
+    return acc
+}
+function sorting(seed:(int),scale:(int);return:(int)):{
+    var x:(int)=seed
+    var acc:(int)=0
+    list nums:(int)=[]
+    for (var i:(int)=0,i<10000*scale,i++):{
+        x=next_value(x)
+        nums.append(x%100000)
+    }
+    nums.sort()
+    for (var i:(int)=0,i<nums.len(),i++):{
+        acc=(acc+nums[i]*(i%101+1))%2147483647
+    }
+    return acc
+}
+function strings(seed:(int),scale:(int);return:(int)):{
+    var x:(int)=seed
+    var acc:(int)=0
+    var phrase:(string)=""
+    for (var i:(int)=0,i<2000*scale,i++):{
+        x=next_value(x)
+        if (x%2==0):{phrase="Lumino benchmark: alpha beta gamma delta 12345!"}
+        else():{phrase="Rust Python JavaScript C: runtime test 98765."}
+        for (c:(char) in phrase):{
+            if (c=='a' OR c=='e' OR c=='i' OR c=='o' OR c=='u' OR c=='A' OR c=='E' OR c=='I' OR c=='O' OR c=='U'):{
+                acc+=3
+            }
+            else (if(c==' ')):{acc+=2}
+            else():{acc++}
+        }
+    }
+    return acc
+}
+function output(name:(string),value:(int),t:(float);return:(VOID)):{
+    var elapsed:(float)=time.end(t)*1000
+    Console.println(name,"|",value,"|",elapsed)
+}
+var seed:(int)=0
+var scale:(int)=0
+Console.scan(seed)
+Console.scan(scale)
+var t:(float)=time.start()
+var result:(int)=recurrence(seed,scale)
+output("recurrence",result,t)
+t=time.start()
+result=branches(seed,scale)
+output("branches",result,t)
+t=time.start()
+result=calls(seed,scale)
+output("calls",result,t)
+t=time.start()
+result=arrays(seed,scale)
+output("arrays",result,t)
+t=time.start()
+result=sorting(seed,scale)
+output("sorting",result,t)
+t=time.start()
+result=strings(seed,scale)
+output("strings",result,t)
