@@ -62,7 +62,7 @@ function Verify-Runtime([string]$Root) {
     }
     if (-not [IO.Directory]::Exists((Join-Path $Root 'packages\int'))) { throw 'Missing internal packages.' }
     $luminoVersion = (& (Join-Path $Root 'lumino.exe') --version | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or $luminoVersion -notmatch '^Lumino 2\.6\.3(?:\s|$)') { throw "Unexpected Lumino runtime: $luminoVersion" }
+    if ($LASTEXITCODE -ne 0 -or $luminoVersion -notmatch '^Lumino 2\.6\.4(?:\s|$)') { throw "Unexpected Lumino runtime: $luminoVersion" }
     $lpmVersion = (& (Join-Path $Root 'lpm.exe') --version | Out-String).Trim()
     if ($LASTEXITCODE -ne 0 -or $lpmVersion -notmatch '^LPM\s+0\.3(?:\.|\s|$)') { throw "Unexpected LPM runtime: $lpmVersion" }
     # LPM 0.3 embeds its exact target engine for version-aware packages.
