@@ -1,0 +1,75 @@
+name: Lumino isolated native performance experiment
+on:
+  push:
+    branches: [perf-2.6.4-under10]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: lumino-under10-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows-native-experiment:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-boost
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-python
+            git
+      - name: Build candidate and baseline with identical compiler flags
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target lumino --parallel 1
+          git fetch --depth 1 origin d4466bd0cd01ba20743389d10e080b7212b43914
+          git worktree add --detach baseline d4466bd0cd01ba20743389d10e080b7212b43914
+          cmake -S baseline -B baseline-build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build baseline-build --target lumino --parallel 1
+      - name: Exact source and bytecode comparison, including deoptimization
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          python tests/native/test_experimental_local_raw.py build/lumino.exe baseline-build/lumino.exe
+          LUMINO_LVM_JIT=1 python tests/test_lvm_local.py build/lumino.exe
+          LUMINO_LVM_JIT=1 python tests/native/test_local_general_perf.py build/lumino.exe
+          LUMINO_LVM_JIT=0 python tests/test_lvm_local.py build/lumino.exe
+          LUMINO_LVM_JIT=0 python tests/native/test_local_general_perf.py build/lumino.exe
+      - name: Unchanged benchmark with independently seeded checksums
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          LUMINO_LVM_JIT=1 python tests/benchmarks/general-perf/compare.py baseline-build/lumino.exe build/lumino.exe --out perf-windows.json
+          LUMINO_LVM_JIT=1 python tests/benchmarks/compare_duel260.py baseline-build/lumino.exe build/lumino.exe duel-windows --samples 5
+      - name: Prepare isolated portable test package
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          mkdir -p test-dist/candidate test-dist/baseline
+          cp build/lumino.exe test-dist/candidate/
+          cp baseline-build/lumino.exe test-dist/baseline/
+          for dll in libstdc++-6.dll libgcc_s_seh-1.dll libwinpthread-1.dll; do
+            cp "/ucrt64/bin/$dll" test-dist/candidate/
+            cp "/ucrt64/bin/$dll" test-dist/baseline/
+          done
+          cp -r packages test-dist/candidate/
+          cp -r baseline/packages test-dist/baseline/
+          cp -r tests/benchmarks/general-perf test-dist/
+          cp perf-windows.json test-dist/
+          cp -r duel-windows test-dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumino-2.6.4-under10-experimental-windows-x64
+          path: test-dist/
+          include-hidden-files: true
+          if-no-files-found: error

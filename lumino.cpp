@@ -1,3 +1,6 @@
+#if defined(__linux__) && defined(__x86_64__) && !defined(__EMSCRIPTEN__)
+#include <sys/mman.h>
+#endif
 #include "task_control.hpp"
 #include "native_values.hpp"
 #include "native_conversions.hpp"

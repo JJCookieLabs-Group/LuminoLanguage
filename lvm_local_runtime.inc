@@ -8,6 +8,7 @@ V local_lookup(const S& scope,const string& name){
 }
 bool prefer_typed_numeric_loop(const V& f,std::span<const V> args){
     const auto& code=*f->bytecode()->local_code;
+    if(const char* exp=std::getenv("LUMINO_LVM_JIT");exp&&string_view(exp)=="1"&&!code.sites.empty())return false;
     if(!code.externals.empty()||!code.scans.empty()||!code.strides.empty())return false;
     for(auto t:code.types)if(t!=lvm_local::Type::Int&&t!=lvm_local::Type::Bool&&t!=lvm_local::Type::Any&&t!=lvm_local::Type::Float)return false;
     // Keep the existing tight typed plan for scalar loops whose calls all
@@ -372,11 +373,13 @@ lvm_local::Cell local_scalar_leaf(const lvm_local::Code& code,const lvm_local::S
         throw LocatedError(e.what(),at?at:line);
     }
 }
+#include "lvm_local_raw.inc"
 V execute_local(const V& f,std::span<const V> args){
     using O=lvm_local::Op;using K=lvm_local::Kind;using B=lvm_local::Bin;using T=lvm_local::Type;using C=lvm_local::Cell;
     const auto& code=*f->bytecode()->local_code;
     size_t pc=0;try{
     gc_maybe();
+    V raw_result;if(try_raw_local(f,args,raw_result))return raw_result;
     if(code.direct_unique){
         auto [src,item_type]=*code.direct_unique;
         // All parameter contracts are still checked, even if some parameters
