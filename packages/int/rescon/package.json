@@ -1,7 +1,0 @@
-{
-  "name": "rescon",
-  "version": "2.4-dev1",
-  "type": "internal",
-  "implementation": "builtin",
-  "protected": true
-}
