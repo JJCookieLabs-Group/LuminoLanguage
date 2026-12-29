@@ -10,11 +10,18 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y g++ libboost-dev libcurl4-openssl-dev libssl-dev
       - run: g++ -std=c++23 -O1 -DLUMINO_LAZY_CRYPTO=1 -pthread lumino.cpp -ldl -o lumino-dev
+      - run: ./lumino-dev --compile-internals packages/int
+      - run: python3 tests/native/test_internal_lmc.py ./lumino-dev
       - run: python3 tests/native/test_lmc.py ./lumino-dev
       - run: python3 tests/native/test_code_extension.py ./lumino-dev
       - run: python3 tests/native/test_code_extension_fast.py ./lumino-dev
       - run: python3 tests/benchmarks/bench_code_extension.py ./lumino-dev 100000 3
       - run: python3 tests/benchmarks/bench_lmc.py ./lumino-dev
+      - run: python3 -c "from pathlib import Path; import zipfile; root=Path('packages/int'); z=zipfile.ZipFile('internal-lmc.zip','w',zipfile.ZIP_DEFLATED); [z.write(p,p.relative_to(root)) for p in root.rglob('*.lmc')]; z.write(root/'.lmc-layout','.lmc-layout'); z.close()"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: internal-lmc-packages
+          path: internal-lmc.zip
       - uses: actions/upload-artifact@v4
         with:
           name: lumino-lmc-linux-dev
@@ -32,6 +39,8 @@ jobs:
           update: false
           install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-boost mingw-w64-ucrt-x86_64-python
       - run: g++ -std=c++23 -O1 -pthread lumino.cpp -o lumino-dev.exe -lbcrypt -lws2_32 -lpsapi -lshell32
+      - run: ./lumino-dev.exe --compile-internals packages/int
+      - run: python tests/native/test_internal_lmc.py ./lumino-dev.exe
       - run: python tests/native/test_lmc.py ./lumino-dev.exe
       - run: python tests/native/test_code_extension.py ./lumino-dev.exe
       - run: python tests/native/test_code_extension_fast.py ./lumino-dev.exe

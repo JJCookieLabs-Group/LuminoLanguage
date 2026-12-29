@@ -81,6 +81,32 @@ with trusted LMNO programs.
 Source-free compiled modules can be placed next to the caller, in modules/, or in the
 existing external package directory. If both same-directory .lmno and .lmc exist, source
 wins. Explicit .init(), from-load and lazy from-use work for declaration-only modules.
-Top-level executable statements still require explicit .init(), as with source modules. LPM's registry format
-and bundled packages/int metadata are not migrated yet. Native packages still need the
+Top-level executable statements still require explicit .init(), as with source modules. LPM's external registry format remains unchanged. Native packages still need the
 matching ABI and platform. LMC1 is experimental and will reject unknown format revisions.
+
+
+## Internal packages (2.6.3 development branch)
+
+The internal packages use platform-neutral LMC2 link programs in
+`packages/int/<name>/<name>.lmc`. Import normally:
+
+```lmno
+addm //Console, math//
+#[Console, math]#.init()
+Console.println(math.sqrt(81))
+```
+
+Generate or verify the layout with `lumino --compile-internals packages/int`
+(LUMINO_LEGACY=0). The compiler emits 12 canonical packages: Console,
+codeExtension, math, random, time, filemgr, OS, systcm, smanip, rescon,
+multitasks and legacy lumlan. pkgExtension is an alias of codeExtension.
+Native C++ primitives remain in the runtime; the compiled module entry point
+links their verified export table. smanip attaches native string operations
+and has an empty link program. This is not a rewrite in Lumino or a native
+ABI change. No source .lmno or internal package.json is needed for linking.
+
+The .lmc-layout marker enables strict missing-package checks. A standalone
+runtime without the marker retains the previous built-in fallback. Corrupt
+or mismatched LMC packages are rejected, and reserved native symbols cannot
+be imported by user programs. Internal link programs are syntax-neutral;
+ordinary user bytecode retains strict syntax-mode validation.

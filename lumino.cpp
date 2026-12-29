@@ -15,6 +15,7 @@
 #include <bit>
 #include "lmc.hpp"
 #include "code_extension.hpp"
+#include "internal_lmc.hpp"
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #endif
@@ -581,7 +582,7 @@ V pkg_find(S target,const string& name,bool exported){
 }
 bool pkg_is(const V& v){return v&&v->type_id==LVSId::Module&&v->s()=="pkgExtension";}
 bool pkg_public(const V& v){return v->scope()->data.count("_public")!=0;}
-V pkg_view(S target,bool exported,bool ready){
+V pkg_view(S target,bool exported,bool ready,bool link_lmc=true){
     auto v=val("module");v->s()="pkgExtension";v->scope()=scope(target);v->ready()=ready;
     if(exported)declare(v->scope(),"_public","any",val(),true);
     weak_ptr<Scope> weak=target;
@@ -591,6 +592,7 @@ V pkg_view(S target,bool exported,bool ready){
         return call(pkg_find(weak.lock(),stringval(a[0]),exported),tupleargs(a[1]));
     }),true);
     code_extension::bind(v->scope());
+    if(link_lmc)v->scope()=internal_lmc::link(base,"codeExtension",v->scope());
     return v;
 }
 V pkg_import(S target){
@@ -605,13 +607,14 @@ V pkg_export(const V& v){
     auto& data=v->scope()->data;if(auto it=data.find("_export");it!=data.end())return it->second.v;
     auto view=pkg_view(v->scope()->parent(),true,true);declare(v->scope(),"_export","any",view,true);return view;
 }
-V nativeModule(string n){auto v=val("module");v->s()=n;v->scope()=scope();
+V nativeModule(string n,bool link_lmc=true){auto v=val("module");v->s()=n;v->scope()=scope();
 if(worker_shell&&cacheable_worker_module(n)){
     if(auto it=worker_module_templates.find(n);it!=worker_module_templates.end()){
         for(auto& [key,b]:it->second){
             auto item=b.v->type_id==LVSId::Native?b.v:b.v->clone();
             declare(v->scope(),key,b.type,std::move(item),b.constant,b.tmp);
         }
+        if(link_lmc)v->scope()=internal_lmc::link(base,n,v->scope());
         return v;
     }
 }
@@ -646,7 +649,7 @@ else if(n=="filemgr"){for(auto& entry:filemgr_functions())add(entry.first,entry.
 else if(n=="smanip"){}
 else if(n=="multitasks"){multitask_module(add);}
 else if(n=="Console"){console_impl::install(add);}
-else if(code_extension::name(n)){return pkg_view(root,false,true);}
+else if(code_extension::name(n)){return pkg_view(root,false,true,link_lmc);}
 else if(n=="rescon"){
     for(auto& e:resources.functions())add(e.first,e.second);
     add("gc_collect",native([](A a){rescon_impl::arity(a,0);return integer(gc_collect());}));
@@ -682,6 +685,7 @@ if(worker_shell&&cacheable_worker_module(n)){
     }
     if(!prepared.empty())worker_module_templates.emplace(n,std::move(prepared));
 }
+if(link_lmc)v->scope()=internal_lmc::link(base,n,v->scope());
 return v;}
 #if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
 #pragma GCC pop_options
@@ -2157,6 +2161,18 @@ int main(int argc,char**argv){
 #else
     a.assign(argv+1,argv+argc);
 #endif
+if(!a.empty()&&a[0]=="--compile-internals"){
+    if(a.size()!=2)throw Error("--compile-internals DIRECTORY");
+    if(lumino_legacy_syntax())throw Error("generate internal LMC packages in modern syntax mode");
+    auto output=fs::absolute(lpm_paths::from_utf8(a[1]));
+    Runtime r(fs::current_path(),base);
+    for(auto raw:internal_lmc::packages){
+        string name(raw);auto module=r.nativeModule(name,false);
+        internal_lmc::write_package(output,name,module->scope());
+        cout<<"[OK] "<<name<<".lmc\n";
+    }
+    internal_lmc::finish(output);return 0;
+}
 if(!a.empty()&&(a[0]=="--compile"||a[0]=="compile")){
     if(a.size()<2)throw Error("--compile FILE.lmno [-o FILE.lmc] [--format 1|2]");
     auto src=fs::absolute(lpm_paths::from_utf8(a[1]));
@@ -2270,7 +2286,7 @@ Console.print("CPU time (s): ",rescon.cpu_time(),"\n")
     if(a.size()!=2)throw Error("--lvm-disassemble requires FILE.lmno");
     auto path=lpm_paths::from_utf8(a[1]);auto p=path.extension()==".lmc"?lmc::load(path):lvm::Compiler().block(Parser(readfile(path)).seq());
     lvm::disassemble(p,cout);return 0;
-}if(a[0]=="--help"||a[0]=="-h"){cout<<"lumino [run] FILE.lmno|FILE.lmc [ARGS...]\nlumino check FILE.lmno|FILE.lmc\nlumino --compile FILE.lmno [-o FILE.lmc] [--format 1|2]\nlumino --info|--verify|--disassemble FILE.lmc\nlumino --mdl MODULE [ARGS...] (alias --module)\nlumino new PROJECT | docs | --version | --benchmark | --lvm-opcodes | --lvm-disassemble FILE.lmno\nNo arguments: interactive console.\n";return 0;}if(a[0]=="docs"){auto p=base/"LANGUAGE.md";if(!fs::exists(p))p=base.parent_path()/"LANGUAGE.md";cout<<readfile(p);return 0;}if(a[0]=="new"){if(a.size()!=2||fs::exists(a[1]))throw Error("new requires a nonexistent directory");fs::create_directories(a[1]);ofstream f(fs::path(a[1])/"main.lmno");f<<"addm //Console//\nConsole.init()\nConsole.print(\"Hello World!\\n\")\n";return 0;}bool checkonly=a[0]=="check"||a[0]=="--check";if(a[0]=="run"||checkonly)a.erase(a.begin());
+}if(a[0]=="--help"||a[0]=="-h"){cout<<"lumino [run] FILE.lmno|FILE.lmc [ARGS...]\nlumino check FILE.lmno|FILE.lmc\nlumino --compile FILE.lmno [-o FILE.lmc] [--format 1|2]\nlumino --compile-internals DIRECTORY\nlumino --info|--verify|--disassemble FILE.lmc\nlumino --mdl MODULE [ARGS...] (alias --module)\nlumino new PROJECT | docs | --version | --benchmark | --lvm-opcodes | --lvm-disassemble FILE.lmno\nNo arguments: interactive console.\n";return 0;}if(a[0]=="docs"){auto p=base/"LANGUAGE.md";if(!fs::exists(p))p=base.parent_path()/"LANGUAGE.md";cout<<readfile(p);return 0;}if(a[0]=="new"){if(a.size()!=2||fs::exists(a[1]))throw Error("new requires a nonexistent directory");fs::create_directories(a[1]);ofstream f(fs::path(a[1])/"main.lmno");f<<"addm //Console//\nConsole.init()\nConsole.print(\"Hello World!\\n\")\n";return 0;}bool checkonly=a[0]=="check"||a[0]=="--check";if(a[0]=="run"||checkonly)a.erase(a.begin());
 if(a.empty())throw Error("expected source or bytecode file");
 fs::path path=fs::absolute(lpm_paths::from_utf8(a[0]));bool compiled=path.extension()==".lmc";
 if(!compiled&&path.extension()!=".lmno")throw Error("expected .lmno or .lmc file");

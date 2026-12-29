@@ -179,11 +179,11 @@ inline string encode(const P& p,uint32_t format=version){
     Writer h;h.b.assign(magic,8);h.u32(format);h.u32(lumino_legacy_syntax()?1:0);h.u32(payload.size());h.u32(checksum(payload));
     return h.b+payload;
 }
-inline P decode(const string& bytes,uint32_t* actual=nullptr,bool prepare=true){
+inline P decode(const string& bytes,uint32_t* actual=nullptr,bool prepare=true,bool internal_link=false){
     if(bytes.size()<24||bytes.size()>max_size+24||bytes.compare(0,8,magic,8))fail("invalid magic or file size");
     Reader header{bytes};header.pos=8;auto format=header.u32();
     if(format!=1&&format!=2)fail("unsupported format version");
-    if(header.u32()!=(lumino_legacy_syntax()?1u:0u))fail("syntax mode mismatch");
+    auto syntax=header.u32();if(syntax>1||(!internal_link&&syntax!=(lumino_legacy_syntax()?1u:0u)))fail("syntax mode mismatch");
     auto len=header.u32(),crc=header.u32();if(len!=bytes.size()-24)fail("invalid payload length");
     auto payload=string_view(bytes).substr(24);if(checksum(payload)!=crc)fail("checksum mismatch");
     P p;shared_ptr<NameTable> symbols;
@@ -193,11 +193,11 @@ inline P decode(const string& bytes,uint32_t* actual=nullptr,bool prepare=true){
     if(prepare){Compiler compiler;compiler.symbols=symbols;rebuild_plans(p,compiler,lumino_vm::enabled());}
     return p;
 }
-inline P load(const fs::path& path,uint32_t* actual=nullptr,bool prepare=true){
+inline P load(const fs::path& path,uint32_t* actual=nullptr,bool prepare=true,bool internal_link=false){
     std::ifstream f(path,std::ios::binary|std::ios::ate);if(!f)fail("cannot open file");
     auto n=f.tellg();if(n<0||n>std::streamoff(max_size+24))fail("file too large");
     string b(size_t(n),'\0');f.seekg(0);if(!f.read(b.data(),std::streamsize(b.size())))fail("cannot read file");
-    return decode(b,actual,prepare);
+    return decode(b,actual,prepare,internal_link);
 }
 // The compiler records the first instruction of each top-level statement.
 // Split only at those boundaries and revalidate each block, including jumps.
