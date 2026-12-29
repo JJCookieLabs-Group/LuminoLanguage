@@ -6,10 +6,24 @@ V local_lookup(const S& scope,const string& name){
         if(p->resolver)return {};
     }return {};
 }
+// Experimental flags are process configuration. On Windows getenv can
+// acquire the CRT environment lock; never query it in a hot call path.
+static bool local_jit_requested(){
+    static const bool enabled=[](){const char* e=std::getenv("LUMINO_LVM_JIT");return e&&string_view(e)=="1";}();
+    return enabled;
+}
+static bool local_raw_requested(){
+    static const bool enabled=[](){const char* e=std::getenv("LUMINO_LVM_RAW");return e&&string_view(e)=="1";}();
+    return enabled;
+}
+static bool local_raw_trace_requested(){
+    static const bool enabled=std::getenv("LUMINO_LVM_RAW_TRACE")!=nullptr;
+    return enabled;
+}
 bool prefer_typed_numeric_loop(const V& f,std::span<const V> args){
     const auto& code=*f->bytecode()->local_code;
-    if(const char* exp=std::getenv("LUMINO_LVM_JIT");exp&&string_view(exp)=="1"&&!code.sites.empty())return false;
     if(!code.externals.empty()||!code.scans.empty()||!code.strides.empty())return false;
+    if(!code.acyclic&&!code.sites.empty()&&local_jit_requested())return false;
     for(auto t:code.types)if(t!=lvm_local::Type::Int&&t!=lvm_local::Type::Bool&&t!=lvm_local::Type::Any&&t!=lvm_local::Type::Float)return false;
     // Keep the existing tight typed plan for scalar loops whose calls all
     // have a proven inline recipe; otherwise the local VM would box or

@@ -114,10 +114,13 @@ static bool raw_local_compare(lvm_local::Bin b,const RawLocalValue& x,const RawL
 bool try_raw_local(const V& f,std::span<const V> args,V& result){
 #if defined(__GNUC__) || defined(__clang__)
     using O=lvm_local::Op;using B=lvm_local::Bin;using T=lvm_local::Type;using R=RawLocalValue;
-    const char* jit_env=std::getenv("LUMINO_LVM_JIT");const bool jit=jit_env&&string_view(jit_env)=="1";
-    if(const char* env=std::getenv("LUMINO_LVM_RAW");!jit&&(!env||string_view(env)!="1"))return false;
     const auto& code=*f->bytecode()->local_code;
-    if(code.acyclic||call_depth>=510||task_control::current||lumino_debug::active())return false;
+    // Leave the mature short-function, scan, stride, and rank paths alone.
+    // These are rejected by raw_local_build anyway; avoid even building a plan.
+    if(code.acyclic||!code.scans.empty()||!code.strides.empty()||!code.externals.empty()||
+       call_depth>=510||task_control::current||lumino_debug::active())return false;
+    const bool jit=local_jit_requested();
+    if(!jit&&!local_raw_requested())return false;
     RawLocalPlan plan;if(!raw_local_build(plan,code,f->scope()))return false;
     if(plan.instructions.size()>4096||plan.types.size()>384)return false;
     vector<R> r(plan.types.size());vector<vector<int64_t>> lists(plan.list_count);
@@ -133,7 +136,7 @@ bool try_raw_local(const V& f,std::span<const V> args,V& result){
         if(run_raw_jit(plan,frame)){
             result=code.result==T::Int?integer_small(frame.result):make_lumino_bool(frame.result!=0);
             lvm_local_ops+=frame.ops;vm_loops+=frame.loops;lvm_local_calls+=frame.calls;lvm_fast_calls+=frame.calls;
-            if(std::getenv("LUMINO_LVM_RAW_TRACE"))std::cerr<<"jit function "<<f->bytecode()->name<<" ops "<<frame.ops<<"\n";
+            if(local_raw_trace_requested())std::cerr<<"jit function "<<f->bytecode()->name<<" ops "<<frame.ops<<"\n";
             return true;
         }
         r=std::move(original);for(auto& list:lists)list.clear();
@@ -190,7 +193,7 @@ bool try_raw_local(const V& f,std::span<const V> args,V& result){
         case O::Return:{R value;if(!raw_local_coerce(value,r[i.d],inst.type))return false;
             if(inst.return_to_parent){++raw_calls;r[inst.return_reg]=value;pc=i.jump;break;}
             result=value.kind==R::Int?integer_small(value.n):make_lumino_bool(value.n!=0);
-            lvm_local_ops+=ops;vm_loops+=loops;lvm_local_calls+=raw_calls;lvm_fast_calls+=raw_calls;if(std::getenv("LUMINO_LVM_RAW_TRACE"))std::cerr<<"raw function "<<f->bytecode()->name<<" ops "<<ops<<"\n";return true;}
+            lvm_local_ops+=ops;vm_loops+=loops;lvm_local_calls+=raw_calls;lvm_fast_calls+=raw_calls;if(local_raw_trace_requested())std::cerr<<"raw function "<<f->bytecode()->name<<" ops "<<ops<<"\n";return true;}
         default:return false;
         }
     }

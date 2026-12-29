@@ -51,6 +51,7 @@ jobs:
           set -euo pipefail
           LUMINO_LVM_JIT=1 python tests/benchmarks/general-perf/compare.py baseline-build/lumino.exe build/lumino.exe --out perf-windows.json
           LUMINO_LVM_JIT=1 python tests/benchmarks/compare_duel260.py baseline-build/lumino.exe build/lumino.exe duel-windows --samples 5
+          python tests/benchmarks/general-perf/gate.py perf-windows.json duel-windows/results.json
       - name: Prepare isolated portable test package
         shell: msys2 {0}
         run: |
