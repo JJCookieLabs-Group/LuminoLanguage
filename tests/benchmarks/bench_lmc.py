@@ -1,4 +1,4 @@
-"""Measure LMC1 vs LMNO using identical programs and one engine.
+"""Measure LMC vs LMNO using identical programs and one engine.
 
 Usage: python tests/benchmarks/bench_lmc.py PATH/TO/lumino [--repeats N]
 Times are medians, in milliseconds. VM=0 is the like-for-like Generic comparison.

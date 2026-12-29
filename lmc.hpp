@@ -1,15 +1,16 @@
 #pragma once
-// LMC1: platform-neutral, canonical Generic LVM instructions, not source text.
-// Never persist process pointers, slot caches, or optimizer-specific recipes.
+// LMC1/LMC2: platform-neutral, canonical LVM instructions, not source text.
+// Optimized recipes are derived from validated canonical instructions.
+#include <array>
+#include <string_view>
 namespace lmc {
 using namespace lvm;
-inline constexpr uint32_t version=1, max_size=32*1024*1024, max_items=1000000, max_string=4*1024*1024;
+inline constexpr uint32_t version=2, max_size=32*1024*1024, max_items=1000000, max_string=4*1024*1024;
 inline constexpr char magic[8]={'L','M','C','\0','L','V','M','\n'};
 [[noreturn]] inline void fail(const string& why){throw Error("LMC: "+why);}
-inline uint32_t checksum(const string& s){
-    uint32_t c=0xffffffffu;
-    for(unsigned char b:s){c^=b;for(int j=0;j<8;++j)c=(c>>1)^(0xedb88320u&(0u-(c&1u)));}
-    return c^0xffffffffu;
+inline uint32_t checksum(string_view s){
+    static constexpr auto table=[](){std::array<uint32_t,256> a{};for(uint32_t i=0;i<256;++i){uint32_t c=i;for(int j=0;j<8;++j)c=(c>>1)^(0xedb88320u&(0u-(c&1u)));a[i]=c;}return a;}();
+    uint32_t c=0xffffffffu;for(unsigned char b:s)c=(c>>8)^table[(c^b)&255];return c^0xffffffffu;
 }
 struct Writer {
     string b;
@@ -91,6 +92,7 @@ struct Reader {
         return p;
     }
 };
+#include "lmc_compact.hpp"
 // Check structured child roles and stack effects before *any* execution.
 // Canonical compiler jumps are forward only; loops are structured opcodes.
 inline void validate(const P& p,int initial=0,int result=0,unsigned depth=0){
@@ -159,37 +161,63 @@ inline void validate(const P& p,int initial=0,int result=0,unsigned depth=0){
     }
     if(heights.back()!=-1&&heights.back()!=result)fail("invalid result stack");
 }
-inline void rebuild_plans(const P& p,Compiler& c){
+#include "lmc_lift.hpp"
+inline void rebuild_plans(const P& p,Compiler& c,bool restore){
     if(!p)return;
     for(auto& i:p->ins){
-        for(auto& block:i.blocks)rebuild_plans(block,c);
-        if(i.site){rebuild_plans(i.site->receiver,c);for(auto& a:i.site->args){rebuild_plans(a.code,c);rebuild_plans(a.callback_name,c);rebuild_plans(a.callback_args,c);rebuild_plans(a.callback_receiver,c);}}
-        if(i.fn){for(auto& a:i.fn->params)rebuild_plans(a.fallback,c);rebuild_plans(i.fn->body,c);c.fast_function(i.fn);if(i.op==Op::Define)c.virtual_function(i.fn);}
+        for(auto& block:i.blocks)rebuild_plans(block,c,restore);
+        if(i.site){rebuild_plans(i.site->receiver,c,restore);for(auto& a:i.site->args){rebuild_plans(a.code,c,restore);rebuild_plans(a.callback_name,c,restore);rebuild_plans(a.callback_args,c,restore);rebuild_plans(a.callback_receiver,c,restore);}}
+        if(i.fn){for(auto& a:i.fn->params)rebuild_plans(a.fallback,c,restore);rebuild_plans(i.fn->body,c,restore);c.fast_function(i.fn);if(i.op==Op::Define)c.virtual_function(i.fn);}
+        if(restore)restore_typed(i);
     }
 }
-inline string encode(const P& p){
-    validate(p);Writer w;w.code(p);
-    Writer h;h.b.assign(magic,8);h.u32(version);h.u32(lumino_legacy_syntax()?1:0);h.u32(w.b.size());h.u32(checksum(w.b));
-    return h.b+w.b;
+inline string encode(const P& p,uint32_t format=version){
+    validate(p);string payload;
+    if(format==1){Writer w;w.code(p);payload=std::move(w.b);}
+    else if(format==2)payload=CompactWriter().finish(p);
+    else fail("unsupported format version");
+    Writer h;h.b.assign(magic,8);h.u32(format);h.u32(lumino_legacy_syntax()?1:0);h.u32(payload.size());h.u32(checksum(payload));
+    return h.b+payload;
 }
-inline P decode(const string& bytes){
+inline P decode(const string& bytes,uint32_t* actual=nullptr,bool prepare=true){
     if(bytes.size()<24||bytes.size()>max_size+24||bytes.compare(0,8,magic,8))fail("invalid magic or file size");
-    Reader header{bytes};header.pos=8;
-    if(header.u32()!=version)fail("unsupported format version");
+    Reader header{bytes};header.pos=8;auto format=header.u32();
+    if(format!=1&&format!=2)fail("unsupported format version");
     if(header.u32()!=(lumino_legacy_syntax()?1u:0u))fail("syntax mode mismatch");
     auto len=header.u32(),crc=header.u32();if(len!=bytes.size()-24)fail("invalid payload length");
-    auto payload=bytes.substr(24);if(checksum(payload)!=crc)fail("checksum mismatch");
-    Reader r{payload};auto p=r.code();if(r.pos!=payload.size())fail("trailing bytes");validate(p);Compiler compiler;compiler.symbols=r.symbols;rebuild_plans(p,compiler);return p;
+    auto payload=string_view(bytes).substr(24);if(checksum(payload)!=crc)fail("checksum mismatch");
+    P p;shared_ptr<NameTable> symbols;
+    if(format==1){string old(payload);Reader r{old};p=r.code();if(r.pos!=old.size())fail("trailing bytes");symbols=r.symbols;}
+    else{CompactReader r{payload};r.pools();p=r.code();if(r.pos!=payload.size())fail("trailing bytes");symbols=r.symbols;}
+    validate(p);if(actual)*actual=format;
+    if(prepare){Compiler compiler;compiler.symbols=symbols;rebuild_plans(p,compiler,lumino_vm::enabled());}
+    return p;
 }
-inline P load(const fs::path& path){
+inline P load(const fs::path& path,uint32_t* actual=nullptr,bool prepare=true){
     std::ifstream f(path,std::ios::binary|std::ios::ate);if(!f)fail("cannot open file");
     auto n=f.tellg();if(n<0||n>std::streamoff(max_size+24))fail("file too large");
     string b(size_t(n),'\0');f.seekg(0);if(!f.read(b.data(),std::streamsize(b.size())))fail("cannot read file");
-    return decode(b);
+    return decode(b,actual,prepare);
 }
-inline void save(const fs::path& path,const P& p){
-    auto b=encode(p); // Also verify the actual emitted bytes before writing.
-    (void)decode(b);
+// The compiler records the first instruction of each top-level statement.
+// Split only at those boundaries and revalidate each block, including jumps.
+inline vector<P> statements(const P& p){
+    vector<P> result;
+    for(size_t start=0;start<p->ins.size();){
+        if(!p->ins[start].line)fail("missing module statement boundary");
+        auto end=start+1;while(end<p->ins.size()&&!p->ins[end].line)++end;
+        auto q=program();q->symbols=p->symbols;
+        for(size_t j=start;j<end;++j){auto i=p->ins[j];
+            if(i.op==Op::Jump||i.op==Op::JumpFalse||i.op==Op::JumpTrue){if(i.target<start||i.target>end)fail("module jump crosses statement");i.target-=start;}
+            q->ins.push_back(std::move(i));
+        }
+        validate(q);result.push_back(std::move(q));start=end;
+    }
+    return result;
+}
+inline void save(const fs::path& path,const P& p,uint32_t format=version){
+    auto b=encode(p,format); // Also verify the actual emitted bytes before writing.
+    (void)decode(b,nullptr,false);
     if(fs::exists(path))fail("output already exists (remove it or choose another name)");
     std::ofstream f(path,std::ios::binary);if(!f)fail("cannot create output");
     f.write(b.data(),std::streamsize(b.size()));f.close();

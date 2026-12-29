@@ -1,10 +1,11 @@
-# Lumino 2.6.3-dev1 — LMC1 and codeExtension
+# Lumino 2.6.3-dev2 — LMC2 and codeExtension
 
 Development branch; not a replacement for the 2.6.2 stable release.
 
 ## CLI
 ```sh
 lumino --compile main.lmno -o main.lmc
+# Optional legacy file format: lumino --compile main.lmno -o old.lmc --format 1
 lumino --verify main.lmc
 lumino --info main.lmc
 lumino --disassemble main.lmc
@@ -50,25 +51,36 @@ This is the CLumino implementation; OLCompile needs an independent native adapte
 its actual argc/argv, with mode native and isCompiled true.
 
 ## Format
-LMC has no source payload and does not run the parser when loaded. Header (24 bytes):
+LMC has no source payload and does not run the source parser when loaded. Header (24 bytes):
 - 8 bytes magic: LMC NUL LVM LF
-- little-endian uint32 format version (1), syntax mode (0 modern, 1 legacy)
+- little-endian uint32 format version (1 or 2), syntax mode (0 modern, 1 legacy)
 - little-endian uint32 payload length and CRC32 of payload
-- payload: structured Generic LVM instructions, scalar constants (arbitrary integer decimal
-  representation, binary64 IEEE754 bits, booleans, byte strings), symbol spellings,
-  nested code blocks, callsite descriptors and function signatures, line numbers.
 
-On load, slots are reconstructed, structural/stack validation is performed, and compatible
-fast-function and virtual-frame plans are derived from bytecode. Native pointers, AST/source
-text, typed-loop recipes, local-register plans, and VM caches are not serialized.
-No optimization parity with source is promised yet. This is not a native executable,
-a sandbox, code encryption, or a digital signature. CRC32 detects corruption, not authenticity.
-Only execute trusted LMC files as with trusted LMNO programs.
+LMC2 is the default output. It uses unsigned variable-length integers, shared string
+and scalar constant pools, signed zigzag small integers, sign + little-endian bigint
+magnitude, exact binary64, and instruction presence masks. Empty/repeated fields
+are omitted. Pool references are bounded; mutable value wrappers are not shared by
+different instructions. CRC32 uses a lookup table. LMC1 input remains readable.
+Use `--format 1` for interoperability with the dev1 runtime.
+
+On load, slots are reconstructed and structural/stack validation is performed.
+The fast-function and virtual-frame plans are derived from bytecode. The typed
+loop, inline-function, compact-call and local-register compiler inputs are also
+reconstructed for recognized canonical instruction patterns, then compiled and
+compared with the original generic instructions before enabling these plans.
+Unknown patterns retain Generic LVM. No optimizer-specific pointers, arbitrary
+register recipes, or second independent semantic program are embedded in LMC2.
+This deliberately preserves checked fallback behavior; full optimizer parity for
+all language constructs is not yet guaranteed.
+
+This is not a native executable, sandbox, code encryption, or digital signature.
+CRC32 detects corruption, not authenticity. Only execute trusted LMC files as
+with trusted LMNO programs.
 
 ## Modules
 Source-free compiled modules can be placed next to the caller, in modules/, or in the
 existing external package directory. If both same-directory .lmno and .lmc exist, source
-wins. Explicit .init() and from-load work. Lazy from-use of an uninitialized LMC module
-is rejected explicitly until a compiled member table is implemented. LPM's registry format
+wins. Explicit .init(), from-load and lazy from-use work for declaration-only modules.
+Top-level executable statements still require explicit .init(), as with source modules. LPM's registry format
 and bundled packages/int metadata are not migrated yet. Native packages still need the
 matching ABI and platform. LMC1 is experimental and will reject unknown format revisions.

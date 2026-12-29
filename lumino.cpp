@@ -747,7 +747,27 @@ V select(V v,string n,const A* args=nullptr){
         else{
             auto s=scope();builtins(s);
             auto pending=make_shared<map<string,lvm::P>>();auto init=make_shared<set<string>>();auto active=make_shared<set<string>>();
-            auto path=lpm_paths::from_utf8(v->module_path());if(path.extension()==".lmc")throw Error("LMC: lazy member access requires .init() or from-load");
+            auto path=lpm_paths::from_utf8(v->module_path());
+            if(path.extension()==".lmc"){
+                auto parts=lmc::statements(lmc::load(path));
+                set<string> pkg_aliases;
+                using O=lvm::Op;
+                for(auto& code:parts){auto& i=code->ins.back();if(i.op==O::Import&&code_extension::name(i.t))pkg_aliases.insert(i.u);}
+                for(auto& code:parts){
+                    auto& i=code->ins.back();vector<string> names;
+                    if(i.op==O::Define&&i.fn&&!i.fn->cls&&pkg_aliases.count(i.fn->module))names={pkg_key(i.t)};
+                    else if(i.op==O::Declare||i.op==O::Define||i.op==O::Enum)names={i.t};
+                    else if(i.op==O::Import)names={i.u};
+                    else if(i.op==O::LoadMembers)names=i.names;
+                    else if(code->ins.size()==1&&i.op==O::Nop)continue;
+                    else if(code->ins.size()==2&&i.op==O::Pop&&code->ins.front().op==O::Call){
+                        auto c=code->ins.front().site;
+                        if(c&&c->kind==lvm::CallSite::Member&&c->name=="init"&&!c->direct_attr&&c->args.empty()&&c->receiver&&c->receiver->ins.size()==1&&c->receiver->ins.front().op==O::Load){init->insert(c->receiver->ins.front().t);continue;}
+                        throw Error("top-level executable code requires .init()");
+                    }else throw Error("top-level executable code requires .init()");
+                    for(auto& name:names)if(!pending->emplace(name,code).second)throw Error("duplicate module member "+name);
+                }
+            }else{
             auto tree=Parser(readfile(path)).seq();
             set<string> pkg_aliases;for(auto st:tree->a())if(st->k()=="import"&&code_extension::name(st->t))pkg_aliases.insert(st->u);
             for(auto st:tree->a()){
@@ -767,6 +787,7 @@ V select(V v,string n,const A* args=nullptr){
                 else throw Error("top-level executable code requires .init()");
                 if(pending->count(name))throw Error("duplicate module member "+name);
                 (*pending)[name]=lvm::Compiler().statement(st);
+            }
             }
             weak_ptr<Scope> weak=s;
             s->resolver=[this,weak,pending,init,active](string name){
@@ -2132,21 +2153,22 @@ int main(int argc,char**argv){
     a.assign(argv+1,argv+argc);
 #endif
 if(!a.empty()&&(a[0]=="--compile"||a[0]=="compile")){
-    if(a.size()!=2&&(a.size()!=4||a[2]!="-o"))throw Error("--compile FILE.lmno [-o FILE.lmc]");
+    if(a.size()<2)throw Error("--compile FILE.lmno [-o FILE.lmc] [--format 1|2]");
     auto src=fs::absolute(lpm_paths::from_utf8(a[1]));
     if(src.extension()!=".lmno")throw Error("expected .lmno source");
     auto out=src;out.replace_extension(".lmc");
-    if(a.size()==4)out=fs::absolute(lpm_paths::from_utf8(a[3]));
+    uint32_t format=lmc::version;bool got_out=false,got_format=false;
+    for(size_t j=2;j<a.size();j+=2){if(j+1>=a.size())throw Error("missing compile option value");if(a[j]=="-o"&&!got_out){out=fs::absolute(lpm_paths::from_utf8(a[j+1]));got_out=true;}else if(a[j]=="--format"&&!got_format&&(a[j+1]=="1"||a[j+1]=="2")){format=a[j+1]=="1"?1:2;got_format=true;}else throw Error("invalid compile option");}
     if(out.extension()!=".lmc")throw Error("expected .lmc output");
     auto p=lvm::Compiler().block(Parser(readfile(src)).seq());
-    lmc::save(out,p);cout<<"[OK] "<<lpm_paths::utf8(out)<<"\n";return 0;
+    lmc::save(out,p,format);cout<<"[OK] "<<lpm_paths::utf8(out)<<"\n";return 0;
 }
 if(!a.empty()&&(a[0]=="--verify"||a[0]=="--info"||a[0]=="--disassemble")){
     if(a.size()!=2)throw Error("expected one .lmc file");
     auto path=lpm_paths::from_utf8(a[1]);if(path.extension()!=".lmc")throw Error("expected .lmc file");
-    auto p=lmc::load(path);
+    uint32_t actual=0;auto p=lmc::load(path,&actual,false);
     if(a[0]=="--disassemble")lvm::disassemble(p,cout);
-    else if(a[0]=="--info")cout<<"LMC format: "<<lmc::version<<"\nEngine: Generic LVM\nTop-level instructions: "<<p->ins.size()<<"\nBytes: "<<fs::file_size(path)<<"\n";
+    else if(a[0]=="--info")cout<<"LMC format: "<<actual<<"\nEngine: LVM (Generic + reconstructed Optimized)\nTop-level instructions: "<<p->ins.size()<<"\nBytes: "<<fs::file_size(path)<<"\n";
     else cout<<"LMC verified\n";
     return 0;
 }
@@ -2199,7 +2221,7 @@ if(!a.empty()&&a[0]=="--debug"){
     catch(const exception& e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';code=1;}
     catch(...){cerr<<"LuminoError: debugger execution failed\n";code=1;}
     lumino_debug::emit("{\"event\":\"exited\",\"code\":"+to_string(code)+"}");return code;
-}if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.6.3-dev1 — full LVM console\nCopyright (c) 2026 JJCookieLabs\nLicensed under the Apache License, Version 2.0 (Apache-2.0)\nhttps://www.apache.org/licenses/LICENSE-2.0\n\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a()){if(st->k()=="expr"){auto v=r.execute(lvm::Compiler().expression(st->a()[0]),r.root);if(v->k()!="void")cout<<show(v)<<'\n';}else r.execute(lvm::Compiler().statement(st),r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
+}if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.6.3-dev2 — full LVM console\nCopyright (c) 2026 JJCookieLabs\nLicensed under the Apache License, Version 2.0 (Apache-2.0)\nhttps://www.apache.org/licenses/LICENSE-2.0\n\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a()){if(st->k()=="expr"){auto v=r.execute(lvm::Compiler().expression(st->a()[0]),r.root);if(v->k()!="void")cout<<show(v)<<'\n';}else r.execute(lvm::Compiler().statement(st),r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
     if(a.size()!=1)throw Error("--benchmark takes no arguments");
     Runtime r(fs::current_path(),base);
     auto ready=chrono::steady_clock::now();
@@ -2239,11 +2261,11 @@ Console.print("CPU time (s): ",rescon.cpu_time(),"\n")
     cout<<"Engine initialization since main (ms): "<<chrono::duration<double,milli>(ready-main_start).count()<<"\n";
     cout<<"Benchmark lex + parse (ms): "<<chrono::duration<double,milli>(parsed-ready).count()<<"\n";
     r.run(std::move(code),r.root);cout<<"VM loops executed: "<<r.vm_loops<<"\nGeneric LVM loops: "<<r.lvm_generic_loops<<"\nGeneric LVM instructions: "<<r.lvm_instructions<<"\n";return 0;
-}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.6.3-dev1 (LVM + CLVS + LAVS + LVCS, native C++23)\n";return 0;}if(a[0]=="--lvm-opcodes"){cout<<"Generic LVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::LoadMembers);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTyped LVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrClear StrAppendInt StrAppendFloat StrAppendBool StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt MathUnary\n";return 0;}if(a[0]=="--lvm-disassemble"){
+}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.6.3-dev2 (LVM + CLVS + LAVS + LVCS, native C++23)\n";return 0;}if(a[0]=="--lvm-opcodes"){cout<<"Generic LVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::LoadMembers);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTyped LVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrClear StrAppendInt StrAppendFloat StrAppendBool StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt MathUnary\n";return 0;}if(a[0]=="--lvm-disassemble"){
     if(a.size()!=2)throw Error("--lvm-disassemble requires FILE.lmno");
     auto path=lpm_paths::from_utf8(a[1]);auto p=path.extension()==".lmc"?lmc::load(path):lvm::Compiler().block(Parser(readfile(path)).seq());
     lvm::disassemble(p,cout);return 0;
-}if(a[0]=="--help"||a[0]=="-h"){cout<<"lumino [run] FILE.lmno|FILE.lmc [ARGS...]\nlumino check FILE.lmno|FILE.lmc\nlumino --compile FILE.lmno [-o FILE.lmc]\nlumino --info|--verify|--disassemble FILE.lmc\nlumino --mdl MODULE [ARGS...] (alias --module)\nlumino new PROJECT | docs | --version | --benchmark | --lvm-opcodes | --lvm-disassemble FILE.lmno\nNo arguments: interactive console.\n";return 0;}if(a[0]=="docs"){auto p=base/"LANGUAGE.md";if(!fs::exists(p))p=base.parent_path()/"LANGUAGE.md";cout<<readfile(p);return 0;}if(a[0]=="new"){if(a.size()!=2||fs::exists(a[1]))throw Error("new requires a nonexistent directory");fs::create_directories(a[1]);ofstream f(fs::path(a[1])/"main.lmno");f<<"addm //Console//\nConsole.init()\nConsole.print(\"Hello World!\\n\")\n";return 0;}bool checkonly=a[0]=="check"||a[0]=="--check";if(a[0]=="run"||checkonly)a.erase(a.begin());
+}if(a[0]=="--help"||a[0]=="-h"){cout<<"lumino [run] FILE.lmno|FILE.lmc [ARGS...]\nlumino check FILE.lmno|FILE.lmc\nlumino --compile FILE.lmno [-o FILE.lmc] [--format 1|2]\nlumino --info|--verify|--disassemble FILE.lmc\nlumino --mdl MODULE [ARGS...] (alias --module)\nlumino new PROJECT | docs | --version | --benchmark | --lvm-opcodes | --lvm-disassemble FILE.lmno\nNo arguments: interactive console.\n";return 0;}if(a[0]=="docs"){auto p=base/"LANGUAGE.md";if(!fs::exists(p))p=base.parent_path()/"LANGUAGE.md";cout<<readfile(p);return 0;}if(a[0]=="new"){if(a.size()!=2||fs::exists(a[1]))throw Error("new requires a nonexistent directory");fs::create_directories(a[1]);ofstream f(fs::path(a[1])/"main.lmno");f<<"addm //Console//\nConsole.init()\nConsole.print(\"Hello World!\\n\")\n";return 0;}bool checkonly=a[0]=="check"||a[0]=="--check";if(a[0]=="run"||checkonly)a.erase(a.begin());
 if(a.empty())throw Error("expected source or bytecode file");
 fs::path path=fs::absolute(lpm_paths::from_utf8(a[0]));bool compiled=path.extension()==".lmc";
 if(!compiled&&path.extension()!=".lmno")throw Error("expected .lmno or .lmc file");
