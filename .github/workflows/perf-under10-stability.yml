@@ -17,22 +17,8 @@ concurrency:
   group: lumino-under10-stability-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  audit:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            shell: bash
-            executable: lumino
-            python: python3
-            label: linux
-          - os: windows-latest
-            shell: 'msys2 {0}'
-            executable: lumino.exe
-            python: python
-            label: windows
-    runs-on: ${{ matrix.os }}
+  linux:
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -52,7 +38,7 @@ jobs:
             mingw-w64-ucrt-x86_64-python
             git
       - name: Build full candidate and pinned stable reference
-        shell: ${{ matrix.shell }}
+        shell: bash
         run: |
           set -euo pipefail
           mkdir -p audit-reports
@@ -63,7 +49,7 @@ jobs:
           cmake -S baseline -B baseline-build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build baseline-build --target lumino --parallel 1
       - name: Full CTest suite with JIT disabled and enabled
-        shell: ${{ matrix.shell }}
+        shell: bash
         run: |
           set -uo pipefail
           rc=0
@@ -73,10 +59,10 @@ jobs:
           exit "$rc"
       - name: LMC, internal modules, packages, native APIs and independent oracles
         if: always() && !cancelled()
-        shell: ${{ matrix.shell }}
+        shell: bash
         run: |
           set -euo pipefail
-          exe="./build/${{ matrix.executable }}"
+          exe="./build/lumino"
           lpm="./build/lpm"
           if [[ "${{ runner.os }}" == Windows ]]; then lpm="./build/lpm.exe"; fi
           for mode in 0 1; do
@@ -84,31 +70,112 @@ jobs:
             "$exe" --compile-internals packages/int
             git diff --exit-code -- packages/int
             for test in test_lmc test_internal_lmc test_code_extension test_code_extension_fast test_compact_list_ops_263 test_local_general_perf; do
-              ${{ matrix.python }} "tests/native/$test.py" "$exe"
+              python3 "tests/native/$test.py" "$exe"
             done
-            ${{ matrix.python }} tests/test_systcm.py "$exe" "$lpm"
-            ${{ matrix.python }} tests/test_systcm_low.py "$exe"
-            ${{ matrix.python }} tests/test_systcm_util.py "$exe"
-            ${{ matrix.python }} tests/test_lpr_routing.py "$lpm"
+            python3 tests/test_systcm.py "$exe" "$lpm"
+            python3 tests/test_systcm_low.py "$exe"
+            python3 tests/test_systcm_util.py "$exe"
+            python3 tests/test_lpr_routing.py "$lpm"
           done
-          ${{ matrix.python }} tests/native/test_experimental_local_raw.py "$exe" "./baseline-build/${{ matrix.executable }}"
+          python3 tests/native/test_experimental_local_raw.py "$exe" "./baseline-build/lumino"
       - name: New stress audit including signed arithmetic, error fallback, and process memory
         if: always() && !cancelled()
-        shell: ${{ matrix.shell }}
+        shell: bash
         run: |
           set -euo pipefail
-          ${{ matrix.python }} tests/native/test_experimental_stress.py "./build/${{ matrix.executable }}" "./baseline-build/${{ matrix.executable }}" audit-reports/stress.json
+          python3 tests/native/test_experimental_stress.py "./build/lumino" "./baseline-build/lumino" audit-reports/stress.json
       - name: Compare original performance and unchanged benchmark
         if: always() && !cancelled()
-        shell: ${{ matrix.shell }}
+        shell: bash
         run: |
           set -euo pipefail
-          LUMINO_LVM_JIT=1 ${{ matrix.python }} tests/benchmarks/general-perf/compare.py "./baseline-build/${{ matrix.executable }}" "./build/${{ matrix.executable }}" --out audit-reports/general.json --repeats 9 --scale 1
-          LUMINO_LVM_JIT=1 ${{ matrix.python }} tests/benchmarks/compare_duel260.py "./baseline-build/${{ matrix.executable }}" "./build/${{ matrix.executable }}" audit-reports/duel --samples 5
-          ${{ matrix.python }} tests/benchmarks/general-perf/gate.py audit-reports/general.json audit-reports/duel/results.json
+          LUMINO_LVM_JIT=1 python3 tests/benchmarks/general-perf/compare.py "./baseline-build/lumino" "./build/lumino" --out audit-reports/general.json --repeats 9 --scale 1
+          LUMINO_LVM_JIT=1 python3 tests/benchmarks/compare_duel260.py "./baseline-build/lumino" "./build/lumino" audit-reports/duel --samples 5
+          python3 tests/benchmarks/general-perf/gate.py audit-reports/general.json audit-reports/duel/results.json
       - uses: actions/upload-artifact@v4
         if: always() && !cancelled()
         with:
-          name: under10-stability-${{ matrix.label }}
+          name: under10-stability-linux
+          path: audit-reports/
+          if-no-files-found: warn
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y libboost-dev libcurl4-openssl-dev libssl-dev ninja-build
+      - if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-boost
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-python
+            git
+      - name: Build full candidate and pinned stable reference
+        shell: 'msys2 {0}'
+        run: |
+          set -euo pipefail
+          mkdir -p audit-reports
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 1
+          git fetch --depth 1 origin d4466bd0cd01ba20743389d10e080b7212b43914
+          git worktree add --detach baseline d4466bd0cd01ba20743389d10e080b7212b43914
+          cmake -S baseline -B baseline-build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build baseline-build --target lumino --parallel 1
+      - name: Full CTest suite with JIT disabled and enabled
+        shell: 'msys2 {0}'
+        run: |
+          set -uo pipefail
+          rc=0
+          for mode in 0 1; do
+            LUMINO_LVM_JIT="$mode" ctest --test-dir build --output-on-failure --output-junit "$PWD/audit-reports/ctest-jit-$mode.xml" 2>&1 | tee "audit-reports/ctest-jit-$mode.log" || rc=1
+          done
+          exit "$rc"
+      - name: LMC, internal modules, packages, native APIs and independent oracles
+        if: always() && !cancelled()
+        shell: 'msys2 {0}'
+        run: |
+          set -euo pipefail
+          exe="./build/lumino.exe"
+          lpm="./build/lpm"
+          if [[ "${{ runner.os }}" == Windows ]]; then lpm="./build/lpm.exe"; fi
+          for mode in 0 1; do
+            export LUMINO_LVM_JIT="$mode"
+            "$exe" --compile-internals packages/int
+            git diff --exit-code -- packages/int
+            for test in test_lmc test_internal_lmc test_code_extension test_code_extension_fast test_compact_list_ops_263 test_local_general_perf; do
+              python "tests/native/$test.py" "$exe"
+            done
+            python tests/test_systcm.py "$exe" "$lpm"
+            python tests/test_systcm_low.py "$exe"
+            python tests/test_systcm_util.py "$exe"
+            python tests/test_lpr_routing.py "$lpm"
+          done
+          python tests/native/test_experimental_local_raw.py "$exe" "./baseline-build/lumino.exe"
+      - name: New stress audit including signed arithmetic, error fallback, and process memory
+        if: always() && !cancelled()
+        shell: 'msys2 {0}'
+        run: |
+          set -euo pipefail
+          python tests/native/test_experimental_stress.py "./build/lumino.exe" "./baseline-build/lumino.exe" audit-reports/stress.json
+      - name: Compare original performance and unchanged benchmark
+        if: always() && !cancelled()
+        shell: 'msys2 {0}'
+        run: |
+          set -euo pipefail
+          LUMINO_LVM_JIT=1 python tests/benchmarks/general-perf/compare.py "./baseline-build/lumino.exe" "./build/lumino.exe" --out audit-reports/general.json --repeats 9 --scale 1
+          LUMINO_LVM_JIT=1 python tests/benchmarks/compare_duel260.py "./baseline-build/lumino.exe" "./build/lumino.exe" audit-reports/duel --samples 5
+          python tests/benchmarks/general-perf/gate.py audit-reports/general.json audit-reports/duel/results.json
+      - uses: actions/upload-artifact@v4
+        if: always() && !cancelled()
+        with:
+          name: under10-stability-windows
           path: audit-reports/
           if-no-files-found: warn
