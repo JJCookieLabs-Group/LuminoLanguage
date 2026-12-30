@@ -23,10 +23,10 @@ jobs:
           python3 tests/native/test_local_general_perf.py build/lumino
           python3 tests/native/test_lmc.py build/lumino
           python3 tests/native/test_internal_lmc.py build/lumino
-      - name: Compare exact Ponytail R3 runtime
+      - name: Compare exact Ponytail R4 runtime
         run: |
-          git fetch --depth 1 origin 058224e8fc862e2e301f6abb391b9fd9f13b7b42
-          git worktree add --detach baseline 058224e8fc862e2e301f6abb391b9fd9f13b7b42
+          git fetch --depth 1 origin 2e1825bdd74ce48d74849278a89930fb8b12575c
+          git worktree add --detach baseline 2e1825bdd74ce48d74849278a89930fb8b12575c
           cmake -S baseline -B baseline-build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build baseline-build --target lumino --parallel 1
           python3 tests/native/test_collection_vm.py build/lumino baseline-build/lumino
@@ -36,7 +36,7 @@ jobs:
       - run: cmake --install build --prefix dist
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-2.6.4-ponytail-r4-nojit-linux-x64
+          name: Lumino-2.6.4-ponytail-r5-nojit-linux-x64
           path: |
             dist/
             ponytail-linux.json
@@ -68,11 +68,11 @@ jobs:
           python tests/native/test_local_general_perf.py build/lumino.exe
           python tests/native/test_lmc.py build/lumino.exe
           python tests/native/test_internal_lmc.py build/lumino.exe
-      - name: Compare exact Ponytail R3 runtime
+      - name: Compare exact Ponytail R4 runtime
         shell: msys2 {0}
         run: |
-          git fetch --depth 1 origin 058224e8fc862e2e301f6abb391b9fd9f13b7b42
-          git worktree add --detach baseline 058224e8fc862e2e301f6abb391b9fd9f13b7b42
+          git fetch --depth 1 origin 2e1825bdd74ce48d74849278a89930fb8b12575c
+          git worktree add --detach baseline 2e1825bdd74ce48d74849278a89930fb8b12575c
           cmake -S baseline -B baseline-build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build baseline-build --target lumino --parallel 1
           python tests/native/test_collection_vm.py build/lumino.exe baseline-build/lumino.exe
@@ -82,7 +82,7 @@ jobs:
           cmake --install build --prefix dist
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-2.6.4-ponytail-r4-nojit-windows-x64
+          name: Lumino-2.6.4-ponytail-r5-nojit-windows-x64
           path: |
             dist/
             ponytail-windows.json

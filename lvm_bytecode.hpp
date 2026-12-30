@@ -217,23 +217,50 @@ struct Compiler {
             }
             return;
         }
-        if(f->ret!="int")return;if(body->a().empty()||body->a().size()>2)return;
+        if(f->ret!="int"||body->a().empty())return;
+        auto& statements=body->a();size_t start=0;
+        while(start<statements.size()&&statements[start]->k()=="decl"){
+            if(start==8)return;
+            ++start;
+        }
+        auto count=statements.size()-start;if(count==0||count>2)return;
         auto is_return=[](const N& r){return r&&r->k()=="jump"&&r->t=="return"&&r->a().size()==1;};
         N ret,condition,alternate;
-        auto first=body->a()[0];
-        if(body->a().size()==1&&is_return(first))ret=first;
+        auto first=statements[start];
+        if(count==1&&is_return(first))ret=first;
         else if(first->k()=="if"&&(first->a().size()==2||first->a().size()==4)){
             auto one=first->a()[1];if(one->a().size()!=1||!is_return(one->a()[0]))return;
             ret=one->a()[0];condition=first->a()[0];
-            if(first->a().size()==4&&body->a().size()==1&&!first->a()[2]){
+            if(first->a().size()==4&&count==1&&!first->a()[2]){
                 auto other=first->a()[3];if(other->a().size()!=1||!is_return(other->a()[0]))return;alternate=other->a()[0];
-            }else if(first->a().size()==2&&body->a().size()==2&&is_return(body->a()[1]))alternate=body->a()[1];
+            }else if(first->a().size()==2&&count==2&&is_return(statements[start+1]))alternate=statements[start+1];
             else return;
         }else return;
         auto result=make_shared<lumino_vm::InlineFunction>();result->direct_allowed=n->u.empty();
         for(size_t j=0;j<f->params.size();++j){auto& x=f->params[j];if(x.types!=vector<string>{"int"}||has(result->params,x.name))return;
             auto a=n->a()[0]->a()[j];if(!a->a().empty()&&!pure_int(a->a()[0],result->params))return;
             result->defaults.push_back(a->a().empty()?nullptr:lumino_vm::recipe(a->a()[0]));result->params.push_back(x.name);}
+        if(start){
+            if(any_of(result->defaults.begin(),result->defaults.end(),[](const auto& d){return bool(d);}))return;
+            auto names=result->params;
+            function<bool(const N&)> safe=[&](const N& v){
+                if(!v)return false;
+                if(v->k()=="name")return has(names,v->t);
+                if(v->k()=="bin"&&(v->t=="%"||v->t=="/%")){
+                    auto divisor=v->a()[1];if(divisor->k()!="num"||divisor->t.empty()||
+                       divisor->t.find_first_not_of("0123456789")!=string::npos||parseint(divisor->t)==0)return false;
+                }
+                for(auto& child:v->a())if(!safe(child))return false;
+                return true;
+            };
+            for(size_t j=0;j<start;++j){
+                auto d=statements[j];
+                if(d->names!=vector<string>{"int"}||d->a().size()!=1||has(names,d->t)||
+                   !pure_int(d->a()[0],names)||!safe(d->a()[0]))return;
+                result->prefix.emplace_back(d->t,lumino_vm::recipe(d->a()[0]));names.push_back(d->t);
+            }
+            if(!safe(ret->a()[0])||(condition&&(!safe(condition)||!safe(alternate->a()[0]))))return;
+        }
         if(!pure_int(ret->a()[0],result->params))return;
         result->expression=lumino_vm::recipe(ret->a()[0]);
         if(condition){if(!pure_condition(condition,result->params)||!pure_int(alternate->a()[0],result->params))return;

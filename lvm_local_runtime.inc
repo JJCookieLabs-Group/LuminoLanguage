@@ -9,7 +9,30 @@ V local_lookup(const S& scope,const string& name){
 bool prefer_typed_numeric_loop(const V& f,std::span<const V> args){
     const auto& code=*f->bytecode()->local_code;
     if(!code.externals.empty()||!code.scans.empty()||!code.strides.empty())return false;
-    for(auto t:code.types)if(t!=lvm_local::Type::Int&&t!=lvm_local::Type::Bool&&t!=lvm_local::Type::Any&&t!=lvm_local::Type::Float)return false;
+    bool lists=false;
+    for(auto t:code.types){
+        if(t==lvm_local::Type::IntList){lists=true;continue;}
+        if(t!=lvm_local::Type::Int&&t!=lvm_local::Type::Bool&&t!=lvm_local::Type::Any&&t!=lvm_local::Type::Float)return false;
+    }
+    if(lists){
+        // Typed loop plans support integer list reads, writes, length and pop.
+        // Keep local foreach/list literal handling where a typed loop cannot.
+        bool loop=false;
+        for(const auto& in:code.ins){
+            if(in.op==lvm_local::Op::EachCollectionStart||in.op==lvm_local::Op::EachCollectionNext||
+               in.op==lvm_local::Op::Dict)return false;
+            if(in.op==lvm_local::Op::LoopStart)loop=true;
+            if(in.op==lvm_local::Op::Member){
+                const auto& site=code.sites[in.a];
+                if(site.name!="len"&&site.name!="sort"&&site.name!="append"&&site.name!="pop")return false;
+            }
+            if(in.op==lvm_local::Op::Call){
+                auto target=local_lookup(f->scope(),code.sites[in.a].name);
+                if(!target||target->type_id!=LVSId::Function||!target->bytecode()->inline_int)return false;
+            }
+        }
+        if(loop)return true;
+    }
     // Keep the existing tight typed plan for scalar loops whose calls all
     // have a proven inline recipe; otherwise the local VM would box or
     // dispatch an otherwise inlinable call at every iteration.

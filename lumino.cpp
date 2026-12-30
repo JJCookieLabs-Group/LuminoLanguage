@@ -1827,7 +1827,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
             }
             // Typed compiler may decline; both paths execute bytecode only.
             V loop_return;
-            if(vm_enabled&&!lumino_debug::active()&&i.typed_recipe&&lumino_vm::try_loop(i.typed_recipe,s,modules.count("smanip")&&modules.at("smanip")->ready(),[](const V& f)->shared_ptr<const lumino_vm::InlineFunction>{return f->bytecode()->inline_int;},&lvm_tight_loops,&loop_return,!lvm_local_enabled&&!clvs_external_native)){
+            if(vm_enabled&&call_depth<512&&!lumino_debug::active()&&i.typed_recipe&&lumino_vm::try_loop(i.typed_recipe,s,modules.count("smanip")&&modules.at("smanip")->ready(),[](const V& f)->shared_ptr<const lumino_vm::InlineFunction>{return call_depth<512?f->bytecode()->inline_int:nullptr;},&lvm_tight_loops,&loop_return,!lvm_local_enabled&&!clvs_external_native)){
                 ++vm_loops;
                 if(loop_return){if(active_fn){if(!complete(std::move(loop_return)))return stack.back();}else throw Jump{"return","",std::move(loop_return)};}
                 break;
@@ -1901,7 +1901,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
                 }
             }
             V loop_return;
-            if(vm_enabled&&!lumino_debug::active()&&i.typed_recipe&&lumino_vm::try_loop(i.typed_recipe,s,modules.count("smanip")&&modules.at("smanip")->ready(),[](const V& f)->shared_ptr<const lumino_vm::InlineFunction>{return f->bytecode()->inline_int;},&lvm_tight_loops,&loop_return,!lvm_local_enabled&&!clvs_external_native)){
+            if(vm_enabled&&call_depth<512&&!lumino_debug::active()&&i.typed_recipe&&lumino_vm::try_loop(i.typed_recipe,s,modules.count("smanip")&&modules.at("smanip")->ready(),[](const V& f)->shared_ptr<const lumino_vm::InlineFunction>{return call_depth<512?f->bytecode()->inline_int:nullptr;},&lvm_tight_loops,&loop_return,!lvm_local_enabled&&!clvs_external_native)){
                 ++vm_loops;
                 if(loop_return){if(active_fn){if(!complete(std::move(loop_return)))return stack.back();}else throw Jump{"return","",std::move(loop_return)};}
                 break;

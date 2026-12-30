@@ -16,7 +16,7 @@ inline R recipe(N n){
     if(!n)return nullptr;auto r=make_shared<Recipe>();r->kind=n->k();r->t=n->t;r->u=n->u;r->names=n->names;
     for(auto& child:n->a())r->children.push_back(recipe(child));return r;
 }
-struct InlineFunction{bool direct_allowed=false;vector<string> params;vector<R> defaults;R expression,condition,alternate;string effect_field,effect_operator;};
+struct InlineFunction{bool direct_allowed=false;vector<string> params;vector<R> defaults;vector<pair<string,R>> prefix;R expression,condition,alternate;string effect_field,effect_operator;};
 using InlineLookup=function<shared_ptr<const InlineFunction>(const V&)>;
 using MathUnary=double(*)(double);
 inline MathUnary math_unary(const string& name){
@@ -25,7 +25,7 @@ inline MathUnary math_unary(const string& name){
 }
 using Reg=lumino_lvs::IntRegister;
 using StringReg=lumino_lvs::StringValue;
-enum class Op:unsigned char {Move,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,Eq,Ne,Jump,Halt,StrMove,StrConcat,StrTrim,StrLTrim,StrRTrim,StrUpper,StrLower,StrCapitalize,StrSwapcase,StrReplace,StrFind,StrRFind,FloatMove,FloatAdd,FloatSub,FloatMul,FloatDiv,IntToFloat,FloatLess,FloatLessEq,FloatGreater,FloatGreaterEq,FloatEq,FloatNe,BoolMove,BoolNot,BoolFalseJump,BoolTrueJump,Mod,FloorDiv,BitAnd,BitOr,BitXor,AddJump,ListGetInt,ListAppendInt,ListSetInt,DictGetInt,DictSetInt,MathUnary,StrEq,StrNe,DictGetNumeric,DictSetNumeric,SetAddInt,SetContainsInt,SetNotContainsInt,StrLen,StrGetChar,ListGetString,ListAppendString,ListSetString,DictGetAddHint,DictGetAddStringHint,StrEncode64,StrEncode64Url,StrEncodeHex,ListGetAddHint,AddLoopLess,Nop,DictContainsInt,DictNotContainsInt,DictContainsString,DictNotContainsString,ListContainsInt,ListNotContainsInt,FloatNeg,MixedCompare,RatioII,RatioIF,RatioFI,StrClear,StrAppendInt,StrAppendFloat,StrAppendBool,ReturnValue,SetContainsString,SetNotContainsString,StrContains,StrNotContains};
+enum class Op:unsigned char {Move,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,Eq,Ne,Jump,Halt,StrMove,StrConcat,StrTrim,StrLTrim,StrRTrim,StrUpper,StrLower,StrCapitalize,StrSwapcase,StrReplace,StrFind,StrRFind,FloatMove,FloatAdd,FloatSub,FloatMul,FloatDiv,IntToFloat,FloatLess,FloatLessEq,FloatGreater,FloatGreaterEq,FloatEq,FloatNe,BoolMove,BoolNot,BoolFalseJump,BoolTrueJump,Mod,FloorDiv,BitAnd,BitOr,BitXor,AddJump,ListGetInt,ListAppendInt,ListSetInt,DictGetInt,DictSetInt,MathUnary,StrEq,StrNe,DictGetNumeric,DictSetNumeric,SetAddInt,SetContainsInt,SetNotContainsInt,StrLen,StrGetChar,ListGetString,ListAppendString,ListSetString,DictGetAddHint,DictGetAddStringHint,StrEncode64,StrEncode64Url,StrEncodeHex,ListGetAddHint,AddLoopLess,Nop,DictContainsInt,DictNotContainsInt,DictContainsString,DictNotContainsString,ListContainsInt,ListNotContainsInt,FloatNeg,MixedCompare,RatioII,RatioIF,RatioFI,StrClear,StrAppendInt,StrAppendFloat,StrAppendBool,ReturnValue,SetContainsString,SetNotContainsString,StrContains,StrNotContains,ListLen,ListPopInt};
 struct Instruction {
     Op op;uint32_t d,a,b,c;
     Instruction(Op op_,size_t d_=0,size_t a_=0,size_t b_=0,size_t c_=0):op(op_),d(static_cast<uint32_t>(d_)),a(static_cast<uint32_t>(a_)),b(static_cast<uint32_t>(b_)),c(static_cast<uint32_t>(c_)){
@@ -134,7 +134,12 @@ struct Plan {
         for(size_t j=0;j<args.size();++j){size_t regid;if(!expression(args[j],regid))return false;locals.emplace(fn->params[j],regid);}
         inline_slots=&locals;inline_scope=b->v->scope();
         for(size_t j=args.size();j<fn->params.size();++j){size_t regid;if(!fn->defaults[j]||!expression(fn->defaults[j],regid)){inline_slots=nullptr;inline_scope.reset();return false;}locals.emplace(fn->params[j],regid);}
-        bool ok;
+        bool ok=true;
+        for(const auto& [name,initializer]:fn->prefix){
+            size_t value;
+            if(!expression(initializer,value)||!locals.emplace(name,value).second){ok=false;break;}
+        }
+        if(!ok){inline_slots=nullptr;inline_scope.reset();return false;}
         if(fn->condition){
             vector<size_t> branches;size_t yes,no;
             ok=false_branches(fn->condition,branches)&&expression(fn->expression,yes);
@@ -450,7 +455,24 @@ struct Plan {
             else if(collections[c]->type_id==LVSId::Dict){if(expr_type(n->a()[1])=="int"){if(!expression(n->a()[1],key))return false;id=reg();code.push_back({Op::DictGetNumeric,id,c,key});}else{if(!string_expression(n->a()[1],key))return false;id=reg();code.push_back({Op::DictGetInt,id,c,key});}}else return false;
             return true;
         }
-        if(n->k()=="call"&&n->a().size()==1){auto f=n->a()[0];if(f->k()=="attr"&&f->t=="len"&&f->a().size()==1){size_t src;if(!string_expression(f->a()[0],src))return false;id=reg();code.push_back({Op::StrLen,id,src});return true;}}
+        if(n->k()=="call"&&n->a().size()==1){
+            auto f=n->a()[0];
+            if(f->k()=="attr"&&f->a().size()==1&&(f->t=="len"||f->t=="pop")){
+                size_t src;
+                if(f->a()[0]->k()=="name"&&resolve_collection(f->a()[0]->t,src)){
+                    auto kind=collections[src]->type_id;
+                    if(f->t=="len"&&(kind==LVSId::List||kind==LVSId::Tuple)){
+                        id=reg();code.push_back({Op::ListLen,id,src});return true;
+                    }
+                    if(f->t=="pop"&&kind==LVSId::List&&require_sequence_kind(src,1)){
+                        id=reg();code.push_back({Op::ListPopInt,id,src});return true;
+                    }
+                    return false;
+                }
+                if(f->t!="len"||!string_expression(f->a()[0],src))return false;
+                id=reg();code.push_back({Op::StrLen,id,src});return true;
+            }
+        }
         if(n->k()=="call"&&n->a().size()==2){
             auto f=n->a()[0];if(f->k()!="attr"||f->a().size()!=1)return false;
             auto base=f->a()[0];bool explicit_module=base->k()=="attr"&&base->t=="smanip"&&base->a().size()==1;
@@ -646,7 +668,7 @@ struct Plan {
             auto& last=code.back();switch(last.op){
             case Op::Add:case Op::Sub:case Op::Mul:case Op::Mod:case Op::FloorDiv:
             case Op::BitAnd:case Op::BitOr:case Op::BitXor:case Op::ListGetInt:
-            case Op::DictGetNumeric:case Op::DictGetInt:case Op::StrLen:case Op::StrFind:case Op::StrRFind:
+            case Op::ListLen:case Op::ListPopInt:case Op::DictGetNumeric:case Op::DictGetInt:case Op::StrLen:case Op::StrFind:case Op::StrRFind:
                 last.d=static_cast<uint32_t>(dst);return true;
             default:break;}
         }
@@ -780,6 +802,7 @@ struct Plan {
     bool compile(R n){if(!(n->k()=="each"?compile_each(n):compile_loop(n,true)))return false;code.push_back({Op::Halt});
         for(auto c:nested_snapshot_sources)for(const auto& i:code){
             if((i.op==Op::ListSetInt||i.op==Op::ListSetString||i.op==Op::ListAppendInt||i.op==Op::ListAppendString)&&i.d==c)return false;
+            if(i.op==Op::ListPopInt&&i.a==c)return false;
             if(i.op==Op::ListGetAddHint&&i.a==c)return false;
         }
         if(!strings.empty()){
@@ -1137,6 +1160,8 @@ struct Plan {
         case Op::StrMove:case Op::StrConcat:case Op::StrClear:case Op::StrAppendInt:
         case Op::StrAppendFloat:case Op::StrAppendBool:case Op::StrLen:case Op::StrEq:case Op::StrNe:break;
         case Op::ListGetAddHint:case Op::ListGetInt:if(!(packed_lists[i.a]&&packed_lists[i.a]->packed)&&!(packed_tuples[i.a]&&packed_tuples[i.a]->packed))return false;break;
+        case Op::ListLen:break;
+        case Op::ListPopInt:if(!packed_lists[i.a]||!packed_lists[i.a]->packed)return false;break;
         case Op::ListSetInt:case Op::ListAppendInt:if(!packed_lists[i.d]||!packed_lists[i.d]->packed)return false;break;
         case Op::DictGetAddHint:case Op::DictGetNumeric:case Op::DictContainsInt:case Op::DictNotContainsInt:case Op::SetContainsInt:case Op::SetNotContainsInt:if(!packed_tables[i.a]||!packed_tables[i.a]->packed)return false;break;
         case Op::DictSetNumeric:case Op::SetAddInt:if(!packed_tables[i.d]||!packed_tables[i.d]->packed)return false;break;
@@ -1230,6 +1255,8 @@ struct Plan {
                 if(pc<code.size()&&code[pc].op==Op::ListGetInt&&code[pc].a==i.a&&code[pc].b==i.b){write(code[pc].d,r);++pc;}
                 break;}
             case Op::ListGetInt:{auto l=packed_lists[i.a];auto t=packed_tuples[i.a];size_t n=l?l->native_values.size():t->native_length;if(!index(values[i.b],n,pos)){sync();pc=cur;return false;}write(i.d,l?l->native_values.get(pos):t->native_values.get(pos));break;}
+            case Op::ListLen:write(i.d,static_cast<int64_t>(clvs_collection_size(collections[i.a])));break;
+            case Op::ListPopInt:{auto l=packed_lists[i.a];if(l->native_values.empty()){sync();pc=cur;return false;}write(i.d,l->native_values.pop_back());break;}
             case Op::ListSetInt:{auto l=packed_lists[i.d];if(!index(values[i.a],l->native_values.size(),pos)){sync();pc=cur;return false;}l->native_values.set(pos,values[i.b]);break;}
             case Op::ListAppendInt:packed_lists[i.d]->native_values.push_back(values[i.a]);break;
             case Op::DictGetAddHint:{
@@ -1273,6 +1300,9 @@ struct Plan {
                 if(pl&&pl->packed){regs[ins.d].set(pl->native_values.get(list_index(regs[ins.b],pl->native_values.size())));dirty[ins.d]=1;break;}
                 if(pt&&pt->packed){regs[ins.d].set(pt->native_values.get(list_index(regs[ins.b],pt->native_length)));dirty[ins.d]=1;break;}
                 auto items=clvs_sequence(collections[ins.a]);unbox_int(regs[ins.d],items[list_index(regs[ins.b],items.size())]);dirty[ins.d]=1;break;}
+            case Op::ListLen:regs[ins.d].set(static_cast<int64_t>(clvs_collection_size(collections[ins.a])));dirty[ins.d]=1;break;
+            case Op::ListPopInt:{auto pl=packed_lists[ins.a];if(pl&&pl->packed)regs[ins.d].set(pl->native_values.pop_back());
+                else unbox_int(regs[ins.d],clvs_boxed_pop(collections[ins.a]));dirty[ins.d]=1;break;}
             case Op::ListSetInt:{auto pl=packed_lists[ins.d];if(pl&&pl->packed&&!regs[ins.b].wide()){pl->native_values.set(list_index(regs[ins.a],pl->native_values.size()),regs[ins.b].small.value);break;}auto& items=collections[ins.d]->a();items[list_index(regs[ins.a],items.size())]=box_int(regs[ins.b]);break;}
             case Op::ListAppendInt:{auto pl=packed_lists[ins.d];if(pl&&pl->packed&&!regs[ins.a].wide())pl->native_values.push_back(regs[ins.a].small.value);else collections[ins.d]->a().push_back(box_int(regs[ins.a]));break;}
             case Op::SetAddInt:if(auto ph=packed_tables[ins.d];ph&&ph->packed&&!regs[ins.a].wide()){ph->put(regs[ins.a].small.value,0);break;}if(regs[ins.a].wide())clvs_set_add(collections[ins.d],box_int(regs[ins.a]));else clvs_set_add_small(collections[ins.d],regs[ins.a].small.value);break;

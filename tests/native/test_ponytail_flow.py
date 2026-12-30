@@ -45,6 +45,51 @@ Console.println(capture_loop(10))
 # Existing syntax spells the global modifier inside the type annotation.
 source=source.replace('var global offset:(int)','var offset:(global int)')
 expected=['50','170']
+source+='''
+function prefixA(x:(int),i:(int);return:(int)):{
+    var z:(int)=x*17+i*3
+    var u:(int)=z%101
+    if(u%2==0):{return u+i}
+    return u-i
+}
+function prefixB(x:(int),i:(int);return:(int)):{
+    var z:(int)=x*19+i*7
+    return z%103
+}
+var active:(any)=prefixA
+function prefix_loop(seed:(int),n:(int);return:(int)):{
+    var acc:(int)=seed
+    for(var i:(int)=0,i<n,i++):{acc=active(acc,i)}
+    return acc
+}
+function lists(seed:(int),n:(int);return:(int)):{
+    list items:(int)=[]
+    for(var i:(int)=0,i<n,i++):{items.append(seed+i*3)}
+    var acc:(int)=0
+    var k:(int)=0
+    while(items.len()>0):{
+        if(k%2==0):{acc+=items.pop()}
+        else():{acc-=items.pop()}
+        k++
+    }
+    return acc
+}
+'''
+for j in range(32):
+    seed=rng.choice([rng.randrange(-1000,1000),2**63-20,-2**63+20])
+    n=rng.randrange(1,40)
+    for name in ('prefixA','prefixB','prefixA'):
+        source+=f'active={name}\nConsole.println(prefix_loop({seed},{n}))\n'
+        x=seed
+        for i in range(n):
+            if name=='prefixA':
+                u=(x*17+i*3)%101
+                x=u+i if u%2==0 else u-i
+            else:
+                x=(x*19+i*7)%103
+        expected.append(str(x))
+    source+=f'Console.println(lists({seed},{n}))\n'
+    expected.append(str(sum((seed+i*3)*(1 if (n-1-i)%2==0 else -1) for i in range(n))))
 for i in range(120):
     seed=rng.randrange(-100000,100000);n=rng.randrange(1,100);x=seed;total=0
     for j in range(n):
