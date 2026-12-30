@@ -36,11 +36,13 @@ jobs:
       - run: cmake --install build --prefix dist
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-2.6.4-ponytail-r6-nojit-linux-x64
+          name: Lumino-2.6.4-ponytail-r6-scalar-nojit-linux-x64
           path: |
             dist/
             ponytail-linux.json
           if-no-files-found: error
+      - name: Verify scalar and absolute performance gates
+        run: python3 tests/benchmarks/collections-264/verify_targets.py ponytail-linux.json
   Windows:
     runs-on: windows-latest
     timeout-minutes: 50
@@ -82,8 +84,11 @@ jobs:
           cmake --install build --prefix dist
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-2.6.4-ponytail-r6-nojit-windows-x64
+          name: Lumino-2.6.4-ponytail-r6-scalar-nojit-windows-x64
           path: |
             dist/
             ponytail-windows.json
           if-no-files-found: error
+      - name: Verify scalar and absolute performance gates
+        shell: msys2 {0}
+        run: python tests/benchmarks/collections-264/verify_targets.py ponytail-windows.json

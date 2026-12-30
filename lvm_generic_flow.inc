@@ -14,7 +14,7 @@ struct GenericFlow {
     S lexical;
     vector<Ins> code;vector<Slot> slots;vector<map<string,size_t>> names;
     vector<Loop> loops;map<string,size_t> external_names;
-    bool bad=false,inlining=false;
+    bool bad=false,inlining=false,collection_ops=false;
     vector<size_t> inline_returns;
     K inline_result=K::Any;
     map<string,shared_ptr<lvm::Function>> call_targets;
@@ -49,7 +49,7 @@ struct GenericFlow {
             if(q->resolver)break;
             auto p=q->data.find(name);if(p==q->data.end())continue;
             Slot slot;slot.external=&p->second;slot.constant=p->second.constant;
-            if(packed_binding(p->second)){slot.type=K::List;slot.initial={0,false,true,true};}
+            if(packed_binding(p->second)){collection_ops=true;slot.type=K::List;slot.initial={0,false,true,true};}
             else if(!kind(p->second.type,slot.type)||!cell(p->second.v,slot.initial)||!accepts(slot.type,slot.initial))break;
             if(slots.size()>=128)break;
             size_t id=slots.size();slots.push_back(slot);external_names[name]=id;return id;
@@ -155,10 +155,10 @@ struct GenericFlow {
             }
             case O::For:case O::While:if(inlining)bad=true;else loop(i,false);break;
             case O::GetIndex:case O::SetIndex:
-                if(inlining)bad=true;else emit(i.op==O::GetIndex?F::ListGet:F::ListSet,&i);break;
+                if(inlining)bad=true;else{collection_ops=true;emit(i.op==O::GetIndex?F::ListGet:F::ListSet,&i);}break;
             case O::Call:{
                 if(inlining||!i.site||!packed_member(*i.site)){bad=true;break;}
-                emit(F::Nop,&i);lower(i.site->receiver);
+                collection_ops=true;emit(F::Nop,&i);lower(i.site->receiver);
                 for(const auto& arg:i.site->args)lower(arg.code);
                 emit(i.site->name=="len"?F::ListLen:i.site->name=="pop"?F::ListPop:F::ListAppend,&i,false);
                 break;
@@ -257,7 +257,7 @@ struct GenericFlow {
         if(a.boolean||b.boolean)return false;
         int64_t value;if(!scalar_int(op,a.n,b.n,value))return false;result={value,false,true};return true;
     }
-    [[gnu::noinline]] bool execute(Runtime& runtime){
+    [[gnu::noinline]] bool execute_collections(Runtime& runtime){
         if(bad||slots.size()>128||code.size()>2048||(!call_targets.empty()&&call_depth>=512))return false;
         std::array<Cell,128> registers{},stack{};
         std::array<const lvm::Instruction*,128> written{};
@@ -371,6 +371,91 @@ struct GenericFlow {
         if(returned)throw Jump{"return","",return_value.valid?(return_value.boolean?make_lumino_bool(return_value.n!=0):integer_small(return_value.n)):val()};
         return true;
     }
+    // Pure scalar bytecode retains the original compact register layout
+    // and dispatcher. Collection-aware plans use the shadow executor below;
+    // a scalar instruction never pays for a list tag or alias operation.
+    struct ScalarCell {int64_t n=0;bool boolean=false,valid=false;};
+    static ScalarCell to_scalar(const Cell& c){return {c.n,c.boolean,c.valid};}
+    static bool accepts_scalar(K k,const ScalarCell& c){return c.valid&&(k==K::Any||(k==K::Bool?c.boolean:!c.boolean));}
+    static bool scalar_binary(B op,const ScalarCell& a,const ScalarCell& b,ScalarCell& result){
+        if(!a.valid||!b.valid)return false;
+        if(op>=B::Eq&&op<=B::Ge){
+            if(a.boolean!=b.boolean||(a.boolean&&op!=B::Eq&&op!=B::Ne))return false;
+            result={op==B::Eq?a.n==b.n:op==B::Ne?a.n!=b.n:op==B::Lt?a.n<b.n:op==B::Le?a.n<=b.n:op==B::Gt?a.n>b.n:a.n>=b.n,true,true};return true;
+        }
+        if(a.boolean||b.boolean)return false;
+        int64_t value;if(!scalar_int(op,a.n,b.n,value))return false;result={value,false,true};return true;
+    }
+    [[gnu::noinline]] bool execute_scalar(Runtime& runtime){
+        if(bad||slots.size()>128||code.size()>2048||(!call_targets.empty()&&call_depth>=512))return false;
+        std::array<ScalarCell,128> registers{},stack{};
+        std::array<const lvm::Instruction*,128> written{};
+        for(size_t j=0;j<slots.size();++j)registers[j]=to_scalar(slots[j].initial);
+        size_t sp=0,pc=0;uint64_t instructions=0,nested_loops=0;int last_line=0;bool returned=false;ScalarCell return_value;
+        while(pc<code.size()){
+            const auto& i=code[pc++];instructions+=i.weight;
+            if(i.line)last_line=i.line;
+            auto read=[&](const Operand& o){return o.load?registers[o.slot]:to_scalar(o.immediate);};
+            switch(i.op){
+            case F::Const:if(sp==stack.size())return false;stack[sp++]=to_scalar(i.value);break;
+            case F::Load:if(sp==stack.size()||!registers[i.arg].valid)return false;stack[sp++]=registers[i.arg];break;
+            case F::Store:case F::Compound:{
+                if(!sp)return false;auto rhs=stack[--sp];auto& dest=registers[i.arg];
+                if(i.op==F::Compound){ScalarCell out;if(!scalar_binary(i.scalar,dest,rhs,out))return false;rhs=out;}
+                if(!accepts_scalar(slots[i.arg].type,rhs))return false;
+                dest=rhs;written[i.arg]=i.source;break;
+            }
+            case F::Binary:{
+                if(sp<2)return false;auto b=stack[--sp];auto a=stack[sp-1];ScalarCell out;if(!scalar_binary(i.scalar,a,b,out))return false;
+                stack[sp-1]=out;break;
+            }
+            case F::Neg:if(!sp||stack[sp-1].boolean||stack[sp-1].n==INT64_MIN)return false;stack[sp-1].n=-stack[sp-1].n;break;
+            case F::BitNot:if(!sp||stack[sp-1].boolean)return false;stack[sp-1].n=~stack[sp-1].n;break;
+            case F::Plus:if(!sp)return false;break;
+            case F::Truth:case F::Not:if(!sp)return false;stack[sp-1]={i.op==F::Truth?stack[sp-1].n!=0:stack[sp-1].n==0,true,true};break;
+            case F::Pop:if(!sp)return false;--sp;break;
+            case F::Jump:pc=i.arg;break;
+            case F::FalseKeep:case F::TrueKeep:if(!sp)return false;if((stack[sp-1].n!=0)==(i.op==F::TrueKeep))pc=i.arg;break;
+            case F::FalsePop:if(!sp)return false;if(stack[--sp].n==0)pc=i.arg;break;
+            case F::BinaryPair:{
+                if(sp==stack.size())return false;ScalarCell out;if(!scalar_binary(i.scalar,read(i.lhs),read(i.rhs),out))return false;
+                stack[sp++]=out;break;
+            }
+            case F::BinaryRhs:{
+                if(!sp)return false;ScalarCell out;if(!scalar_binary(i.scalar,stack[sp-1],read(i.rhs),out))return false;
+                stack[sp-1]=out;break;
+            }
+            case F::StoreOperand:case F::CompoundOperand:{
+                auto rhs=read(i.rhs);auto& dest=registers[i.arg];
+                if(i.op==F::CompoundOperand){ScalarCell out;if(!scalar_binary(i.scalar,dest,rhs,out))return false;rhs=out;}
+                if(!accepts_scalar(slots[i.arg].type,rhs))return false;dest=rhs;written[i.arg]=i.source;break;
+            }
+            case F::TruthFalseKeep:case F::TruthTrueKeep:if(!sp)return false;stack[sp-1]={stack[sp-1].n!=0,true,true};if((stack[sp-1].n!=0)==(i.op==F::TruthTrueKeep))pc=i.arg;break;
+            case F::TruthFalsePop:if(!sp)return false;if(stack[--sp].n==0)pc=i.arg;break;
+            case F::CheckResult:if(!sp||!accepts_scalar(static_cast<K>(i.arg),stack[sp-1]))return false;break;
+            case F::Fail:return false;
+            case F::Return:
+                if(i.arg){if(!sp)return false;return_value=stack[--sp];if(!return_value.valid)return false;}
+                returned=true;pc=code.size();break;
+            case F::ListGet:case F::ListSet:case F::ListLen:case F::ListAppend:case F::ListPop:return false;
+            case F::EnterLoop:++nested_loops;break;
+            case F::Nop:break;
+            }
+        }
+        if(sp||pc!=code.size())return false;
+        // No user callback or resource observer ran while shadow state was
+        // live. Only now materialize written external scalar bindings.
+        for(size_t j=0;j<slots.size();++j)if(slots[j].external&&written[j]){
+            auto c=registers[j];
+            runtime.store_register(*written[j],*slots[j].external,c.boolean?RegisterValue::boolean(c.n!=0):RegisterValue::integer(c.n));
+        }
+        runtime.lvm_instructions+=instructions;runtime.lvm_generic_loops+=nested_loops;
+        if(last_line)runtime.line=last_line;
+        if(returned)throw Jump{"return","",return_value.valid?(return_value.boolean?make_lumino_bool(return_value.n!=0):integer_small(return_value.n)):val()};
+        return true;
+    }
+    bool execute(Runtime& runtime){return collection_ops?execute_collections(runtime):execute_scalar(runtime);}
+
 };
 static bool generic_flow_shape(const lvm::P& p){
     using O=lvm::Op;using B=lvm::ScalarOp;
