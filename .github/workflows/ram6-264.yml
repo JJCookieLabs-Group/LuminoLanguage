@@ -23,10 +23,10 @@ jobs:
           python3 tests/native/test_local_general_perf.py build/lumino
           python3 tests/native/test_lmc.py build/lumino
           python3 tests/native/test_internal_lmc.py build/lumino
-      - name: Compare exact R4 runtime
+      - name: Compare exact R5 runtime
         run: |
-          git fetch --depth 1 origin 15c82682574fbb3b2217d704cfbd47a1231d44a2
-          git worktree add --detach baseline 15c82682574fbb3b2217d704cfbd47a1231d44a2
+          git fetch --depth 1 origin 72f013a43c95722e88b90b7850f5f45fb19cb5e6
+          git worktree add --detach baseline 72f013a43c95722e88b90b7850f5f45fb19cb5e6
           cmake -S baseline -B baseline-build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build baseline-build --target lumino --parallel 1
           python3 tests/native/test_collection_vm.py build/lumino baseline-build/lumino
@@ -34,19 +34,21 @@ jobs:
           python3 tests/native/test_ponytail_flow.py baseline-build/lumino build/lumino
           python3 tests/native/test_ram_packed.py build/lumino baseline-build/lumino
           python3 tests/benchmarks/collections-264/compare.py baseline-build/lumino build/lumino ram-perf-linux.json 5
+          python3 tests/benchmarks/collections-264/profile_working_set.py baseline-build/lumino build/lumino | tee ram-profile-linux.txt
           cc -O2 tests/benchmarks/collections-264/ram_probe.c -o build/ram-probe
           LUMINO_RAM_PROBE="$PWD/build/ram-probe" python3 tests/benchmarks/collections-264/measure_ram.py baseline-build/lumino build/lumino ram-linux.json
       - run: cmake --install build --prefix dist
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-2.6.4-r7-ram6-lto-nojit-linux-x64
+          name: Lumino-2.6.4-r7-ram6-static-stl-nojit-linux-x64
           path: |
             dist/
             ram-perf-linux.json
             ram-linux.json
+            ram-profile-linux.txt
           include-hidden-files: true
           if-no-files-found: error
-      - name: Require preserved R4 memory/performance; report 6 MiB target
+      - name: Require preserved R5 memory/performance; report 6 MiB target
         run: python3 tests/benchmarks/collections-264/verify_ram6.py ram-perf-linux.json ram-linux.json
   Windows:
     runs-on: windows-latest
@@ -78,14 +80,15 @@ jobs:
           python tests/native/test_code_extension.py build/lumino.exe
           objdump -p build/lumino.exe | grep "DLL Name:"
           size build/lumino.exe
-      - name: Compare exact R4 runtime
+      - name: Compare exact R5 runtime
         shell: msys2 {0}
         run: |
-          git fetch --depth 1 origin 15c82682574fbb3b2217d704cfbd47a1231d44a2
-          git worktree add --detach baseline 15c82682574fbb3b2217d704cfbd47a1231d44a2
+          git fetch --depth 1 origin 72f013a43c95722e88b90b7850f5f45fb19cb5e6
+          git worktree add --detach baseline 72f013a43c95722e88b90b7850f5f45fb19cb5e6
           cmake -S baseline -B baseline-build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build baseline-build --target lumino --parallel 1
           size baseline-build/lumino.exe
+          python tests/benchmarks/collections-264/profile_working_set.py baseline-build/lumino.exe build/lumino.exe | tee ram-profile-windows.txt
           python tests/native/test_collection_vm.py build/lumino.exe baseline-build/lumino.exe
           python tests/native/test_ponytail_vm.py build/lumino.exe baseline-build/lumino.exe
           python tests/native/test_ponytail_flow.py baseline-build/lumino.exe build/lumino.exe
@@ -95,13 +98,14 @@ jobs:
           cmake --install build --prefix dist
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-2.6.4-r7-ram6-lto-nojit-windows-x64
+          name: Lumino-2.6.4-r7-ram6-static-stl-nojit-windows-x64
           path: |
             dist/
             ram-perf-windows.json
             ram-windows.json
+            ram-profile-windows.txt
           include-hidden-files: true
           if-no-files-found: error
-      - name: Require preserved R4 memory/performance; report 6 MiB target
+      - name: Require preserved R5 memory/performance; report 6 MiB target
         shell: msys2 {0}
         run: python tests/benchmarks/collections-264/verify_ram6.py ram-perf-windows.json ram-windows.json

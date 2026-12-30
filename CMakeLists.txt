@@ -31,7 +31,7 @@ if(WIN32)
   target_link_libraries(lumino PRIVATE psapi)
   target_compile_definitions(lumino PRIVATE LUMINO_WIDE_MAIN=1)
   if(MINGW)
-    target_link_options(lumino PRIVATE -municode)
+    target_link_options(lumino PRIVATE -municode -static-libstdc++)
   endif()
 
 endif()
