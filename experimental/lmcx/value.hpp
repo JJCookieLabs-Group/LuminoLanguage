@@ -9,11 +9,14 @@
 #include <cmath>
 #include <algorithm>
 #include <cstdint>
+#include <memory>
+struct Callable;
+struct Instruction;
 
 struct Value {
     using Array = std::vector<Value>;
     using Dict = std::map<std::string, Value>;
-    std::variant<std::monostate, int64_t, double, bool, std::string, Array, Dict> data;
+    std::variant<std::monostate, int64_t, double, bool, std::string, Array, Dict, std::shared_ptr<Callable>> data;
     enum class Kind { List, Tuple, Set } kind = Kind::List;
 
     Value() = default;
@@ -23,6 +26,7 @@ struct Value {
     explicit Value(std::string v):data(std::move(v)){}
     explicit Value(Array v, Kind k=Kind::List):data(std::move(v)),kind(k){}
     explicit Value(Dict v):data(std::move(v)){}
+    explicit Value(std::shared_ptr<Callable> v):data(std::move(v)){}
     bool operator==(const Value& b) const { return kind==b.kind && data==b.data; }
     int64_t integer() const {
         if(auto p=std::get_if<int64_t>(&data)) return *p;
@@ -45,6 +49,7 @@ struct Value {
             case 4:return !text().empty();
             case 5:return !std::get<Array>(data).empty();
             case 6:return !std::get<Dict>(data).empty();
+            case 7:return true;
         }
         return false;
     }
@@ -67,8 +72,15 @@ struct Value {
                 return s+"}";
             }
         }
+        if(data.index()==7)return "<function>";
         return {};
     }
+};
+struct Callable {
+    uint32_t target=0,arity=0;
+    std::string name,native,directory;
+    std::shared_ptr<const std::vector<Instruction>> program;
+    std::map<std::string,Value> captures;
 };
 
 inline int64_t checkedInt(const std::string& op,int64_t a,int64_t b) {

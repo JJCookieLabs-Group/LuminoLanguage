@@ -113,6 +113,20 @@ Program parser(istream& source) {
             case Form::Target:expect(2);i.target=target(t[1]);break;
             case Form::TextCount:expect(3);i.text=t[1];i.count=count(t[2]);break;
             case Form::TargetCount:expect(3);i.target=target(t[1]);i.count=count(t[2]);break;
+            case Form::Names:case Form::TextNames:{
+                size_t first=1;
+                if(info(op).form==Form::TextNames){if(t.size()<3)throw runtime_error("Missing name operands");i.text=t[1];first=2;}
+                if(t.size()<=first)throw runtime_error("Missing name operands");
+                i.names.assign(t.begin()+first,t.end());
+                if(op==Opcode::CompoundName&&i.names.size()!=1)throw runtime_error("COMPOUND_NAME name operator");
+                if(op==Opcode::CompoundAttrName&&i.names.size()!=2)throw runtime_error("COMPOUND_ATTR_NAME object member operator");
+                break;}
+            case Form::TextTarget:expect(3);i.text=t[1];i.target=target(t[2]);break;
+            case Form::TextTargetCount:expect(4);i.text=t[1];i.target=target(t[2]);i.count=count(t[3]);break;
+            case Form::TargetPair:expect(3);i.target=target(t[1]);i.count=target(t[2]);break;
+            case Form::SwitchTable:
+                if(t.size()<2||(t.size()-2)%2)throw runtime_error("SWITCH default value label ...");
+                i.target=target(t[1]);for(size_t k=2;k<t.size();k+=2)i.cases.emplace_back(literal(t[k]),target(t[k+1]));break;
             case Form::Reserved:throw runtime_error("Reserved opcode: "+t[0]);
         }
         code.push_back(std::move(i));
@@ -170,6 +184,15 @@ int main(int argc,char* argv[]){
                     case Form::Target:cout<<" "<<i.target;break;
                     case Form::TextCount:cout<<" "<<i.text<<" "<<i.count;break;
                     case Form::TargetCount:cout<<" "<<i.target<<" "<<i.count;break;
+                    case Form::Names:case Form::TextNames:
+                        if(info(i.op).form==Form::TextNames)cout<<" "<<i.text;
+                        for(auto& x:i.names)cout<<" "<<x;
+                        break;
+                    case Form::TextTarget:cout<<" "<<i.text<<" "<<i.target;break;
+                    case Form::TextTargetCount:cout<<" "<<i.text<<" "<<i.target<<" "<<i.count;break;
+                    case Form::TargetPair:cout<<" "<<i.target<<" "<<i.count;break;
+                    case Form::SwitchTable:
+                        cout<<" "<<i.target;for(auto& x:i.cases){cout<<" ";if(x.first.data.index()==4)cout<<quoted(x.first.text());else cout<<x.first.str();cout<<" "<<x.second;}break;
                     default:break;
                 }
                 cout<<'\n';
@@ -182,6 +205,8 @@ int main(int argc,char* argv[]){
             auto p=parser(source);
             bytes=encode(p);
         }
-        vm machine;return machine.exec(bytes);
+        vm machine;machine.directory=filesystem::absolute(path).parent_path();
+        machine.source_loader=[](const filesystem::path& p){ifstream in(p);if(!in)throw runtime_error("Cannot open module: "+p.string());return parser(in);};
+        return machine.exec(bytes);
     }catch(const exception& e){cerr<<"LMCX Error: "<<e.what()<<'\n';return 1;}
 }

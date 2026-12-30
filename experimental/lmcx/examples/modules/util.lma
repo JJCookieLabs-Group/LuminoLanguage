@@ -1,0 +1,10 @@
+CONST 7
+STORE bias
+POP
+DEFINE add_bias fn 1
+HALT
+fn:
+    LOAD_LOCAL 0
+    LOAD bias
+    BINARY +
+    SIGNAL return

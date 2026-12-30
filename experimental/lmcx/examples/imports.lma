@@ -1,0 +1,16 @@
+IMPORT "modules/util.lma"
+CONST 35
+CALL util.add_bias 1
+CALL println 1
+LOAD_MEMBERS util add_bias bias
+CONST 1
+CALL add_bias 1
+CALL println 1
+LOAD bias
+CALL println 1
+IMPORT math
+LOAD_MEMBERS math sqrt
+CONST 81
+CALL sqrt 1
+CALL println 1
+HALT

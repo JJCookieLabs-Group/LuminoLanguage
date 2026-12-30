@@ -1,0 +1,117 @@
+; 15 formerly reserved opcodes, plus ordinary stack operations
+CONST 2
+CONST 3
+MULTI A B
+CONST 5
+COMPOUND_NAME A +
+LOAD A
+CALL println 1
+CONST "x"
+CONST 10
+DICT 1
+STORE D
+POP
+CONST 4
+COMPOUND_ATTR_NAME D x +
+LOAD D
+GET_ATTR x
+CALL println 1
+ENUM Color RED GREEN BLUE
+SELECT Color.BLUE 0
+CALL println 1
+DEFINE twice twice_fn 1
+CONST 21
+CALL twice 1
+CALL println 1
+CONST 9
+STORE captured
+POP
+CLOSURE closure_fn 1
+CONST 1
+CALL TOP 1
+CALL println 1
+CONST FALSE
+IF_BLOCK skip
+CONST "BAD"
+CALL println 1
+skip:
+CONST 2
+STORE I
+POP
+while_loop:
+    LOAD I
+    CONST 0
+    BINARY >
+    WHILE while_end
+    LOAD I
+    CALL println 1
+    CONST 1
+    COMPOUND_NAME I -
+    JUMP while_loop
+while_end:
+CONST 0
+STORE J
+POP
+for_loop:
+    LOAD J
+    CONST 2
+    BINARY <
+    FOR for_end
+    LOAD J
+    CALL println 1
+    CONST 1
+    COMPOUND_NAME J +
+    JUMP for_loop
+for_end:
+CONST 8
+CONST 9
+LIST 2
+each_loop:
+    EACH item each_end
+    LOAD item
+    CALL println 1
+    JUMP each_loop
+each_end:
+CONST 2
+SWITCH default 1 case1 2 case2
+case1:
+    CONST "BAD"
+    CALL println 1
+    JUMP sw_end
+case2:
+    CONST "two"
+    CALL println 1
+    JUMP sw_end
+default:
+    CONST "BAD"
+    CALL println 1
+sw_end:
+TRY caught after_try
+    CONST "boom"
+    SPECIAL raise
+    JUMP after_try
+caught:
+    CALL println 1
+after_try:
+CONST "div"
+WEB_BLOCK web_end
+    CONST "hello"
+    CALL print 1
+web_end:
+CALL println 0
+IMPORT math
+LOAD_MEMBERS math sqrt
+CONST 16
+CALL sqrt 1
+CALL println 1
+HALT
+twice_fn:
+    LOAD_LOCAL 0
+    CONST 2
+    BINARY *
+    SIGNAL return
+closure_fn:
+    LOAD_LOCAL 0
+    LOAD captured
+    BINARY +
+    SIGNAL return

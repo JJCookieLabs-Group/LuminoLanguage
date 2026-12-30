@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory() as td:
         ("CONST -9223372036854775808\nCONST -1\nBINARY *\n","Integer overflow"),
         ("CONST 1\nCONST 0\nBINARY /\n","Division by zero"),
         ("JUMP 99\n","Invalid address"),
-        ("CLOSURE\n","Reserved opcode"),
+        ("CLOSURE\n","Wrong number of operands"),
         ("CONST 3\nCALL_NAMED f 1\nHALT\nf:\nPOP\n","Stack underflow"),
         ("LOAD abc\n","Undefined variable"),
         ("CONST 1\nCONST 2\nLIST 2\nCONST 3\nGET_INDEX\n","Index out of range"),
@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory() as td:
     for n,(raw,msg) in enumerate([
         (b"LMCX\1"+struct.pack("<I",1)+b"\x00","Truncated bytecode"),
         (b"LMCX\1"+struct.pack("<I",1)+b"\xff","Unknown opcode"),
-        (b"LMCX\1"+struct.pack("<I",1)+b"\x12","Reserved opcode"),
+        (b"LMCX\1"+struct.pack("<I",1)+b"\x12","Truncated bytecode"),
         (b"LMCX\1"+struct.pack("<I",1)+b"\x05"+struct.pack("<I",1),"Invalid jump target"),
         (b"LMCX\1"+struct.pack("<I",1)+b"\x29\0","Trailing bytes"),
         (b"LMC\0LVM\n","bad header"),

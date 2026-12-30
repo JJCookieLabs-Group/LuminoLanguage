@@ -14,7 +14,7 @@ enum class Opcode : uint8_t {
     Nop, ArgPack, Set, LoadMembers
 };
 
-enum class Form { None, Constant, Text, Count, Target, TextCount, TargetCount, Reserved };
+enum class Form { None, Constant, Text, Count, Target, TextCount, TargetCount, Names, TextNames, TextTarget, TextTargetCount, TargetPair, SwitchTable, Reserved };
 
 struct OpInfo { const char* name; Form form; };
 inline constexpr std::array<OpInfo,45> opInfo = {{
@@ -23,17 +23,17 @@ inline constexpr std::array<OpInfo,45> opInfo = {{
     {"JUMP_FALSE",Form::Target},{"JUMP_TRUE",Form::Target},{"POP",Form::None},
     {"FORMAT",Form::Count},{"LIST",Form::Count},{"TUPLE",Form::Count},
     {"DICT",Form::Count},{"GET_ATTR",Form::Text},{"GET_INDEX",Form::None},
-    {"SLICE",Form::None},{"CALL",Form::TextCount},{"SELECT",Form::Reserved},
-    {"CLOSURE",Form::Reserved},{"STORE",Form::Text},{"SET_INDEX",Form::None},
-    {"SET_ATTR",Form::Text},{"MULTI",Form::Reserved},{"DECLARE",Form::Text},
-    {"IMPORT",Form::Text},{"DEFINE",Form::Reserved},{"ENUM",Form::Reserved},
-    {"IF_BLOCK",Form::Reserved},{"WHILE",Form::Reserved},{"FOR",Form::Reserved},
-    {"EACH",Form::Reserved},{"SPECIAL",Form::Text},{"SIGNAL",Form::Text},
-    {"SWITCH",Form::Reserved},{"TRY",Form::Reserved},{"WEB_BLOCK",Form::Reserved},
-    {"CALL_NAMED",Form::TargetCount},{"COMPOUND_NAME",Form::Reserved},
+    {"SLICE",Form::None},{"CALL",Form::TextCount},{"SELECT",Form::TextCount},
+    {"CLOSURE",Form::TargetCount},{"STORE",Form::Text},{"SET_INDEX",Form::None},
+    {"SET_ATTR",Form::Text},{"MULTI",Form::Names},{"DECLARE",Form::Text},
+    {"IMPORT",Form::Text},{"DEFINE",Form::TextTargetCount},{"ENUM",Form::TextNames},
+    {"IF_BLOCK",Form::Target},{"WHILE",Form::Target},{"FOR",Form::Target},
+    {"EACH",Form::TextTarget},{"SPECIAL",Form::Text},{"SIGNAL",Form::Text},
+    {"SWITCH",Form::SwitchTable},{"TRY",Form::TargetPair},{"WEB_BLOCK",Form::Target},
+    {"CALL_NAMED",Form::TargetCount},{"COMPOUND_NAME",Form::TextNames},
     {"CALL_NAMED_DIRECT",Form::TargetCount},{"LOAD_LOCAL",Form::Count},
-    {"COMPOUND_ATTR_NAME",Form::Reserved},{"NOP",Form::None},
-    {"ARG_PACK",Form::Count},{"SET",Form::Count},{"LOAD_MEMBERS",Form::Reserved}
+    {"COMPOUND_ATTR_NAME",Form::TextNames},{"NOP",Form::None},
+    {"ARG_PACK",Form::Count},{"SET",Form::Count},{"LOAD_MEMBERS",Form::TextNames}
 }};
 inline const OpInfo& info(Opcode op) {
     auto i = static_cast<unsigned>(op);

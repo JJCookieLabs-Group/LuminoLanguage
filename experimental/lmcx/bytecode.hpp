@@ -10,6 +10,8 @@ struct Instruction {
     Value value;
     std::string text;
     uint32_t count=0,target=0;
+    std::vector<std::string> names;
+    std::vector<std::pair<Value,uint32_t>> cases;
 };
 using Bytes = std::vector<unsigned char>;
 using Program = std::vector<Instruction>;
@@ -66,6 +68,17 @@ inline Bytes encode(const Program& program){
             case Form::Target:w.u32(i.target);break;
             case Form::TextCount:w.text(i.text);w.u32(i.count);break;
             case Form::TargetCount:w.u32(i.target);w.u32(i.count);break;
+            case Form::Names:case Form::TextNames:
+                if(info(i.op).form==Form::TextNames)w.text(i.text);
+                if(i.names.size()>LIMIT)throw std::runtime_error("Too many names");
+                w.u32(uint32_t(i.names.size()));for(auto& x:i.names)w.text(x);break;
+            case Form::TextTarget:w.text(i.text);w.u32(i.target);break;
+            case Form::TextTargetCount:w.text(i.text);w.u32(i.target);w.u32(i.count);break;
+            case Form::TargetPair:w.u32(i.target);w.u32(i.count);break;
+            case Form::SwitchTable:
+                if(i.cases.size()>LIMIT)throw std::runtime_error("Too many cases");
+                w.u32(i.target);w.u32(uint32_t(i.cases.size()));
+                for(auto& x:i.cases){w.constant(x.first);w.u32(x.second);}break;
             case Form::None:break;
             case Form::Reserved:throw std::runtime_error("Reserved opcode");
         }
@@ -88,11 +101,23 @@ inline Program decode(const Bytes& code){
             case Form::Target:i.target=r.u32();break;
             case Form::TextCount:i.text=r.text();i.count=r.u32();break;
             case Form::TargetCount:i.target=r.u32();i.count=r.u32();break;
+            case Form::Names:case Form::TextNames:{
+                if(form==Form::TextNames)i.text=r.text();
+                auto k=r.u32();if(k>LIMIT||k>(code.size()-r.ip)/4)throw std::runtime_error("Invalid name count");
+                while(k--)i.names.push_back(r.text());
+                break;}
+            case Form::TextTarget:i.text=r.text();i.target=r.u32();break;
+            case Form::TextTargetCount:i.text=r.text();i.target=r.u32();i.count=r.u32();break;
+            case Form::TargetPair:i.target=r.u32();i.count=r.u32();break;
+            case Form::SwitchTable:{
+                i.target=r.u32();auto k=r.u32();if(k>LIMIT||k>(code.size()-r.ip)/5)throw std::runtime_error("Invalid switch count");
+                while(k--){auto v=r.constant();auto dest=r.u32();if(dest>=n)throw std::runtime_error("Invalid jump target");i.cases.emplace_back(std::move(v),dest);}break;}
             case Form::None:break;
             case Form::Reserved:throw std::runtime_error("Reserved opcode: "+std::string(info(i.op).name));
         }
         if(i.count>LIMIT)throw std::runtime_error("Operand count too large");
-        if((form==Form::Target||form==Form::TargetCount)&&i.target>=n)throw std::runtime_error("Invalid jump target");
+        if((form==Form::Target||form==Form::TargetCount||form==Form::TextTarget||form==Form::TextTargetCount||form==Form::TargetPair||form==Form::SwitchTable)&&i.target>=n)throw std::runtime_error("Invalid jump target");
+        if(form==Form::TargetPair&&i.count>=n)throw std::runtime_error("Invalid jump target");
         p.push_back(std::move(i));
     }
     if(r.ip!=code.size())throw std::runtime_error("Trailing bytes");

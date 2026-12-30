@@ -1,4 +1,4 @@
-# LMCX 0.2.1 — lecteur/assembleur LMC2 expérimental
+# LMCX 0.3 — lecteur/assembleur LMC2 expérimental
 
 VM indépendante en C++17, sans LLVM, JIT, DLL ni runtime Lumino requis.
 Elle reprend la partie du format binaire officiel LMC2 de Lumino 2.6.3-dev2
@@ -19,8 +19,8 @@ g++ Main.cpp -std=c++17 -O3 -Wall -Wextra -o VM.exe
 Le fichier de sortie ne doit pas déjà exister. On peut aussi indiquer un chemin
 de sortie : `VM.exe --compile file.lma file.lmc`.
 
-L'extension par défaut de compilation est maintenant **.lmc**. Pour garder le
-format 0.1 : `VM.exe --compile-x file.lma` (ou choisir une sortie .lmcx).
+L'extension par défaut de compilation est maintenant **.lmc**. Pour utiliser le
+format expérimental : `VM.exe --compile-x file.lma` (ou choisir une sortie .lmcx).
 Un fichier .lma exécuté directement utilise toujours la VM LMCX, même avec
 IMPORT : les sauts arrière restent possibles. `--run-lmc file.lma` force le
 mode officiel pour que son comportement corresponde au fichier .lmc compilé.
@@ -51,7 +51,7 @@ LMA, les opérandes dans le binaire officiel.
 - Main.cpp : lexer, assembleur simple, CLI.
 - opcodes.hpp : valeurs numériques officielles des 45 opcodes.
 - value.hpp : valeurs et calculs du prototype.
-- bytecode.hpp / vm.hpp : format et machine LMCX 0.1, conservés.
+- bytecode.hpp / vm.hpp : format et machine LMCX étendus à 45 opcodes.
 - lmc2.hpp : codec LMC2, abaissement LMA, vérification de la pile, machine canonique.
 - fixtures/ : deux fichiers LMC2 réellement produits par le compilateur Lumino,
   accompagnés de leur source .lmno.
@@ -133,3 +133,101 @@ random et input ne sont pas pris en charge dans son sous-ensemble.
 Voir examples/guess.lma ; la version .lmcx est produite avec --compile-x.
 Ce n'est pas le format officiel .lmc. En cas de saut conditionnel,
 JUMP_TRUE/JUMP_FALSE lisent le sommet sans le dépiler ; prévoir POP.
+
+## LMCX 0.3 — les 45 identifiants sont exécutables en mode expérimental
+
+Les 15 anciens opcodes réservés deviennent utilisables. Il s'agit de
+**conventions d'assemblage LMCX**, pas d'une réimplémentation exacte de
+l'ensemble de la sémantique Lumino. Les opcodes gardent leurs numéros.
+Les anciens fichiers .lmcx restent lisibles ; les nouveaux opcodes ne
+fonctionnent pas sur une VM antérieure. Le format LMC2 officiel et son
+sous-ensemble de lecture/écriture ne sont pas modifiés.
+
+| Instruction | Opérandes | Effet expérimental |
+|---|---|---|
+| SELECT | module.membre n | Appelle le membre avec n arguments ; n=0 permet de lire un champ de dictionnaire/module |
+| CLOSURE | label n | Empile une fonction à n arguments, captures locales par copie |
+| DEFINE | nom label n | Lie une fonction à n arguments dans le frame courant |
+| MULTI | nom1 nom2 ... | Dépile les valeurs et affecte dans l'ordre |
+| ENUM | nom membre1 membre2 ... | Crée un dictionnaire de membres numérotés depuis 0 |
+| IF_BLOCK | fin | Dépile condition, saute à fin si fausse |
+| WHILE | fin | Dépile condition, saute à fin si fausse |
+| FOR | fin | Dépile condition, saute à fin si fausse ; mise à jour et saut explicites |
+| EACH | nom fin | Au premier passage dépile une collection, puis affecte le prochain élément ; saute à fin après épuisement |
+| SWITCH | défaut valeur1 label1 ... | Dépile valeur, saute au premier cas égal ou au défaut |
+| TRY | catch fin | Intercepte une exception jusqu'au début du catch, restaure la pile et empile son message ; saut explicite vers fin en chemin normal |
+| WEB_BLOCK | fin | Dépile le nom d'une balise HTML, écrit son ouverture et la ferme en quittant le bloc ; pas d'ABI lumWebsite |
+| COMPOUND_NAME | nom opérateur | Dépile RHS et modifie la variable par opération binaire |
+| COMPOUND_ATTR_NAME | objet attribut opérateur | Dépile RHS et modifie le champ d'un dictionnaire |
+| LOAD_MEMBERS | module nom1 nom2 ... | Lie des valeurs/fonctions exportées au frame courant |
+
+WHILE et FOR sont des tests de boucle à plat : le code calcule la condition
+avant l'instruction, construit son corps, puis JUMP vers le label qui
+recalcule cette condition. Ce ne sont pas les sous-programmes WHILE/FOR de
+LMC2. EACH itère sur un instantané de la collection ; les dictionnaires
+fournissent les clés, les chaînes des octets. Les fonctions utilisent
+LOAD_LOCAL index et SIGNAL return / return_void ; CALL nom n ou CALL TOP n
+appelle une fonction définie. Les captures sont des copies, pas des
+références lexicales mutables. Les classes, signaux structurés
+break/continue, finally, exceptions typées et objets Web officiels ne sont
+pas reproduits. Pour les boucles et branches de LMCX, utiliser JUMP.
+
+### Modules locaux
+
+Créer util.lma :
+
+```asm
+DEFINE add fn 2
+HALT
+fn:
+    LOAD_LOCAL 0
+    LOAD_LOCAL 1
+    BINARY +
+    SIGNAL return
+```
+
+Dans un autre fichier du même dossier :
+
+```asm
+IMPORT "util.lma"
+CONST 20
+CONST 22
+CALL util.add 2
+CALL println 1
+HALT
+```
+
+Résultat : 42. On peut aussi écrire LOAD_MEMBERS util add puis CALL add 2.
+IMPORT "util" cherche util.lma avant util.lmcx. Les chemins relatifs sont
+résolus par rapport au fichier qui importe. L'alias est le nom du fichier
+sans extension. Les modules sont initialisés une fois par chemin et par VM ;
+les variables du module deviennent des exports (copies). Les imports
+circulaires et les conflits d'alias sont refusés. Les fonctions exportées
+gardent leur propre programme et leurs captures. Les alias de modules sont
+partagés par la VM, pas isolés lexicalement. Les modules .lmcx sont
+compilés avec --compile-x ; .lmc officiel, DLL et paquets ABI ne sont
+pas pris en charge par cet importateur.
+
+Modules natifs **partiels** :
+- Console : print, println, input, input_int, readln.
+- math : sqrt, sin, cos, tan, abs, pow, log, exp, floor, ceil.
+- random : random, randint, seed, uniform, choice (listes).
+- time : time, start, end, sleep, wait, date, datetime (secondes).
+Les appels à effet sans résultat (affichage, init, seed, attente) ne
+poussent rien dans le dialecte LMCX. Ce ne sont pas les bibliothèques
+standard complètes, ni une interface vers des DLL Lumino.
+
+### Tests 0.3
+
+```sh
+python3 test.py ./VM
+python3 test_lmc2.py ./VM
+python3 test_import_loop.py ./VM
+python3 test_all_opcodes.py ./VM
+```
+
+89 contrôles locaux réussis sous Linux (40 + 24 + 11 + 14).
+test_all_opcodes.py teste les 15 nouveaux opcodes, le binaire LMCX, les
+modules source/bytecode, les fonctions exportées, les cycles et erreurs.
+La compilation Windows et une nouvelle comparaison avec le runtime
+officiel ne sont pas vérifiées sur cette version.
