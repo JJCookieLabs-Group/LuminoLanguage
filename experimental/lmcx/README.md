@@ -1,4 +1,4 @@
-# LMCX 0.2 — lecteur/assembleur LMC2 expérimental
+# LMCX 0.2.1 — lecteur/assembleur LMC2 expérimental
 
 VM indépendante en C++17, sans LLVM, JIT, DLL ni runtime Lumino requis.
 Elle reprend la partie du format binaire officiel LMC2 de Lumino 2.6.3-dev2
@@ -21,9 +21,9 @@ de sortie : `VM.exe --compile file.lma file.lmc`.
 
 L'extension par défaut de compilation est maintenant **.lmc**. Pour garder le
 format 0.1 : `VM.exe --compile-x file.lma` (ou choisir une sortie .lmcx).
-Un fichier .lma exécuté directement utilise l'ancienne VM, sauf s'il contient
-IMPORT, auquel cas il utilise le mode officiel. `--run-lmc file.lma` force le
-mode officiel pour que son comportement corresponde au fichier compilé.
+Un fichier .lma exécuté directement utilise toujours la VM LMCX, même avec
+IMPORT : les sauts arrière restent possibles. `--run-lmc file.lma` force le
+mode officiel pour que son comportement corresponde au fichier .lmc compilé.
 Les deux formats sont identifiés par leurs octets d'en-tête.
 
 ## Exemple
@@ -36,7 +36,7 @@ CALL println 1
 HALT
 ```
 
-Résultat : 5.0. Les appels `print` et `println` sont des raccourcis vers
+Résultat : 5 (ou 5.0 en mode LMC2). Les appels `print` et `println` sont des raccourcis vers
 Console. IMPORT math/Console charge et initialise le module. Dans le
 véritable LMC2 cette initialisation est représentée par un CALL distinct.
 Le CALL d'assembleur abaisse les arguments sur la pile en déclarations
@@ -113,3 +113,23 @@ Le runtime officiel a vérifié puis exécuté les fichiers hello, types et math
 créés par l'assembleur ; la VM locale a exécuté hello et loop compilés par
 Lumino. Le runtime de référence n'est pas inclus dans le ZIP.
 La compilation Windows n'a pas été vérifiée.
+
+## LMCX 0.2.1 : imports et boucles
+
+Le mode LMCX (exécution directe .lma ou compilation --compile-x) accepte
+IMPORT "Console", IMPORT "math", IMPORT "random" ainsi que les sauts arrière.
+Le mode officiel LMC2 reste inchangé et strict : les nouveaux appels
+random et input ne sont pas pris en charge dans son sous-ensemble.
+
+- CALL random.randint 2 : bornes entières inclusives.
+- CALL random.random 0 : nombre flottant dans [0,1).
+- CALL math.sqrt/sin/cos/abs 1.
+- CALL input 0/1 ou Console.input/readln : lit une ligne (argument facultatif
+  = invite). CALL input_int 0/1 : lit un entier. CALL int 1 : convertit une
+  chaîne entière. Les entrées invalides/EOF provoquent une erreur.
+- CALL Console.print/println n, après IMPORT "Console". Les fonctions
+  d'affichage, IMPORT et l'alias .init n'empilent aucun résultat.
+
+Voir examples/guess.lma ; la version .lmcx est produite avec --compile-x.
+Ce n'est pas le format officiel .lmc. En cas de saut conditionnel,
+JUMP_TRUE/JUMP_FALSE lisent le sommet sans le dépiler ; prévoir POP.

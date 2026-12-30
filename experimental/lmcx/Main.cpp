@@ -180,7 +180,6 @@ int main(int argc,char* argv[]){
             if(path.extension()!=".lma")throw runtime_error("Expected LMCX binary or .lma source");
             istringstream source(string(bytes.begin(),bytes.end()));
             auto p=parser(source);
-            if(std::any_of(p.begin(),p.end(),[](const Instruction& i){return i.op==Opcode::Import;}))return official::execute(official::lower(p));
             bytes=encode(p);
         }
         vm machine;return machine.exec(bytes);

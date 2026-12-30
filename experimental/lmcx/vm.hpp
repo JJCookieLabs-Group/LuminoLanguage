@@ -2,6 +2,9 @@
 #include "bytecode.hpp"
 #include <iostream>
 #include <unordered_map>
+#include <unordered_set>
+#include <random>
+#include <optional>
 
 struct vm {
     struct Frame {
@@ -24,6 +27,12 @@ struct vm {
         std::vector<Value> pub;
         std::vector<Frame> frames(1);
         size_t ip=0;
+        std::unordered_set<std::string> modules;
+        std::optional<std::mt19937_64> rng;
+        auto random_engine=[&]() -> std::mt19937_64& {
+            if(!rng)rng.emplace(std::random_device{}());
+            return *rng;
+        };
 
         auto need=[&](size_t n){
             if(n>pub.size()-frames.back().base)
@@ -160,11 +169,69 @@ struct vm {
                     break;
                 }
 
+                case Opcode::Import: {
+                    auto name=i.text;
+                    if(name.size()>1&&name.front()=='"'&&name.back()=='"')
+                        name=name.substr(1,name.size()-2);
+                    if(name!="Console"&&name!="math"&&name!="random")
+                        throw std::runtime_error("Unknown module: "+name);
+                    modules.insert(name);
+                    break;
+                }
+
                 case Opcode::Call: {
                     auto args=take(i.count);
-                    if(i.text=="print"||i.text=="println"){
+                    auto name=i.text;
+                    auto dot=name.find('.');
+                    std::string mod;
+                    if(dot!=std::string::npos){
+                        mod=name.substr(0,dot);name=name.substr(dot+1);
+                        if(!modules.count(mod))throw std::runtime_error("Module not imported: "+mod);
+                    }
+                    if(!mod.empty()&&name=="init"&&args.empty())break; // IMPORT already initializes.
+                    if(mod=="random"){
+                        if(name=="randint"&&args.size()==2){
+                            auto lo=args[0].integer(),hi=args[1].integer();
+                            if(lo>hi)throw std::runtime_error("Invalid randint bounds");
+                            pub.emplace_back(std::uniform_int_distribution<int64_t>(lo,hi)(random_engine()));
+                        }else if(name=="random"&&args.empty()){
+                            pub.emplace_back(std::generate_canonical<double,53>(random_engine()));
+                        }else throw std::runtime_error("Unknown random function or arity: "+name);
+                        break;
+                    }
+                    if(mod=="math"){
+                        if(args.size()!=1)throw std::runtime_error("Invalid math arity");
+                        double x=args[0].number();
+                        if(name=="sqrt"){
+                            if(x<0)throw std::runtime_error("sqrt domain");
+                            pub.emplace_back(std::sqrt(x));
+                        }else if(name=="sin")pub.emplace_back(std::sin(x));
+                        else if(name=="cos")pub.emplace_back(std::cos(x));
+                        else if(name=="abs")pub.emplace_back(std::abs(x));
+                        else throw std::runtime_error("Unknown math function: "+name);
+                        break;
+                    }
+                    if((mod.empty()||mod=="Console")&&(name=="input"||name=="readln"||name=="input_int")&&args.size()<=1){
+                        if(!args.empty())std::cout<<args[0].str()<<std::flush;
+                        std::string line;
+                        if(!std::getline(std::cin,line))throw std::runtime_error("End of input");
+                        if(name=="input_int"){
+                            size_t pos=0;auto n=std::stoll(line,&pos);
+                            if(pos!=line.size())throw std::runtime_error("Invalid integer input");
+                            pub.emplace_back(static_cast<int64_t>(n));
+                        }else pub.emplace_back(std::move(line));
+                        break;
+                    }
+                    if(mod.empty()&&name=="int"&&args.size()==1){
+                        if(args[0].data.index()==1)pub.push_back(args[0]);
+                        else {size_t pos=0;auto& t=args[0].text();auto n=std::stoll(t,&pos);
+                            if(pos!=t.size())throw std::runtime_error("Invalid integer");
+                            pub.emplace_back(static_cast<int64_t>(n));}
+                        break;
+                    }
+                    if((mod.empty()||mod=="Console")&&(name=="print"||name=="println")){
                         for(const auto& x:args)std::cout<<x.str();
-                        if(i.text=="println")std::cout<<'\n';
+                        if(name=="println")std::cout<<'\n';
                     }
                     else if(i.text=="char"&&args.size()==1){
                         auto n=args[0].integer();if(n<0||n>255)throw std::runtime_error("Invalid byte");

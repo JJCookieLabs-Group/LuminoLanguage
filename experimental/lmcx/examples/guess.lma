@@ -1,0 +1,24 @@
+; LMCX 0.2.1, mode expérimental
+IMPORT "random"
+CONST 1
+CONST 10
+CALL random.randint 2
+STORE N
+POP
+
+loop:
+    CONST "Devine (1-10) : "
+    CALL input_int 1
+    LOAD N
+    BINARY ==
+    JUMP_TRUE won
+    POP
+    CONST "Essaie encore."
+    CALL println 1
+    JUMP loop
+
+won:
+    POP
+    CONST "Bravo !"
+    CALL println 1
+    HALT
