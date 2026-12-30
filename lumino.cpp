@@ -1307,6 +1307,59 @@ __attribute__((optimize("O3")))
             }
         }
     }
+    // A chain of literal-character tests with a scalar update in each branch.
+    // Recognize the actual short-circuit bytecode, not source names or data.
+    // All updates are shadowed until every UTF-8 group and overflow is checked.
+    if(source->type_id==LVSId::String&&(type=="char"||type=="string"||type=="str"||type=="any")&&
+       body.size()==1&&body[0].op==O::IfBlock&&body[0].blocks.size()>=4){
+        struct Case {vector<string_view> keys;int64_t delta;};
+        vector<Case> cases;Binding* dst=nullptr;const lvm::Instruction* update=nullptr;bool valid=true;
+        int64_t otherwise=0;
+        const auto& blocks=body[0].blocks;
+        for(size_t j=0;j+1<blocks.size()&&valid;j+=2){
+            if(!blocks[j+1]){valid=false;break;}
+            const auto& act=blocks[j+1]->ins;
+            if(act.size()!=2||act[0].op!=O::Const||!act[0].constant||act[0].constant->type_id!=LVSId::SmallInt||
+               act[1].op!=O::CompoundName||(act[1].scalar!=B::Add&&act[1].scalar!=B::Sub)){valid=false;break;}
+            auto* bind=lookup(act[1].t);
+            if(!bind||bind->constant||!bind->v||bind->v->type_id!=LVSId::SmallInt||(bind->type!="int"&&bind->type!="any")||(dst&&dst!=bind)){valid=false;break;}
+            dst=bind;update=&act[1];auto step=act[0].constant->small_value();
+            if(act[1].scalar==B::Sub){if(step==INT64_MIN){valid=false;break;}step=-step;}
+            if(!blocks[j]){if(j+2!=blocks.size()){valid=false;break;}otherwise=step;break;}
+            const auto& cond=blocks[j]->ins;Case entry{{},step};size_t p=0;bool pending=false;
+            while(p<cond.size()){
+                if(p+2>=cond.size()||cond[p].op!=O::Load||cond[p].t!=inst.t||cond[p+1].op!=O::Const||
+                   !cond[p+1].constant||cond[p+1].constant->type_id!=LVSId::String||cond[p+2].op!=O::Binary||cond[p+2].scalar!=B::Eq){valid=false;break;}
+                entry.keys.emplace_back(cond[p+1].constant->sread());p+=3;
+                if(pending&&p!=cond.size()&&cond[p].op!=O::Truth){valid=false;break;}
+                bool truth_seen=false;while(p<cond.size()&&cond[p].op==O::Truth){truth_seen=true;++p;}
+                if(p==cond.size())break;
+                if(!truth_seen||p+1>=cond.size()||cond[p].op!=O::JumpTrue||cond[p+1].op!=O::Pop){valid=false;break;}
+                // The true edge may skip exactly the next equality and its
+                // truth conversion, then continue with the enclosing OR.
+                size_t target=p+6;
+                if(target>cond.size()||cond[p].target!=target||target==0||cond[target-1].op!=O::Truth){valid=false;break;}
+                p+=2;pending=true;
+            }
+            if(entry.keys.empty()||!valid){valid=false;break;}cases.push_back(std::move(entry));
+        }
+        if(valid&&dst&&update&&!cases.empty()){
+            std::array<int64_t,128> delta;delta.fill(otherwise);std::array<bool,128> assigned{};
+            vector<pair<string_view,int64_t>> multi;
+            for(const auto& item:cases)for(auto key:item.keys){
+                if(key.size()==1&&static_cast<unsigned char>(key[0])<128){auto c=static_cast<unsigned char>(key[0]);if(!assigned[c]){assigned[c]=true;delta[c]=item.delta;}}
+                else if(std::none_of(multi.begin(),multi.end(),[&](const auto& pair){return pair.first==key;}))multi.emplace_back(key,item.delta);
+            }
+            auto total=dst->v->small_value();const auto& input=source->sread();uint64_t groups=0;
+            for(size_t p=0;p<input.size();){size_t q=p+1;while(q<input.size()&&(static_cast<unsigned char>(input[q])&0xc0)==0x80)++q;
+                const auto c=static_cast<unsigned char>(input[p]);int64_t step=otherwise,next;
+                if(q==p+1&&c<128)step=delta[c];else{auto key=string_view(input).substr(p,q-p);for(auto& x:multi)if(x.first==key){step=x.second;break;}}
+                if(!scalar_int(B::Add,total,step,next))return false;total=next;p=q;++groups;
+            }
+            if(groups){store_register(*update,*dst,RegisterValue::integer(total));lvm_instructions+=groups*4;}
+            return true;
+        }
+    }
     // A string membership conditional followed by one scalar update. Resolve
     // target once, prove it cannot be modified by the body, iterate every
     // UTF-8 group and apply the actual checked increment/decrement.

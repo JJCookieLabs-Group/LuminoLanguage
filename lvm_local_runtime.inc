@@ -340,11 +340,55 @@ bool try_typed_collection_call(const V& f,std::span<const V> args,V& result){
     }
     gc_maybe();++vm_loops;lvm_fast_calls+=2;return true;
 }
+// Integer/boolean leaf calls do not need shared-pointer registers. This
+// speculative frame is private: a type mismatch or overflow falls back to
+// the existing exact scalar leaf, with no user-visible effects to replay.
+static bool local_small_leaf(const lvm_local::Code& code,const lvm_local::Site& site,const lvm_local::Cell* caller,lvm_local::Cell& result,uint64_t& ops){
+    using O=lvm_local::Op;using K=lvm_local::Kind;using T=lvm_local::Type;using B=lvm_local::Bin;
+    struct Small {int64_t n;K kind;};
+    std::array<Small,32> r{};
+    auto accepts=[](T t,K k){return k!=K::Unset&&(t==T::Any||(t==T::Int&&k==K::Int)||(t==T::Bool&&k==K::Bool));};
+    auto binary=[](B op,Small a,Small b,Small& d){
+        if(a.kind==K::Unset||b.kind==K::Unset)return false;
+        if(op>=B::Eq&&op<=B::Ge){
+            if(a.kind!=b.kind||(a.kind==K::Bool&&op!=B::Eq&&op!=B::Ne))return false;
+            d={op==B::Eq?a.n==b.n:op==B::Ne?a.n!=b.n:op==B::Lt?a.n<b.n:op==B::Le?a.n<=b.n:op==B::Gt?a.n>b.n:a.n>=b.n,K::Bool};return true;
+        }
+        if(a.kind!=K::Int||b.kind!=K::Int)return false;
+        using S=lvm::ScalarOp;S scalar;
+        switch(op){case B::Add:scalar=S::Add;break;case B::Sub:scalar=S::Sub;break;case B::Mul:scalar=S::Mul;break;
+        case B::Mod:scalar=S::Mod;break;case B::FloorDiv:scalar=S::FloorDiv;break;
+        case B::BitAnd:scalar=S::BitAnd;break;case B::BitOr:scalar=S::BitOr;break;case B::BitXor:scalar=S::BitXor;break;default:return false;}
+        int64_t n;if(!scalar_int(scalar,a.n,b.n,n))return false;d={n,K::Int};return true;
+    };
+    for(size_t j=0;j<site.args.size();++j){const auto& a=caller[site.args[j]];if((a.kind!=K::Int&&a.kind!=K::Bool)||!accepts(code.types[j],a.kind))return false;r[j]={a.integer,a.kind};}
+    size_t pc=0;uint64_t count=0;
+    while(pc<code.ins.size()){
+        const auto& i=code.ins[pc++];++count;
+        switch(i.op){
+        case O::Const:{const auto& c=code.constants[i.a];if(c.kind!=K::Int&&c.kind!=K::Bool)return false;r[i.d]={c.integer,c.kind};break;}
+        case O::Move:if(!accepts(code.types[i.d],r[i.a].kind))return false;r[i.d]=r[i.a];break;
+        case O::Binary:{Small v;if(!binary(i.binary,r[i.a],r[i.b],v)||(i.c&&!accepts(code.types[i.d],v.kind)))return false;r[i.d]=v;break;}
+        case O::Not:if(r[i.a].kind==K::Unset)return false;r[i.d]={!r[i.a].n,K::Bool};break;
+        case O::Neg:if(r[i.a].kind!=K::Int||r[i.a].n==INT64_MIN)return false;r[i.d]={-r[i.a].n,K::Int};break;
+        case O::Jump:pc=i.jump;break;
+        case O::JumpFalse:case O::JumpTrue:if(r[i.a].kind==K::Unset)return false;if((r[i.a].n!=0)==(i.op==O::JumpTrue))pc=i.jump;break;
+        case O::BranchCompare:{Small v;if(!binary(i.binary,r[i.a],r[i.b],v))return false;if(!v.n)pc=i.jump;break;}
+        case O::BranchModZero:{auto a=r[i.a],b=r[i.b];if(a.kind!=K::Int||b.kind!=K::Int||!b.n||(a.n==INT64_MIN&&b.n==-1))return false;if((a.n%b.n==0)!=(i.binary==B::Eq))pc=i.jump;break;}
+        case O::Return:{auto v=r[i.d];if(!accepts(code.result,v.kind))return false;if(v.kind==K::Int)result.put_int(v.n);else result.put_bool(v.n!=0);ops+=count;return true;}
+        case O::Nop:break;
+        default:return false;
+        }
+    }
+    return false;
+}
 // A guarded, acyclic primitive-only callee consumes the parent registers
 // directly. It shares the normal arithmetic and type checks, including BigInt.
 lvm_local::Cell local_scalar_leaf(const lvm_local::Code& code,const lvm_local::Site& site,const lvm_local::Cell* caller){
     using O=lvm_local::Op;using K=lvm_local::Kind;using B=lvm_local::Bin;using C=lvm_local::Cell;
-    boost::container::small_vector<C,32> r;r.resize(code.types.size());size_t pc=0;uint64_t ops=0;
+    C fast;uint64_t ops=0;
+    if(code.result!=lvm_local::Type::Float&&local_small_leaf(code,site,caller,fast,ops)){lvm_local_ops+=ops;return fast;}
+    boost::container::small_vector<C,32> r;r.resize(code.types.size());size_t pc=0;
     try{
         for(size_t j=0;j<site.args.size();++j)r[j].coerce(caller[site.args[j]],code.types[j]);
         while(pc<code.ins.size()){
@@ -427,6 +471,22 @@ V execute_local(const V& f,std::span<const V> args){
     optional<std::array<lvm_local::NativeTemp,2>> temporaries;size_t temporary_count=0;
     for(size_t j=0;j<args.size();++j){C v;v.put(args[j]);r[j].coerce(v,code.types[j]);}
     auto scope=f->scope();
+    // In a frame containing only capture-free scalar calls and no member
+    // calls, no instruction can rebind a lexical callee. Resolve
+    // those call targets once per invocation (never across invocations).
+    boost::container::small_vector<const lvm_local::Code*,8> leaf_targets;
+    if(!code.sites.empty()&&code.sites.size()<=64){
+        leaf_targets.resize(code.sites.size(),nullptr);bool safe=true,found=false;
+        for(const auto& in:code.ins){
+            if(in.op==O::Call){
+                const auto& site=code.sites[in.a];auto target=local_lookup(scope,site.name);
+                if(!target||target->type_id!=LVSId::Function||!target->bytecode()->local_code||
+                   !target->bytecode()->local_code->scalar_leaf||target->bytecode()->params.size()!=site.args.size()){safe=false;break;}
+                leaf_targets[in.a]=target->bytecode()->local_code.get();found=true;
+            }else if(in.op==O::Member){safe=false;break;}
+        }
+        if(!safe||!found)leaf_targets.clear();
+    }
     // Count register ops locally rather than a global increment per dispatch.
     uint64_t ops=0,local_loops=0,native_loops=0;
     while(pc<code.ins.size()){
@@ -445,7 +505,7 @@ V execute_local(const V& f,std::span<const V> args){
         case O::JumpTrue:if(r[i.a].truthy())pc=i.jump;break;
         case O::BranchCompare:if(!local_compare(i.binary,r[i.a],r[i.b]))pc=i.jump;break;
         case O::BranchStringSet:{
-            const auto& value=r[i.a];auto checked=check(value.box(),"string");const auto& str=checked->sread();const auto& table=code.char_tables[i.b];
+            const auto& value=r[i.a];const auto checked=value.kind==K::Object&&value.object->type_id==LVSId::String?value.object:check(value.box(),"string");const auto& str=checked->sread();const auto& table=code.char_tables[i.b];
             bool match=str.size()==1?table.ascii[static_cast<unsigned char>(str[0])]!=0:std::find(table.multi.begin(),table.multi.end(),str)!=table.multi.end();
             if(!match)pc=i.jump;break;
         }
@@ -502,7 +562,12 @@ V execute_local(const V& f,std::span<const V> args){
             }
             r[i.d].put(indexv(base.box(),key.box()));break;}
         case O::Call:{
-            const auto& site=code.sites[i.a];auto target=scope->get(site.name);
+            const auto& site=code.sites[i.a];
+            if(!leaf_targets.empty()&&leaf_targets[i.a]){
+                DepthGuard guard(call_depth,512,"Recursion limit exceeded");++lvm_local_calls;++lvm_fast_calls;
+                r[i.d]=local_scalar_leaf(*leaf_targets[i.a],site,r.data());break;
+            }
+            auto target=scope->get(site.name);
             if(target->type_id==LVSId::Function&&target->bytecode()->local_code&&target->bytecode()->params.size()==site.args.size()){
                 const auto& child=*target->bytecode()->local_code;
                 if(child.scalar_leaf){DepthGuard guard(call_depth,512,"Recursion limit exceeded");++lvm_local_calls;++lvm_fast_calls;r[i.d]=local_scalar_leaf(child,site,r.data());break;}
@@ -587,7 +652,10 @@ V execute_local(const V& f,std::span<const V> args){
             const auto& text_value=r[i.a].object->sread();auto start=static_cast<size_t>(r[i.b].integer);
             if(start>=text_value.size()){pc=i.jump;break;}
             auto end=start+1;while(end<text_value.size()&&(static_cast<unsigned char>(text_value[end])&0xc0)==0x80)++end;
-            r[i.d].put(text(text_value.substr(start,end-start)));r[i.b].put_int(static_cast<int64_t>(end));break;
+            const auto byte=static_cast<unsigned char>(text_value[start]);
+            if(end==start+1&&byte<128){auto& cached=generic_ascii_chars[byte];if(!cached)cached=text(string(1,char(byte)));r[i.d].put(cached);}
+            else r[i.d].put(text(text_value.substr(start,end-start)));
+            r[i.b].put_int(static_cast<int64_t>(end));break;
         }
         case O::AppendEach:local_append_each(r[i.a].box(),r[i.d].box(),static_cast<T>(i.b));++local_loops;break;
         case O::CountEach:{
