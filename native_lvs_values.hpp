@@ -373,6 +373,7 @@ struct CLVSNativeIntListStorage {
     CLVSIntBuffer native_values;
     bool packed=true;
     explicit CLVSNativeIntListStorage(vector<int64_t> items={}):native_values(std::move(items)){}
+    explicit CLVSNativeIntListStorage(const CLVSIntBuffer& items):native_values(items){}
     A& materialize(A& a){if(packed){A result;result.reserve(native_values.size());for(size_t i=0;i<native_values.size();++i)result.push_back(integer_small(native_values.get(i)));a=std::move(result);native_values.release();packed=false;}return a;}
 };
 struct LVSCompactIntList:LVSList,CLVSNativeIntListStorage {
@@ -382,6 +383,7 @@ struct LVSCompactIntList:LVSList,CLVSNativeIntListStorage {
 };
 struct LVSCompactTypedIntList:LVSTypedList,CLVSNativeIntListStorage {
     explicit LVSCompactTypedIntList(vector<int64_t> items={}):LVSTypedList("int"),CLVSNativeIntListStorage(std::move(items)){}
+    explicit LVSCompactTypedIntList(const CLVSIntBuffer& items):LVSTypedList("int"),CLVSNativeIntListStorage(items){}
     A& a() override{materialize(a_);return LVSList::a();}
     V clone() const override{return gc_make<LVSCompactTypedIntList>(*this);}
 };

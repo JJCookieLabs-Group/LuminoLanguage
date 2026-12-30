@@ -57,7 +57,7 @@ struct Cell {
     }
 };
 enum class Op:uint8_t{Const,Move,Binary,Not,Neg,Jump,JumpFalse,JumpTrue,BranchCompare,BranchModZero,BranchStringSet,
-    Call,Member,External,Index,List,Dict,SetIndex,EachStart,EachNext,EachCollectionStart,EachCollectionNext,AppendEach,CountEach,Stride,LoopStart,ScanReturn,UniqueList,LiteralCount,Nop,Return};
+    Call,Member,External,Index,List,Dict,SetIndex,EachStart,EachNext,EachCollectionStart,EachCollectionNext,AppendEach,CountEach,Stride,LoopStart,ScanReturn,UniqueList,LiteralCount,WeightedCount,Nop,Return};
 enum class Bin:uint8_t{Add,Sub,Mul,Mod,FloorDiv,Div,Eq,Ne,Lt,Le,Gt,Ge,In,NotIn,BitAnd,BitOr,BitXor,Unsupported};
 inline Bin bin(const string& s){
     if(s=="+")return Bin::Add;if(s=="-")return Bin::Sub;if(s=="*")return Bin::Mul;if(s=="%")return Bin::Mod;
@@ -72,6 +72,7 @@ struct Site{string name;vector<uint16_t> args;bool member=false,requires_builtin
 struct Stride{uint16_t counter,limit,accumulator;int64_t step;Bin condition,operation;uint16_t value;};
 struct Scan {uint16_t counter,limit,left,right,result;int64_t step;Bin condition,predicate;bool modulo;};
 struct CharTable{std::array<unsigned char,256> ascii{};vector<string> multi;};
+struct WeightedChars{std::array<int64_t,256> ascii{};vector<pair<string,int64_t>> multi;int64_t other=0;};
 // A fresh list that cannot escape may run a guarded length/sort/index
 // pipeline in native storage. Pattern is based on dataflow, not names.
 struct RankPipeline {
@@ -81,7 +82,7 @@ struct RankPipeline {
 struct LongScalarLoop{uint16_t limit_param=UINT16_MAX;int64_t start=0,limit=0,step=0;Bin condition=Bin::Unsupported;};
 struct Code{
     vector<Ins> ins;vector<Type> types;vector<Cell> constants;
-    vector<Site> sites;vector<string> externals;vector<LongScalarLoop> long_scalar_loops;vector<Stride> strides;vector<Scan> scans;vector<CharTable> char_tables;
+    vector<Site> sites;vector<string> externals;vector<LongScalarLoop> long_scalar_loops;vector<Stride> strides;vector<Scan> scans;vector<CharTable> char_tables;vector<WeightedChars> weighted_chars;
     size_t arity=0;Type result=Type::Any;optional<pair<uint16_t,Type>> direct_unique;bool acyclic=true,scalar_leaf=false;optional<RankPipeline> rank_pipeline;
 };
 inline bool int_literal(const N& n,int64_t& x){
@@ -267,6 +268,49 @@ struct Compiler {
         }
         code.long_scalar_loops.push_back(h);
     }
+    bool weighted_each(const N& n,uint16_t source){
+        const auto& a=n->a();const auto& body=a[2]->a();
+        if(body.size()!=1||body[0]->k()!="if")return false;
+        const auto& branches=body[0]->a();
+        if(branches.size()<2||branches.size()%2!=0)return false;
+        WeightedChars table;std::array<bool,256> assigned{};optional<uint16_t> dst;
+        const auto& item=a[0]->t;
+        for(size_t j=0;j<branches.size();j+=2){
+            const auto& action=branches[j+1]->a();
+            if(action.size()!=1||action[0]->k()!="assign"||action[0]->a().size()!=2)return false;
+            const auto& lhs=action[0]->a()[0];int64_t step;
+            if(lhs->k()!="name"||lhs->t==item||!int_literal(action[0]->a()[1],step))return false;
+            auto target=find_local(lhs->t);
+            if(!target||code.types[*target]!=Type::Int||(dst&&*dst!=*target))return false;
+            dst=target;
+            if(action[0]->t=="-="){if(step==INT64_MIN)return false;step=-step;}
+            else if(action[0]->t!="+=")return false;
+            if(!branches[j]){
+                if(j+2!=branches.size())return false;
+                table.other=step;break;
+            }
+            function<bool(const N&)> collect=[&](const N& test){
+                if(!test||test->k()!="bin"||test->a().size()!=2)return false;
+                auto l=test->a()[0],r=test->a()[1];
+                if(test->t=="OR")return collect(l)&&collect(r);
+                if(test->t!="==")return false;
+                if((l->k()=="str"||l->k()=="format")&&r->k()=="name")swap(l,r);
+                if(l->k()!="name"||l->t!=item)return false;
+                string key;
+                if(r->k()=="str")key=r->t;
+                else if(r->k()=="format"){for(const auto& part:r->a()){if(part->k()!="str")return false;key+=part->t;}}
+                else return false;
+                if(key.size()==1){auto c=static_cast<unsigned char>(key[0]);if(!assigned[c]){assigned[c]=true;table.ascii[c]=step;}}
+                else if(none_of(table.multi.begin(),table.multi.end(),[&](const auto& x){return x.first==key;}))table.multi.emplace_back(key,step);
+                return true;
+            };
+            if(!collect(branches[j]))return false;
+        }
+        if(!dst)return false;
+        for(size_t j=0;j<assigned.size();++j)if(!assigned[j])table.ascii[j]=table.other;
+        auto id=static_cast<uint16_t>(code.weighted_chars.size());code.weighted_chars.push_back(std::move(table));
+        emit({Op::WeightedCount,*dst,source,id});return true;
+    }
     void statement(const N& n){
         if(failed)return;struct LineGuard{int& value;int saved;~LineGuard(){value=saved;}} guard{source_line,source_line};if(n->line)source_line=n->line;auto k=n->k();const auto& a=n->a();
         if(k=="pass")return;
@@ -305,6 +349,7 @@ struct Compiler {
             auto source_type=code.types[*src];bool str=source_type==Type::String&&(t==Type::Char||t==Type::String||t==Type::Any);
             bool collection=(source_type==Type::List||source_type==Type::IntList||source_type==Type::Dict||source_type==Type::Tuple||source_type==Type::Set||source_type==Type::Bytes)&&t!=Type::Unsupported;
             if(!str&&!collection){failed=true;return;}if(collection){extended_collection=true;collection_iteration=true;}
+            if(str&&weighted_each(n,*src))return;
             begin();auto snapshot=slot(str?Type::String:Type::List),cursor=slot(Type::Int);
             emit({str?Op::EachStart:Op::EachCollectionStart,snapshot,*src,cursor});
             auto item=declare(a[0]->t,t);emit({Op::LoopStart});
@@ -342,6 +387,7 @@ struct Compiler {
             case Op::EachStart:case Op::EachCollectionStart:read(in.a);write(in.d);write(in.b);break;
             case Op::EachNext:case Op::EachCollectionNext:read(in.a);read(in.b);write(in.d);write(in.b);break;
             case Op::CountEach:read(in.a);read(in.b);read(in.d);write(in.d);break;
+            case Op::WeightedCount:read(in.a);read(in.d);write(in.d);break;
             case Op::Stride:{auto s=code.strides[in.d];read(s.counter);read(s.limit);read(s.accumulator);read(s.value);write(s.counter);write(s.accumulator);break;}
             case Op::ScanReturn:{auto s=code.scans[in.d];read(s.counter);read(s.limit);read(s.left);read(s.right);read(s.result);write(s.counter);break;}
             case Op::Return:read(in.d);break;default:break;

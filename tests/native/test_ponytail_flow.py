@@ -101,6 +101,62 @@ for i in range(120):
     start=rng.choice([rng.randrange(-1000,1000),2**63-2,-2**63+2])
     value=start+sum(3 if c in 'aé😀Z' else -2 if c in ' b' else 1 for c in st)
     source+=f'Console.println(chars("{st}",{start}))\n';expected.append(str(value))
+source+='''
+function weighted(s:(string),initial:(int);return:(int)):{
+    var total:(int)=initial
+    for(c:(char) in s):{
+        if(c=='a' OR c=='é'):{total+=9}
+        else(if(c=='a' OR c=='😀')):{total-=7}
+        else(if(c=='中')):{total+=0}
+    }
+    return total
+}
+function fusion(x:(int),n:(int),d:(int);return:(int)):{
+    var total:(int)=0
+    for(var i:(int)=0,i<n,i++):{
+        x=(x*9223372036854775807+i)%d
+        total=(total+x)%d
+    }
+    return total
+}
+function shadow_list(seed:(int),n:(int);return:(int)):{
+    list items:(int)=[seed,seed+1]
+    var alias:(lst)=items
+    var acc:(int)=0
+    for(var i:(int)=0,i<n,i++):{
+        items.append(seed+i*3)
+        alias[-1]=alias[-1]+i
+        acc+=items[-1]
+    }
+    while(alias.len()>0):{acc+=alias.pop()}
+    return acc
+}
+function copycheck(n:(int);return:(int)):{
+    list original:(any)=[n,n+2,n+9]
+    list typed:(int)=original
+    typed[0]=n+17
+    original.append(n-13)
+    typed.append(n+6)
+    return original[0]+original[original.len()-1]+typed[0]+typed[typed.len()-1]
+}
+'''
+for j in range(48):
+    initial=rng.choice([rng.randrange(-999,999),2**63-2,-2**63+2])
+    st=''.join(rng.choices('az é😀中ñΩ',k=rng.randrange(0,100)))
+    source+=f'Console.println(weighted("{st}",{initial}))\n'
+    expected.append(str(initial+sum(9 if c in 'aé' else -7 if c=='😀' else 0 for c in st)))
+    x=rng.choice([rng.randrange(-999,999),2**63-2,-2**63+2]);n=rng.randrange(1,20);d=rng.choice([13,-13,2,-2,2**63-5,-2**63+5])
+    source+=f'Console.println(fusion({x},{n},{d}))\n'
+    total=0
+    for i in range(n):
+        x=(x*9223372036854775807+i)%d
+        total=(total+x)%d
+    expected.append(str(total))
+    q=rng.choice([rng.randrange(-1000,1000),2**63-2,-2**63+2]); amount=rng.randrange(1,30)
+    source+=f'Console.println(shadow_list({q},{amount}))\n'
+    expected.append(str(2*sum(q+i*4 for i in range(amount))+2*q+1))
+    value=rng.randrange(-1000,1000)
+    source+=f'Console.println(copycheck({value}))\n';expected.append(str(4*value+10))
 errors={
     'pop_empty': '''function f(n:(int);return:(int)):{
     list items:(int)=[1,2]

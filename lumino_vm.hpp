@@ -25,7 +25,7 @@ inline MathUnary math_unary(const string& name){
 }
 using Reg=lumino_lvs::IntRegister;
 using StringReg=lumino_lvs::StringValue;
-enum class Op:unsigned char {Move,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,Eq,Ne,Jump,Halt,StrMove,StrConcat,StrTrim,StrLTrim,StrRTrim,StrUpper,StrLower,StrCapitalize,StrSwapcase,StrReplace,StrFind,StrRFind,FloatMove,FloatAdd,FloatSub,FloatMul,FloatDiv,IntToFloat,FloatLess,FloatLessEq,FloatGreater,FloatGreaterEq,FloatEq,FloatNe,BoolMove,BoolNot,BoolFalseJump,BoolTrueJump,Mod,FloorDiv,BitAnd,BitOr,BitXor,AddJump,ListGetInt,ListAppendInt,ListSetInt,DictGetInt,DictSetInt,MathUnary,StrEq,StrNe,DictGetNumeric,DictSetNumeric,SetAddInt,SetContainsInt,SetNotContainsInt,StrLen,StrGetChar,ListGetString,ListAppendString,ListSetString,DictGetAddHint,DictGetAddStringHint,StrEncode64,StrEncode64Url,StrEncodeHex,ListGetAddHint,AddLoopLess,Nop,DictContainsInt,DictNotContainsInt,DictContainsString,DictNotContainsString,ListContainsInt,ListNotContainsInt,FloatNeg,MixedCompare,RatioII,RatioIF,RatioFI,StrClear,StrAppendInt,StrAppendFloat,StrAppendBool,ReturnValue,SetContainsString,SetNotContainsString,StrContains,StrNotContains,ListLen,ListPopInt};
+enum class Op:unsigned char {Move,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,Eq,Ne,Jump,Halt,StrMove,StrConcat,StrTrim,StrLTrim,StrRTrim,StrUpper,StrLower,StrCapitalize,StrSwapcase,StrReplace,StrFind,StrRFind,FloatMove,FloatAdd,FloatSub,FloatMul,FloatDiv,IntToFloat,FloatLess,FloatLessEq,FloatGreater,FloatGreaterEq,FloatEq,FloatNe,BoolMove,BoolNot,BoolFalseJump,BoolTrueJump,Mod,FloorDiv,BitAnd,BitOr,BitXor,AddJump,ListGetInt,ListAppendInt,ListSetInt,DictGetInt,DictSetInt,MathUnary,StrEq,StrNe,DictGetNumeric,DictSetNumeric,SetAddInt,SetContainsInt,SetNotContainsInt,StrLen,StrGetChar,ListGetString,ListAppendString,ListSetString,DictGetAddHint,DictGetAddStringHint,StrEncode64,StrEncode64Url,StrEncodeHex,ListGetAddHint,AddLoopLess,Nop,DictContainsInt,DictNotContainsInt,DictContainsString,DictNotContainsString,ListContainsInt,ListNotContainsInt,FloatNeg,MixedCompare,RatioII,RatioIF,RatioFI,StrClear,StrAppendInt,StrAppendFloat,StrAppendBool,ReturnValue,SetContainsString,SetNotContainsString,StrContains,StrNotContains,ListLen,ListPopInt,MulAddHint,MulAddModHint,AddModHint};
 struct Instruction {
     Op op;uint32_t d,a,b,c;
     Instruction(Op op_,size_t d_=0,size_t a_=0,size_t b_=0,size_t c_=0):op(op_),d(static_cast<uint32_t>(d_)),a(static_cast<uint32_t>(a_)),b(static_cast<uint32_t>(b_)),c(static_cast<uint32_t>(c_)){
@@ -817,6 +817,13 @@ struct Plan {
             if(i.op==Op::ListPopInt&&i.a==c)return false;
             if(i.op==Op::ListGetAddHint&&i.a==c)return false;
         }
+        for(size_t j=0;j+1<code.size();++j){
+            auto& head=code[j];auto& next=code[j+1];
+            if(head.op==Op::Mul&&next.op==Op::Add&&(next.a==head.d||next.b==head.d)){
+                if(j+2<code.size()&&code[j+2].op==Op::Mod&&code[j+2].a==next.d){head.op=Op::MulAddModHint;j+=2;}
+                else{head.op=Op::MulAddHint;++j;}
+            }else if(head.op==Op::Add&&next.op==Op::Mod&&next.a==head.d){head.op=Op::AddModHint;++j;}
+        }
         if(!strings.empty()){
             vector<unsigned char> written(strings.size(),0);
             for(const auto& i:code)switch(i.op){
@@ -1162,7 +1169,7 @@ struct Plan {
         if(pc!=0)return false;
         for(auto& r:regs)if(r.wide())return false;
         for(const auto& i:code)switch(i.op){
-        case Op::Move:case Op::Add:case Op::Sub:case Op::Mul:case Op::AddJump:case Op::AddLoopLess:case Op::Nop:case Op::Mod:case Op::FloorDiv:case Op::BitAnd:case Op::BitOr:case Op::BitXor:
+        case Op::Move:case Op::Add:case Op::Sub:case Op::Mul:case Op::MulAddHint:case Op::MulAddModHint:case Op::AddModHint:case Op::AddJump:case Op::AddLoopLess:case Op::Nop:case Op::Mod:case Op::FloorDiv:case Op::BitAnd:case Op::BitOr:case Op::BitXor:
         case Op::Less:case Op::LessEq:case Op::Greater:case Op::GreaterEq:case Op::Eq:case Op::Ne:case Op::Jump:case Op::Halt:case Op::ReturnValue:
         case Op::BoolMove:case Op::BoolNot:case Op::BoolFalseJump:case Op::BoolTrueJump:
         case Op::IntToFloat:case Op::MathUnary:
@@ -1190,6 +1197,20 @@ struct Plan {
 #endif
         auto sync=[&](){for(size_t j=0;j<regs.size();++j){if(bindings[j]&&regs[j].small.value!=values[j])dirty[j]=1;regs[j].small.value=values[j];}};
         auto write=[&](size_t j,int64_t v){values[j]=v;};
+        auto divmod=[&](const Instruction& i,int64_t& result){
+            const auto x=values[i.a],y=values[i.b];
+#if defined(__SIZEOF_INT128__)
+            if(x>=0&&y>1&&y==regs[i.b].small.value){
+                uint64_t q=static_cast<uint64_t>((__uint128_t(static_cast<uint64_t>(x))*reciprocals[i.b])>>64);
+                uint64_t m=static_cast<uint64_t>(x)-q*static_cast<uint64_t>(y);
+                if(m>=static_cast<uint64_t>(y)){m-=static_cast<uint64_t>(y);++q;}
+                result=static_cast<int64_t>(i.op==Op::Mod?m:q);return true;
+            }
+#endif
+            if(!y||(x==INT64_MIN&&y==-1))return false;
+            auto q=x/y,m=x%y;if(m!=0&&((m<0)!=(y<0))){--q;m+=y;}
+            result=i.op==Op::Mod?m:q;return true;
+        };
         auto index=[&](int64_t j,size_t n,size_t& pos){if(j<0)j+=static_cast<int64_t>(n);if(j<0||static_cast<uint64_t>(j)>=n)return false;pos=static_cast<size_t>(j);return true;};
         try{for(;;){if constexpr(Controlled)task_control::tick();size_t cur=pc;const auto& i=code[pc++];int64_t x,y,r;size_t pos;
             switch(i.op){
@@ -1203,16 +1224,24 @@ struct Plan {
             case Op::Nop:break;
             case Op::Sub:if(__builtin_sub_overflow(values[i.a],values[i.b],&r)){sync();pc=cur;return false;}write(i.d,r);break;
             case Op::Mul:if(__builtin_mul_overflow(values[i.a],values[i.b],&r)){sync();pc=cur;return false;}write(i.d,r);break;
-            case Op::Mod:case Op::FloorDiv:{x=values[i.a];y=values[i.b];
-#if defined(__SIZEOF_INT128__)
-                if(x>=0&&y>1&&y==regs[i.b].small.value){
-                    uint64_t q=static_cast<uint64_t>((__uint128_t(static_cast<uint64_t>(x))*reciprocals[i.b])>>64);
-                    uint64_t m=static_cast<uint64_t>(x)-q*static_cast<uint64_t>(y);
-                    if(m>=static_cast<uint64_t>(y)){m-=static_cast<uint64_t>(y);++q;}
-                    write(i.d,static_cast<int64_t>(i.op==Op::Mod?m:q));break;
+            case Op::MulAddHint:case Op::MulAddModHint:case Op::AddModHint:{
+                const auto* add=&i;
+                if(i.op!=Op::AddModHint){
+                    if(__builtin_mul_overflow(values[i.a],values[i.b],&r)){sync();pc=cur;return false;}
+                    write(i.d,r);add=&code[pc];cur=pc++;
+                    if constexpr(Controlled)task_control::tick();
                 }
-#endif
-                if(!y||(x==INT64_MIN&&y==-1)){sync();pc=cur;return false;}auto q=x/y,m=x%y;if(m!=0&&((m<0)!=(y<0))){--q;m+=y;}write(i.d,i.op==Op::Mod?m:q);break;}
+                if(__builtin_add_overflow(values[add->a],values[add->b],&r)){sync();pc=cur;return false;}
+                write(add->d,r);
+                if(i.op!=Op::MulAddHint){
+                    cur=pc;const auto& mod=code[pc++];
+                    if constexpr(Controlled)task_control::tick();
+                    if(!divmod(mod,r)){sync();pc=cur;return false;}
+                    write(mod.d,r);
+                }
+                break;
+            }
+            case Op::Mod:case Op::FloorDiv:if(!divmod(i,r)){sync();pc=cur;return false;}write(i.d,r);break;
             case Op::BitAnd:write(i.d,values[i.a]&values[i.b]);break;case Op::BitOr:write(i.d,values[i.a]|values[i.b]);break;case Op::BitXor:write(i.d,values[i.a]^values[i.b]);break;
             case Op::Less:if(values[i.a]>=values[i.b])pc=i.d;break;case Op::LessEq:if(values[i.a]>values[i.b])pc=i.d;break;
             case Op::Greater:if(values[i.a]<=values[i.b])pc=i.d;break;case Op::GreaterEq:if(values[i.a]<values[i.b])pc=i.d;break;
@@ -1267,7 +1296,8 @@ struct Plan {
                 if(pc<code.size()&&code[pc].op==Op::ListGetInt&&code[pc].a==i.a&&code[pc].b==i.b){write(code[pc].d,r);++pc;}
                 break;}
             case Op::ListGetInt:{auto l=packed_lists[i.a];auto t=packed_tuples[i.a];size_t n=l?l->native_values.size():t->native_length;if(!index(values[i.b],n,pos)){sync();pc=cur;return false;}write(i.d,l?l->native_values.get(pos):t->native_values.get(pos));break;}
-            case Op::ListLen:write(i.d,static_cast<int64_t>(clvs_collection_size(collections[i.a])));break;
+            case Op::ListLen:{auto l=packed_lists[i.a];auto t=packed_tuples[i.a];
+                    write(i.d,static_cast<int64_t>(l?l->native_values.size():t?t->native_length:clvs_collection_size(collections[i.a])));break;}
             case Op::ListPopInt:{auto l=packed_lists[i.a];if(l->native_values.empty()){sync();pc=cur;return false;}write(i.d,l->native_values.pop_back());break;}
             case Op::ListSetInt:{auto l=packed_lists[i.d];if(!index(values[i.a],l->native_values.size(),pos)){sync();pc=cur;return false;}l->native_values.set(pos,values[i.b]);break;}
             case Op::ListAppendInt:packed_lists[i.d]->native_values.push_back(values[i.a]);break;
@@ -1301,9 +1331,9 @@ struct Plan {
             case Op::Move:
                 if(ins.d!=ins.a){if(regs[ins.a].wide())regs[ins.d].set(regs[ins.a].value());else regs[ins.d].set(regs[ins.a].small.value);}
                 dirty[ins.d]=1;break;
-            case Op::Add:basic_arithmetic<Op::Add>(regs[ins.d],regs[ins.a],regs[ins.b]);dirty[ins.d]=1;break;
+            case Op::AddModHint:case Op::Add:basic_arithmetic<Op::Add>(regs[ins.d],regs[ins.a],regs[ins.b]);dirty[ins.d]=1;break;
             case Op::Sub:basic_arithmetic<Op::Sub>(regs[ins.d],regs[ins.a],regs[ins.b]);dirty[ins.d]=1;break;
-            case Op::Mul:basic_arithmetic<Op::Mul>(regs[ins.d],regs[ins.a],regs[ins.b]);dirty[ins.d]=1;break;
+            case Op::MulAddHint:case Op::MulAddModHint:case Op::Mul:basic_arithmetic<Op::Mul>(regs[ins.d],regs[ins.a],regs[ins.b]);dirty[ins.d]=1;break;
             case Op::AddLoopLess:case Op::AddJump:basic_arithmetic<Op::Add>(regs[ins.d],regs[ins.a],regs[ins.b]);dirty[ins.d]=1;pc=ins.c;break;
             case Op::Nop:break;
             case Op::Mod:case Op::FloorDiv:case Op::BitAnd:case Op::BitOr:case Op::BitXor:

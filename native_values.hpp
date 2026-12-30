@@ -662,6 +662,9 @@ V check(V v,string t){
             if(kind=="lst"&&lt&&lt->element_type=="int"&&clvs_native_list(v))return v;
             if(kind=="tuple"&&tt&&tt->element_type=="int"&&clvs_native_tuple(v))return v;
             bool already_typed=(lt&&lt->element_type=="int")||(tt&&tt->element_type=="int");
+            // A typed conversion needs an independent list object, not an
+            // eager copy of the packed payload. Both detach on mutation.
+            if(kind=="lst"&&!already_typed)if(auto p=clvs_native_list(v))return gc_make<LVSCompactTypedIntList>(p->native_values);
             vector<int64_t> items;if(!already_typed&&clvs_small_values(v,items)){
                 if(kind=="lst")return gc_make<LVSCompactTypedIntList>(std::move(items));
                 return gc_make<LVSCompactTypedIntTuple>(items);

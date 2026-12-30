@@ -1,12 +1,12 @@
 // Generic adaptive scalar flow. Lower private Generic bytecode into a compact,
 // dynamically guarded plan. No typed recipes, no local/Optimized VM dispatch.
-// Only pure scalar bytecode is admitted: fallback can discard its unobservable
-// shadow registers and restart the original loop at its unchanged entry state.
+// Scalar registers and guarded packed integer lists are shadowed: on any
+// failure the ordinary Generic loop resumes from its untouched entry state.
 struct GenericFlow {
     using O=lvm::Op;using B=lvm::ScalarOp;
-    enum class K:uint8_t{Any,Int,Bool};
-    enum class F:uint8_t{Const,Load,Store,Compound,Binary,Neg,Not,BitNot,Plus,Truth,Pop,Jump,FalseKeep,TrueKeep,FalsePop,Nop,EnterLoop,BinaryPair,BinaryRhs,StoreOperand,CompoundOperand,TruthFalseKeep,TruthTrueKeep,TruthFalsePop,CheckResult,Fail,Return};
-    struct Cell {int64_t n=0;bool boolean=false,valid=false;};
+    enum class K:uint8_t{Any,Int,Bool,List};
+    enum class F:uint8_t{Const,Load,Store,Compound,Binary,Neg,Not,BitNot,Plus,Truth,Pop,Jump,FalseKeep,TrueKeep,FalsePop,Nop,EnterLoop,BinaryPair,BinaryRhs,StoreOperand,CompoundOperand,TruthFalseKeep,TruthTrueKeep,TruthFalsePop,CheckResult,Fail,Return,ListGet,ListSet,ListLen,ListAppend,ListPop};
+    struct Cell {int64_t n=0;bool boolean=false,valid=false,list=false;};
     struct Slot {Binding* external=nullptr;K type=K::Any;bool constant=false;Cell initial;};
     struct Operand {size_t slot=0;Cell immediate;bool load=false;};
     struct Ins {F op;B scalar=B::Other;size_t arg=0;Cell value;const lvm::Instruction* source=nullptr;uint8_t weight=1;Operand lhs,rhs;int line=0;};
@@ -26,7 +26,17 @@ struct GenericFlow {
         if(v->type_id==LVSId::Bool){out={int64_t(v->b()),true,true};return true;}
         return false;
     }
-    static bool accepts(K k,const Cell& c){return c.valid&&(k==K::Any||(k==K::Bool?c.boolean:!c.boolean));}
+    static bool scalar(const Cell& c){return c.valid&&!c.list;}
+    static bool accepts(K k,const Cell& c){return scalar(c)&&(k==K::Any||(k==K::Bool?c.boolean:k==K::Int&&!c.boolean));}
+    static bool packed_binding(const Binding& b){
+        return clvs_hash_enabled()&&b.v&&b.v->type_id==LVSId::List&&
+               (b.type=="any"||b.type=="lst"||b.type=="lst:int"||b.type=="lst:any")&&clvs_native_list(b.v);
+    }
+    static bool packed_member(const lvm::CallSite& site){
+        if(site.kind!=lvm::CallSite::Member||site.direct_attr||!site.receiver)return false;
+        if(site.name=="len"||site.name=="pop")return site.args.empty();
+        return site.name=="append"&&site.args.size()==1&&!site.args[0].named&&site.args[0].code;
+    }
     size_t emit(F op,const lvm::Instruction* source=nullptr,bool logical=true){
         if(code.size()>=2048)bad=true;
         Ins i;i.op=op;i.source=source;i.weight=logical?1:0;i.line=source?source->line:0;code.push_back(i);return code.size()-1;
@@ -39,7 +49,8 @@ struct GenericFlow {
             if(q->resolver)break;
             auto p=q->data.find(name);if(p==q->data.end())continue;
             Slot slot;slot.external=&p->second;slot.constant=p->second.constant;
-            if(!kind(p->second.type,slot.type)||!cell(p->second.v,slot.initial)||!accepts(slot.type,slot.initial))break;
+            if(packed_binding(p->second)){slot.type=K::List;slot.initial={0,false,true,true};}
+            else if(!kind(p->second.type,slot.type)||!cell(p->second.v,slot.initial)||!accepts(slot.type,slot.initial))break;
             if(slots.size()>=128)break;
             size_t id=slots.size();slots.push_back(slot);external_names[name]=id;return id;
         }
@@ -116,7 +127,7 @@ struct GenericFlow {
             case O::Load:{auto slot=lookup(i.t);auto z=emit(F::Load,&i);code[z].arg=slot;break;}
             case O::Declare:{auto slot=declare_local(i);auto z=emit(F::Store,&i);code[z].arg=slot;break;}
             case O::Store:case O::CompoundName:{
-                auto slot=lookup(i.t);if(bad||slots[slot].constant){bad=true;break;}
+                auto slot=lookup(i.t);if(bad||slots[slot].constant||slots[slot].type==K::List){bad=true;break;}
                 auto z=emit(i.op==O::Store?F::Store:F::Compound,&i);code[z].arg=slot;code[z].scalar=i.scalar;break;
             }
             case O::Binary:{auto z=emit(F::Binary,&i);code[z].scalar=i.scalar;break;}
@@ -143,6 +154,15 @@ struct GenericFlow {
                 for(auto z:ends)code[z].arg=code.size();break;
             }
             case O::For:case O::While:if(inlining)bad=true;else loop(i,false);break;
+            case O::GetIndex:case O::SetIndex:
+                if(inlining)bad=true;else emit(i.op==O::GetIndex?F::ListGet:F::ListSet,&i);break;
+            case O::Call:{
+                if(inlining||!i.site||!packed_member(*i.site)){bad=true;break;}
+                emit(F::Nop,&i);lower(i.site->receiver);
+                for(const auto& arg:i.site->args)lower(arg.code);
+                emit(i.site->name=="len"?F::ListLen:i.site->name=="pop"?F::ListPop:F::ListAppend,&i,false);
+                break;
+            }
             case O::CallNamedDirect:inline_call(i);break;
             case O::Signal:{
                 if(i.t=="return"&&i.count<=1){
@@ -219,14 +239,17 @@ struct GenericFlow {
                 auto it=q->data.find(name);if(it!=q->data.end()){found=&it->second;break;}
             }
             auto& slot=slots[index];K t;Cell value;
-            if(!found||found->constant!=slot.constant||!kind(found->type,t)||t!=slot.type||
-               !cell(found->v,value)||!accepts(t,value)){unbind();return false;}
+            if(!found||found->constant!=slot.constant){unbind();return false;}
+            if(slot.type==K::List){
+                if(!packed_binding(*found)){unbind();return false;}
+                value={0,false,true,true};
+            }else if(!kind(found->type,t)||t!=slot.type||!cell(found->v,value)||!accepts(t,value)){unbind();return false;}
             slot.external=found;slot.initial=value;
         }
         return true;
     }
     static bool binary(B op,const Cell& a,const Cell& b,Cell& result){
-        if(!a.valid||!b.valid)return false;
+        if(!scalar(a)||!scalar(b))return false;
         if(op>=B::Eq&&op<=B::Ge){
             if(a.boolean!=b.boolean||(a.boolean&&op!=B::Eq&&op!=B::Ne))return false;
             result={op==B::Eq?a.n==b.n:op==B::Ne?a.n!=b.n:op==B::Lt?a.n<b.n:op==B::Le?a.n<=b.n:op==B::Gt?a.n>b.n:a.n>=b.n,true,true};return true;
@@ -238,8 +261,31 @@ struct GenericFlow {
         if(bad||slots.size()>128||code.size()>2048||(!call_targets.empty()&&call_depth>=512))return false;
         std::array<Cell,128> registers{},stack{};
         std::array<const lvm::Instruction*,128> written{};
-        for(size_t j=0;j<slots.size();++j)registers[j]=slots[j].initial;
+        struct ShadowList{CLVSNativeIntListStorage* actual;CLVSIntBuffer values;bool changed=false;};
+        vector<ShadowList> lists;size_t items=0;
+        // Bound additional shadow storage; packed values detach only on mutation.
+        constexpr size_t limit=1u<<20;
         size_t sp=0,pc=0;uint64_t instructions=0,nested_loops=0;int last_line=0;bool returned=false;Cell return_value;
+        try{
+        for(size_t j=0;j<slots.size();++j){
+            registers[j]=slots[j].initial;if(slots[j].type!=K::List)continue;
+            if(call_depth>=512||!slots[j].external||!packed_binding(*slots[j].external))return false;
+            auto actual=clvs_native_list(slots[j].external->v);
+            size_t id=0;for(;id<lists.size();++id)if(lists[id].actual==actual)break;
+            if(id==lists.size()){
+                auto n=actual->native_values.size();if(n>limit-items)return false;items+=n;
+                lists.push_back({actual,actual->native_values,false});
+            }
+            registers[j].n=static_cast<int64_t>(id);
+        }
+        auto list=[&](Cell c)->ShadowList*{
+            return c.valid&&c.list&&c.n>=0&&static_cast<uint64_t>(c.n)<lists.size()?&lists[static_cast<size_t>(c.n)]:nullptr;
+        };
+        auto index=[](const ShadowList& l,Cell k,size_t& pos){
+            if(!scalar(k)||k.boolean)return false;
+            auto n=l.values.size();if(k.n<0)k.n+=static_cast<int64_t>(n);
+            if(k.n<0||static_cast<uint64_t>(k.n)>=n)return false;pos=static_cast<size_t>(k.n);return true;
+        };
         while(pc<code.size()){
             const auto& i=code[pc++];instructions+=i.weight;
             if(i.line)last_line=i.line;
@@ -257,14 +303,14 @@ struct GenericFlow {
                 if(sp<2)return false;auto b=stack[--sp];auto a=stack[sp-1];Cell out;if(!binary(i.scalar,a,b,out))return false;
                 stack[sp-1]=out;break;
             }
-            case F::Neg:if(!sp||stack[sp-1].boolean||stack[sp-1].n==INT64_MIN)return false;stack[sp-1].n=-stack[sp-1].n;break;
-            case F::BitNot:if(!sp||stack[sp-1].boolean)return false;stack[sp-1].n=~stack[sp-1].n;break;
-            case F::Plus:if(!sp)return false;break;
-            case F::Truth:case F::Not:if(!sp)return false;stack[sp-1]={i.op==F::Truth?stack[sp-1].n!=0:stack[sp-1].n==0,true,true};break;
+            case F::Neg:if(!sp||!scalar(stack[sp-1])||stack[sp-1].boolean||stack[sp-1].n==INT64_MIN)return false;stack[sp-1].n=-stack[sp-1].n;break;
+            case F::BitNot:if(!sp||!scalar(stack[sp-1])||stack[sp-1].boolean)return false;stack[sp-1].n=~stack[sp-1].n;break;
+            case F::Plus:if(!sp||!scalar(stack[sp-1]))return false;break;
+            case F::Truth:case F::Not:if(!sp||!scalar(stack[sp-1]))return false;stack[sp-1]={i.op==F::Truth?stack[sp-1].n!=0:stack[sp-1].n==0,true,true};break;
             case F::Pop:if(!sp)return false;--sp;break;
             case F::Jump:pc=i.arg;break;
-            case F::FalseKeep:case F::TrueKeep:if(!sp)return false;if((stack[sp-1].n!=0)==(i.op==F::TrueKeep))pc=i.arg;break;
-            case F::FalsePop:if(!sp)return false;if(stack[--sp].n==0)pc=i.arg;break;
+            case F::FalseKeep:case F::TrueKeep:if(!sp||!scalar(stack[sp-1]))return false;if((stack[sp-1].n!=0)==(i.op==F::TrueKeep))pc=i.arg;break;
+            case F::FalsePop:if(!sp||!scalar(stack[sp-1]))return false;if(stack[--sp].n==0)pc=i.arg;break;
             case F::BinaryPair:{
                 if(sp==stack.size())return false;Cell out;if(!binary(i.scalar,read(i.lhs),read(i.rhs),out))return false;
                 stack[sp++]=out;break;
@@ -278,17 +324,40 @@ struct GenericFlow {
                 if(i.op==F::CompoundOperand){Cell out;if(!binary(i.scalar,dest,rhs,out))return false;rhs=out;}
                 if(!accepts(slots[i.arg].type,rhs))return false;dest=rhs;written[i.arg]=i.source;break;
             }
-            case F::TruthFalseKeep:case F::TruthTrueKeep:if(!sp)return false;stack[sp-1]={stack[sp-1].n!=0,true,true};if((stack[sp-1].n!=0)==(i.op==F::TruthTrueKeep))pc=i.arg;break;
-            case F::TruthFalsePop:if(!sp)return false;if(stack[--sp].n==0)pc=i.arg;break;
+            case F::TruthFalseKeep:case F::TruthTrueKeep:if(!sp||!scalar(stack[sp-1]))return false;stack[sp-1]={stack[sp-1].n!=0,true,true};if((stack[sp-1].n!=0)==(i.op==F::TruthTrueKeep))pc=i.arg;break;
+            case F::TruthFalsePop:if(!sp||!scalar(stack[sp-1]))return false;if(stack[--sp].n==0)pc=i.arg;break;
             case F::CheckResult:if(!sp||!accepts(static_cast<K>(i.arg),stack[sp-1]))return false;break;
             case F::Fail:return false;
             case F::Return:
-                if(i.arg){if(!sp)return false;return_value=stack[--sp];if(!return_value.valid)return false;}
+                if(i.arg){if(!sp)return false;return_value=stack[--sp];if(!scalar(return_value))return false;}
                 returned=true;pc=code.size();break;
+            case F::ListGet:{
+                if(sp<2)return false;auto k=stack[--sp];auto l=list(stack[sp-1]);size_t pos;
+                if(!l||!index(*l,k,pos))return false;stack[sp-1]={l->values.get(pos),false,true};break;
+            }
+            case F::ListSet:{
+                if(sp<3)return false;auto k=stack[--sp];auto l=list(stack[--sp]);auto v=stack[--sp];size_t pos;
+                if(!l||!scalar(v)||v.boolean||!index(*l,k,pos))return false;
+                l->values.set(pos,v.n);l->changed=true;break;
+            }
+            case F::ListLen:{
+                if(!sp)return false;auto l=list(stack[sp-1]);if(!l)return false;
+                stack[sp-1]={static_cast<int64_t>(l->values.size()),false,true};break;
+            }
+            case F::ListAppend:{
+                if(sp<2||items==limit)return false;auto v=stack[--sp];auto l=list(stack[sp-1]);
+                if(!l||!scalar(v)||v.boolean)return false;
+                l->values.push_back(v.n);l->changed=true;++items;stack[sp-1]={};break;
+            }
+            case F::ListPop:{
+                if(!sp)return false;auto l=list(stack[sp-1]);if(!l||l->values.empty())return false;
+                stack[sp-1]={l->values.pop_back(),false,true};l->changed=true;--items;break;
+            }
             case F::EnterLoop:++nested_loops;break;
             case F::Nop:break;
             }
         }
+        }catch(const std::bad_alloc&){return false;}catch(const Error&){return false;}
         if(sp||pc!=code.size())return false;
         // No user callback or resource observer ran while shadow state was
         // live. Only now materialize written external scalar bindings.
@@ -296,6 +365,7 @@ struct GenericFlow {
             auto c=registers[j];
             runtime.store_register(*written[j],*slots[j].external,c.boolean?RegisterValue::boolean(c.n!=0):RegisterValue::integer(c.n));
         }
+        for(auto& l:lists)if(l.changed)l.actual->native_values=std::move(l.values);
         runtime.lvm_instructions+=instructions;runtime.lvm_generic_loops+=nested_loops;
         if(last_line)runtime.line=last_line;
         if(returned)throw Jump{"return","",return_value.valid?(return_value.boolean?make_lumino_bool(return_value.n!=0):integer_small(return_value.n)):val()};
@@ -308,12 +378,17 @@ static bool generic_flow_shape(const lvm::P& p){
     for(const auto& i:p->ins){
         switch(i.op){
         case O::Const:case O::Load:case O::Store:case O::Unary:case O::Truth:case O::Jump:case O::JumpFalse:
-        case O::JumpTrue:case O::Pop:case O::Nop:case O::Declare:case O::IfBlock:case O::For:case O::While:case O::CallNamedDirect:break;
+        case O::JumpTrue:case O::Pop:case O::Nop:case O::Declare:case O::IfBlock:case O::For:case O::While:case O::CallNamedDirect:
+        case O::GetIndex:case O::SetIndex:break;
+        case O::Call:
+            if(!i.site||!GenericFlow::packed_member(*i.site)||!generic_flow_shape(i.site->receiver))return false;
+            for(const auto& arg:i.site->args)if(!generic_flow_shape(arg.code))return false;
+            break;
         case O::CompoundName:case O::Binary:if(i.scalar==B::Other||i.scalar==B::Div)return false;break;
         case O::Signal:if(i.t=="return"){if(i.count>1)return false;}else if(i.count||(i.t!="break"&&i.t!="continue"))return false;break;
         default:return false;
         }
-        if(i.fn||i.site)return false;
+        if(i.fn||(i.site&&i.op!=O::Call))return false;
         for(auto& child:i.blocks)if(!generic_flow_shape(child))return false;
     }p->flow_shape=1;return true;
 }

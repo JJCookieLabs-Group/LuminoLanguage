@@ -538,7 +538,12 @@ V execute_local(const V& f,std::span<const V> args){
             else{C mod,z;z.put_int(0);local_binary(mod,B::Mod,x,y);zero=local_compare(B::Eq,mod,z);}
             if(zero!=(i.binary==B::Eq))pc=i.jump;break;}
         case O::List:{
-            auto& site=code.sites[i.a];A values;values.reserve(site.args.size());for(auto j:site.args)values.push_back(r[j].box());
+            auto& site=code.sites[i.a];
+            if(clvs_hash_enabled()&&all_of(site.args.begin(),site.args.end(),[&](auto j){return r[j].kind==K::Int;})){
+                vector<int64_t> values;values.reserve(site.args.size());for(auto j:site.args)values.push_back(r[j].integer);
+                r[i.d].put(gc_make<LVSCompactIntList>(std::move(values)));break;
+            }
+            A values;values.reserve(site.args.size());for(auto j:site.args)values.push_back(r[j].box());
             r[i.d].put(clvs_runtime_sequence(std::move(values),"lst"));break;}
         case O::Dict:{
             auto& site=code.sites[i.a];auto dst=val("dct");
@@ -695,6 +700,27 @@ V execute_local(const V& f,std::span<const V> args){
                 count+=found==positive;j=k;
             }
             C delta;delta.put(integer(count));local_binary(r[i.d],B::Add,r[i.d],delta);++local_loops;break;}
+        case O::WeightedCount:{
+            const auto& table=code.weighted_chars[i.b];auto owner=r[i.a].box();const auto& input=owner->sread();
+            auto& total=r[i.d];bool small=total.kind==K::Int;int64_t acc=total.integer;
+            for(size_t j=0;j<input.size();){
+                size_t k=j+1;while(k<input.size()&&(static_cast<unsigned char>(input[k])&0xc0)==0x80)++k;
+                auto step=table.other;
+                if(k==j+1)step=table.ascii[static_cast<unsigned char>(input[j])];
+                else{auto key=std::string_view(input).substr(j,k-j);for(const auto& item:table.multi)if(item.first==key){step=item.second;break;}}
+                // A zero default means no update on unmatched characters.
+                if(step){
+#if defined(__GNUC__) || defined(__clang__)
+                    if(small){int64_t next;if(!__builtin_add_overflow(acc,step,&next)){acc=next;j=k;continue;}total.put_int(acc);small=false;}
+#endif
+                    C delta;delta.put_int(step);local_binary(total,B::Add,total,delta);
+                }
+                j=k;
+            }
+#if defined(__GNUC__) || defined(__clang__)
+            if(small)total.put_int(acc);
+#endif
+            ++local_loops;++native_loops;break;}
         case O::Stride:local_stride(code.strides[i.d],r.data());++local_loops;++native_loops;break;
         case O::LoopStart:++local_loops;break;
         case O::Nop:break;
