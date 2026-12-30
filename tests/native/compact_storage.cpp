@@ -91,6 +91,17 @@ int main(){
     require(np&&cp2&&np->native_values.data==cp2->native_values.data);
     np->native_values.push_back(INT64_MAX);
     require(cp2->native_values.size()==2&&np->native_values.size()==3);
+    // Large list operators and COW append must not materialize boxes or
+    // allocate a transient full duplicate before growing.
+    CLVSIntBuffer seven({7});auto repeated=seven.repeated(1000000);
+    require(std::holds_alternative<CLVSIntBuffer::Run>(*repeated.data)&&repeated.size()==1000000&&repeated.get(999999)==7);
+    auto joined=repeated.joined(seven);require(joined.size()==1000001&&joined.get(1000000)==7&&std::holds_alternative<CLVSIntBuffer::Run>(*joined.data));
+    joined.set(0,8);require(repeated.get(0)==7&&seven.get(0)==7&&joined.get(0)==8);
+    auto append_snapshot=snapshot;append_snapshot.push_back(31);auto narrow_storage=std::get_if<CLVSIntBuffer::Narrow>(append_snapshot.data.get());
+    require(narrow_storage&&append_snapshot.size()==200001&&narrow_storage->capacity()<=225001&&snapshot.size()==200000);
+    auto promoted=snapshot;promoted.push_back(INT64_MAX);require(promoted.get(200000)==INT64_MAX&&snapshot.size()==200000&&std::holds_alternative<CLVSIntBuffer::Wide>(*promoted.data));
+    while(!append_snapshot.empty())append_snapshot.pop_back();require(std::holds_alternative<CLVSIntBuffer::Run>(*append_snapshot.data)&&snapshot.size()==200000);
+
     auto& materialized=narrow->a();require(materialized[2]->i()==INT64_MAX&&cp2->packed);
     // Immutable string storage is shared; legacy references and internal
     // appends detach, even if an old mutable reference is retained.
