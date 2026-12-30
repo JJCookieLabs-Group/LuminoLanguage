@@ -34,13 +34,14 @@ jobs:
           python3 tests/native/test_ponytail_flow.py baseline-build/lumino build/lumino
           python3 tests/native/test_ram_packed.py build/lumino baseline-build/lumino
           python3 tests/benchmarks/collections-264/compare.py baseline-build/lumino build/lumino ram-perf-linux.json 5
+          set -o pipefail
           python3 tests/benchmarks/collections-264/profile_working_set.py baseline-build/lumino build/lumino | tee ram-profile-linux.txt
           cc -O2 tests/benchmarks/collections-264/ram_probe.c -o build/ram-probe
           LUMINO_RAM_PROBE="$PWD/build/ram-probe" python3 tests/benchmarks/collections-264/measure_ram.py baseline-build/lumino build/lumino ram-linux.json
       - run: cmake --install build --prefix dist
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-2.6.4-r7-ram6-static-stl-nojit-linux-x64
+          name: Lumino-2.6.4-r7-ram6-size-nojit-linux-x64
           path: |
             dist/
             ram-perf-linux.json
@@ -88,6 +89,7 @@ jobs:
           cmake -S baseline -B baseline-build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build baseline-build --target lumino --parallel 1
           size baseline-build/lumino.exe
+          set -o pipefail
           python tests/benchmarks/collections-264/profile_working_set.py baseline-build/lumino.exe build/lumino.exe | tee ram-profile-windows.txt
           python tests/native/test_collection_vm.py build/lumino.exe baseline-build/lumino.exe
           python tests/native/test_ponytail_vm.py build/lumino.exe baseline-build/lumino.exe
@@ -98,7 +100,7 @@ jobs:
           cmake --install build --prefix dist
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-2.6.4-r7-ram6-static-stl-nojit-windows-x64
+          name: Lumino-2.6.4-r7-ram6-size-nojit-windows-x64
           path: |
             dist/
             ram-perf-windows.json
