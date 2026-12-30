@@ -23,10 +23,10 @@ jobs:
           python3 tests/native/test_local_general_perf.py build/lumino
           python3 tests/native/test_lmc.py build/lumino
           python3 tests/native/test_internal_lmc.py build/lumino
-      - name: Compare exact R3 runtime
+      - name: Compare exact R4 runtime
         run: |
-          git fetch --depth 1 origin 5374573c6172fc90ee5834db1be975be9be21693
-          git worktree add --detach baseline 5374573c6172fc90ee5834db1be975be9be21693
+          git fetch --depth 1 origin 15c82682574fbb3b2217d704cfbd47a1231d44a2
+          git worktree add --detach baseline 15c82682574fbb3b2217d704cfbd47a1231d44a2
           cmake -S baseline -B baseline-build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build baseline-build --target lumino --parallel 1
           python3 tests/native/test_collection_vm.py build/lumino baseline-build/lumino
@@ -39,14 +39,14 @@ jobs:
       - run: cmake --install build --prefix dist
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-2.6.4-r7-ram6-nojit-linux-x64
+          name: Lumino-2.6.4-r7-ram6-lto-nojit-linux-x64
           path: |
             dist/
             ram-perf-linux.json
             ram-linux.json
           include-hidden-files: true
           if-no-files-found: error
-      - name: Require preserved R3 memory/performance; report 6 MiB target
+      - name: Require preserved R4 memory/performance; report 6 MiB target
         run: python3 tests/benchmarks/collections-264/verify_ram6.py ram-perf-linux.json ram-linux.json
   Windows:
     runs-on: windows-latest
@@ -77,13 +77,15 @@ jobs:
           python tests/native/test_internal_lmc.py build/lumino.exe
           python tests/native/test_code_extension.py build/lumino.exe
           objdump -p build/lumino.exe | grep "DLL Name:"
-      - name: Compare exact R3 runtime
+          size build/lumino.exe
+      - name: Compare exact R4 runtime
         shell: msys2 {0}
         run: |
-          git fetch --depth 1 origin 5374573c6172fc90ee5834db1be975be9be21693
-          git worktree add --detach baseline 5374573c6172fc90ee5834db1be975be9be21693
+          git fetch --depth 1 origin 15c82682574fbb3b2217d704cfbd47a1231d44a2
+          git worktree add --detach baseline 15c82682574fbb3b2217d704cfbd47a1231d44a2
           cmake -S baseline -B baseline-build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build baseline-build --target lumino --parallel 1
+          size baseline-build/lumino.exe
           python tests/native/test_collection_vm.py build/lumino.exe baseline-build/lumino.exe
           python tests/native/test_ponytail_vm.py build/lumino.exe baseline-build/lumino.exe
           python tests/native/test_ponytail_flow.py baseline-build/lumino.exe build/lumino.exe
@@ -93,13 +95,13 @@ jobs:
           cmake --install build --prefix dist
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-2.6.4-r7-ram6-nojit-windows-x64
+          name: Lumino-2.6.4-r7-ram6-lto-nojit-windows-x64
           path: |
             dist/
             ram-perf-windows.json
             ram-windows.json
           include-hidden-files: true
           if-no-files-found: error
-      - name: Require preserved R3 memory/performance; report 6 MiB target
+      - name: Require preserved R4 memory/performance; report 6 MiB target
         shell: msys2 {0}
         run: python tests/benchmarks/collections-264/verify_ram6.py ram-perf-windows.json ram-windows.json

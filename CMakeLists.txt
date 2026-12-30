@@ -16,6 +16,11 @@ if(LUMINO_COMPACT_BUILD AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_compile_options(lumino PRIVATE $<$<CONFIG:Release>:-flto=auto>)
     target_link_options(lumino PRIVATE $<$<CONFIG:Release>:-flto=auto>)
+  elseif(MINGW)
+    # Whole-program optimization of the CLI only, retaining the shared C++
+    # runtime and the native plugin ABI. Limit LTO's build-time memory.
+    target_compile_options(lumino PRIVATE $<$<CONFIG:Release>:-flto=1>)
+    target_link_options(lumino PRIVATE $<$<CONFIG:Release>:-flto=1>)
   endif()
   target_link_options(lumino PRIVATE -Wl,--gc-sections)
 endif()
