@@ -85,7 +85,7 @@ try {
         Copy-Item -LiteralPath $OfflineSha256 -Destination $shaFile
     } else {
         # Use the versioned release; the archive and checksum belong to 2.6.4.
-        $base = 'https://github.com/JJCookieLabs-Group/LuminoLanguage/releases/download/v2.6.4'
+        $base = 'https://github.com/JJCookieLabs-Group/LuminoLanguage/releases/download/v2.6.4-r7'
         Invoke-WebRequest -UseBasicParsing -Uri "$base/lumino-runtime-windows-x64.zip" -OutFile $zip
         Invoke-WebRequest -UseBasicParsing -Uri "$base/lumino-runtime-windows-x64.zip.sha256" -OutFile $shaFile
     }
