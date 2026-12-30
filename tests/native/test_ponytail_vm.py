@@ -45,6 +45,14 @@ assert(fallback(3)==20 AND fallback(3,4)==8 AND compare_big(9223372036854775807)
 assert(logical(0) AND NOT logical(-2) AND logical("") AND NOT logical("é"))
 assert(logical([]) AND NOT logical([1]) AND logical({}) AND NOT logical({1:2}))
 assert(logical(VOID) AND NOT logical(TRUE))
+assert(1==1.0 AND NOT (9007199254740993==9007199254740992.0))
+assert([1,9223372036854775808]==[1.0,9223372036854775808])
+assert({1:[2,3]}=={1.0:[2.0,3.0]} AND NOT ([1,2]==(1,2)))
+list cycle1:(any)=[]
+list cycle2:(any)=[]
+cycle1.append(cycle1)
+cycle2.append(cycle2)
+assert(cycle1==cycle2)
 var before:(int)=9223372036854775806
 var result:(int)=before
 result=store(result)

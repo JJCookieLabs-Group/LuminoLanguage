@@ -165,6 +165,22 @@ struct ComparePairLess{
 using ComparedPairs=set<ComparePair,ComparePairLess>;
 inline bool equal(V a,V b);
 inline bool comparison_structural(const V& v){auto k=v->type_id;return k==LVSId::List||k==LVSId::Tuple||k==LVSId::Set||k==LVSId::Dict||k==LVSId::Bytes;}
+// Type IDs are the common dispatch for scalar and graph equality.
+inline bool equal_atom(const V& a,const V& b){
+    auto x=a->type_id,y=b->type_id;
+    if(a->is_integer()&&b->is_integer())
+        return x==LVSId::SmallInt&&y==LVSId::SmallInt?a->small_value()==b->small_value():a->i()==b->i();
+    if(x!=y){
+        if(a->is_integer()&&y==LVSId::Float)return compare_int_float(a,b->d())==0;
+        if(x==LVSId::Float&&b->is_integer())return compare_int_float(b,a->d())==0;
+        return false;
+    }
+    switch(x){
+    case LVSId::Void:return true;case LVSId::Float:return a->d()==b->d();
+    case LVSId::Bool:return a->b()==b->b();case LVSId::String:return a->sread()==b->sread();
+    case LVSId::Complex:return a->z()==b->z();default:return a==b;
+    }
+}
 // Ordered values are compared using an explicit work list, not C++ recursion.
 // Unordered key matching inherits the ancestor pairs and uses independent branches.
 inline bool equal_graph(V a,V b,ComparedPairs seen,unsigned unordered_depth=0){
@@ -172,25 +188,19 @@ inline bool equal_graph(V a,V b,ComparedPairs seen,unsigned unordered_depth=0){
     vector<pair<V,V>> todo;todo.emplace_back(std::move(a),std::move(b));
     while(!todo.empty()){
         auto [x,y]=std::move(todo.back());todo.pop_back();require_comparable(x);require_comparable(y);
-        auto k=x->k();
-        if(k!=y->k()){if(!(numeric(x)&&numeric(y)&&(x->is_integer()?compare_int_float(x,y->d()):compare_int_float(y,x->d()))==0))return false;continue;}
-        bool structural=k=="lst"||k=="tuple"||k=="bytes"||k=="set"||k=="dct";
-        if(x==y&&!structural)continue;
-        if(x->is_integer()){if(x->type_id==LVSId::SmallInt&&y->type_id==LVSId::SmallInt){if(x->small_value()!=y->small_value())return false;}else if(x->i()!=y->i())return false;continue;}
-        if(k=="float"){if(x->d()!=y->d())return false;continue;}
-        if(k=="bool"){if(x->b()!=y->b())return false;continue;}
-        if(k=="string"){if(x->sread()!=y->sread())return false;continue;}
-        if(k=="void")continue;
-        if(k=="complex"){if(x->z()!=y->z())return false;continue;}
-        if(!structural)return false;
+        auto k=x->type_id;
+        if(k!=y->type_id||!comparison_structural(x)){
+            if(!equal_atom(x,y))return false;
+            continue;
+        }
         if(!seen.emplace(x.get(),y.get()).second)continue;
-        if(k=="bytes"){
+        if(k==LVSId::Bytes){
             if(auto a=clvs_native_bytes(x))if(auto b=clvs_native_bytes(y)){if(*a!=*b)return false;continue;}
         }
-        if(k=="lst"||k=="tuple"||k=="bytes"){
+        if(k==LVSId::List||k==LVSId::Tuple||k==LVSId::Bytes){
             auto xv=clvs_sequence(x),yv=clvs_sequence(y);if(xv.size()!=yv.size())return false;
             for(size_t j=xv.size();j>0;--j)todo.emplace_back(xv[j-1],yv[j-1]);
-        }else if(k=="set"){
+        }else if(k==LVSId::Set){
             auto& xa=x->a();auto& ya=y->a();if(xa.size()!=ya.size())return false;
             if(x==y){for(auto& i:xa)todo.emplace_back(i,i);continue;}
             vector<bool> used(ya.size());
@@ -205,15 +215,10 @@ inline bool equal_graph(V a,V b,ComparedPairs seen,unsigned unordered_depth=0){
 }
 inline bool equal(V a,V b){
     require_comparable(a);require_comparable(b);
-    // Keep hot scalar comparisons allocation-free.
-    auto k=a->k();if(k!=b->k())return numeric(a)&&numeric(b)&&(a->is_integer()?compare_int_float(a,b->d()):compare_int_float(b,a->d()))==0;
-    if(a->is_integer())return a->type_id==LVSId::SmallInt&&b->type_id==LVSId::SmallInt?a->small_value()==b->small_value():a->i()==b->i();
-    if(k=="float")return a->d()==b->d();if(k=="bool")return a->b()==b->b();if(k=="string")return a->sread()==b->sread();if(k=="complex")return a->z()==b->z();
-    if(k=="void")return true;
-    if(k=="lst"||k=="tuple"||k=="set"||k=="dct"||k=="bytes")return equal_graph(std::move(a),std::move(b),{});
-    return a==b;
+    if(a->type_id==b->type_id&&comparison_structural(a))return equal_graph(std::move(a),std::move(b),{});
+    return equal_atom(a,b);
 }
-bool lessv(V a,V b){require_comparable(a);require_comparable(b);if(a->is_integer()&&b->is_integer()){if(a->type_id==LVSId::SmallInt&&b->type_id==LVSId::SmallInt)return a->small_value()<b->small_value();return a->i()<b->i();}if(numeric(a)&&numeric(b)){if(a->is_integer())return compare_int_float(a,b->d())<0;if(b->is_integer())return compare_int_float(b,a->d())>0;return a->d()<b->d();}if(a->k()=="string"&&b->k()=="string")return a->sread()<b->sread();throw Error("incomparable types");}
+bool lessv(V a,V b){require_comparable(a);require_comparable(b);if(a->is_integer()&&b->is_integer()){if(a->type_id==LVSId::SmallInt&&b->type_id==LVSId::SmallInt)return a->small_value()<b->small_value();return a->i()<b->i();}if(numeric(a)&&numeric(b)){if(a->is_integer())return compare_int_float(a,b->d())<0;if(b->is_integer())return compare_int_float(b,a->d())>0;return a->d()<b->d();}if(a->type_id==LVSId::String&&b->type_id==LVSId::String)return a->sread()<b->sread();throw Error("incomparable types");}
 A tupleargs(V v){if(v->k()!="tuple")throw Error("function arguments must be a tuple; use () or (value,)");return clvs_sequence(v).copy();}
 inline size_t string_group_count(const string& s){
     if(s.empty())return 0;
@@ -229,10 +234,7 @@ inline bool dict_snapshot_keys(){
     static const bool enabled=[](){auto e=std::getenv("LUMINO_MUTABLE_KEYS");return !e||string(e)!="1";}();
     return enabled;
 }
-inline bool structural_key(const V& v){
-    return v->type_id==LVSId::List||v->type_id==LVSId::Tuple||v->type_id==LVSId::Set||
-           v->type_id==LVSId::Dict||v->type_id==LVSId::Bytes;
-}
+inline bool structural_key(const V& v){return comparison_structural(v);}
 struct KeySnapshot{
     unordered_map<const Value*,V> memo;set<const Value*> active;
     V copy(const V& v,size_t depth=0){
@@ -261,7 +263,22 @@ inline V snapshot_dict_key(const V& v){
     return dict_snapshot_keys()&&structural_key(v)?KeySnapshot().copy(v):v;
 }
 inline CLVSPackedIntTable* clvs_packed_dict(const V& v);
-A iterable(V v){if(v->k()=="lst"||v->k()=="set"||v->k()=="tuple"||v->k()=="bytes")return clvs_sequence(v).copy();A a;if(v->k()=="dct"){if(auto p=clvs_packed_dict(v)){a.reserve(p->count());p->visit_ordered([&](int64_t key,int64_t){a.push_back(integer_small(key));});return a;}for(auto&x:v->dict())a.push_back(snapshot_dict_key(x.first));return a;}if(v->k()=="string"){for(size_t i=0;i<v->sread().size();){size_t j=i+1;while(j<v->sread().size()&&((unsigned char)v->sread()[j]&0xc0)==0x80)j++;a.push_back(text(v->sread().substr(i,j-i)));i=j;}return a;}throw Error("not iterable");}
+A iterable(V v){
+    A a;
+    switch(v->type_id){
+    case LVSId::List:case LVSId::Set:case LVSId::Tuple:case LVSId::Bytes:return clvs_sequence(v).copy();
+    case LVSId::Dict:
+        if(auto p=clvs_packed_dict(v)){a.reserve(p->count());p->visit_ordered([&](int64_t key,int64_t){a.push_back(integer_small(key));});}
+        else for(auto& x:v->dict())a.push_back(snapshot_dict_key(x.first));
+        return a;
+    case LVSId::String:{
+        const auto& input=v->sread();
+        for(size_t i=0;i<input.size();){size_t j=i+1;while(j<input.size()&&(static_cast<unsigned char>(input[j])&0xc0)==0x80)++j;a.push_back(text(input.substr(i,j-i)));i=j;}
+        return a;
+    }
+    default:throw Error("not iterable");
+    }
+}
 // Ordered vectors remain the canonical collection representation. Only stable
 // scalar keys are indexed; mutable/composite keys retain the legacy scan.
 // The old SDK exposes mutable references (including to scalar payloads).
@@ -504,6 +521,7 @@ inline void clvs_set_add(const V& v,V key){
 // Exact numeric equality with a byte, including integral floats. NCV
 // checking remains the caller's responsibility.
 inline int byte_query(const V& v){
+    if(v->type_id==LVSId::SmallInt){auto n=v->small_value();return n>=0&&n<=255?static_cast<int>(n):-1;}
     if(v->is_integer()){auto n=v->i();if(n>=0&&n<=255)return n.convert_to<int>();}
     else if(v->type_id==LVSId::Float){double n=v->d();if(n>=0&&n<=255&&std::trunc(n)==n)return static_cast<int>(n);}
     return -1;
@@ -624,11 +642,20 @@ inline size_t gc_collect(){
 inline void gc_maybe(){if(lvs_gc_enabled&&lvs_gc_debt>=lvs_gc_threshold)gc_collect();}
 inline void gc_disable_for_native(){lvs_gc_enabled=false;lvs_gc_values.clear();lvs_gc_scopes.clear();lvs_gc_debt=0;}
 bool has(const vector<string>& a,const string& x){return find(a.begin(),a.end(),x)!=a.end();}string dtype(const vector<string>& a){for(auto&t:a)if(t!="const"&&t!="tmp"&&t!="global")return t;return "any";} string typenamev(V v){if(v->k()=="instance")return v->sread();if(v->k()=="web_element"||v->k()=="native"||v->k()=="function"||v->k()=="class"||v->k()=="enumval"||v->k()=="module")return "any";return v->k();}
+inline bool lvs_accepts_simple(const V& v,const string& type){
+    if(type=="any")return true;
+    switch(v->type_id){
+    case LVSId::Unset:return true;
+    case LVSId::SmallInt:case LVSId::BigInt:return type=="int";
+    case LVSId::Float:return type=="float";case LVSId::Bool:return type=="bool";
+    case LVSId::String:return type=="string"||type=="str";default:return false;
+    }
+}
 V check(V v,string t){
+    if(lvs_accepts_simple(v,t))return v;
     auto sep=t.find(':');
     if(sep!=string::npos){
         string kind=t.substr(0,sep),element=t.substr(sep+1);
-        if(v->k()=="unset")return v;
         if(v->k()!=kind)throw Error("expected "+kind+", got "+v->k());
         if(element=="int"&&(kind=="lst"||kind=="tuple")&&clvs_hash_enabled()){
             auto lt=dynamic_cast<LVSTypedList*>(v.get());auto tt=dynamic_cast<LVSTypedTuple*>(v.get());
@@ -663,7 +690,7 @@ V check(V v,string t){
             if(kind=="set")clvs_set_add(result,checked);else result->a().push_back(checked);
         }
         return result;
-    }if(t=="VOID")t="void";if(t=="str")t="string";if(v->k()=="unset"||t=="any")return v;if(t=="float"&&v->k()=="int")return num(real(v));if(t=="byte"&&v->k()=="int"&&v->i()>=0&&v->i()<=255)return v;if(t=="char"&&v->k()=="string"&&string_group_count(v->sread())==1)return v;if(v->k()=="instance"){for(auto c=v->parent();c;c=c->parent())if(c->sread()==t)return v;}if(t==v->k())return v;throw Error("expected "+t+", got "+v->k());}
+    }if(t=="VOID")t="void";if(t=="str")t="string";if(t=="float"&&v->is_integer())return num(real(v));if(t=="byte"&&v->k()=="int"&&v->i()>=0&&v->i()<=255)return v;if(t=="char"&&v->k()=="string"&&string_group_count(v->sread())==1)return v;if(v->k()=="instance"){for(auto c=v->parent();c;c=c->parent())if(c->sread()==t)return v;}if(t==v->k())return v;throw Error("expected "+t+", got "+v->k());}
 inline V list_element(V list,V value){
     if(!list)return value;
     if(list->type_id==LVSId::List){

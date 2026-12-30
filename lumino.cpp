@@ -1480,9 +1480,7 @@ V register_execute(const lvm::P& p,const S& s,const V* locals,size_t count,bool 
     }
 }
 static V register_check(V v,const string& type){
-    if(type=="any"||(type=="int"&&v->is_integer())||
-       (type=="float"&&v->type_id==LVSId::Float)||(type=="bool"&&v->type_id==LVSId::Bool)||
-       ((type=="string"||type=="str")&&v->type_id==LVSId::String))return v;
+    if(lvs_accepts_simple(v,type))return v;
     return check(std::move(v),type);
 }
 bool can_register_call(const V& f,size_t count){

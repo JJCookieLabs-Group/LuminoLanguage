@@ -17,7 +17,7 @@ struct GenericFramePlan {
     struct Ins {K kind=K::Generic;const lvm::Instruction* source=nullptr;Ref ref;size_t arg=0;string tag;bool logical=true;};
     shared_ptr<lvm::Function> owner;
     vector<Ins> code;vector<Slot> slots;vector<map<string,size_t>> names;vector<Search> searches;vector<CountPlan> counts;
-    bool bad=false,collection=false,loops=false,unique_pipeline=false;
+    bool bad=false,loops=false,unique_pipeline=false;
     explicit GenericFramePlan(shared_ptr<lvm::Function> f):owner(std::move(f)){names.emplace_back();}
     static bool known(const string& type){
         string_view t=type;auto sep=t.find(':');if(sep!=string_view::npos)t=t.substr(sep+1);
@@ -80,7 +80,7 @@ struct GenericFramePlan {
            (ret.size()==2&&!operand(ret[0],search.return_value))){bad=true;names.pop_back();return;}
         search.guard=&c[2];search.update=&u[1];search.update_first=&u[0];search.ifblock=&body[0];search.arithmetic=pred.size()==5?&pred[2]:nullptr;
         search.predicate=&pred.back();search.pred_first=&pred.front();search.ret=&ret.front();search.pred_count=pred.size();search.ret_count=ret.size();
-        auto z=emit(K::Search,&i,false);code[z].arg=searches.size();searches.push_back(std::move(search));collection=true;
+        auto z=emit(K::Search,&i,false);code[z].arg=searches.size();searches.push_back(std::move(search));
         for(auto& [n,slot]:names.back()){auto clear=emit(K::Clear,nullptr,false);code[clear].arg=slot;}
         names.pop_back();
     }
@@ -96,7 +96,7 @@ struct GenericFramePlan {
            has(i.names,"const")||has(i.names,"tmp")||!known(dtype(i.names)))return false;
         CountPlan plan;plan.dest=lookup(action[1].t);plan.type=dtype(i.names);plan.update=&action[1];plan.ifblock=&block;plan.action_first=&action[0];plan.step=action[0].constant;plan.positive=pred[2].t=="in";
         if(!operand(pred[1],plan.target))return false;
-        collection=true;emit(K::EnterEach,&i);lower(i.blocks[0]);
+        emit(K::EnterEach,&i);lower(i.blocks[0]);
         auto z=emit(K::EachCount,&i,false);code[z].arg=counts.size();counts.push_back(std::move(plan));return true;
     }
     void lower(const lvm::P& p){
@@ -123,7 +123,7 @@ struct GenericFramePlan {
             case O::CallNamedDirect:{auto z=emit(K::DirectCall,&i);code[z].ref=lookup(i.t);code[z].arg=i.count;break;}
             case O::Call:{
                 if(!i.site||!member_allowed(*i.site)){bad=true;break;}
-                collection=true;emit(K::Count,&i);
+                emit(K::Count,&i);
                 lower(i.site->receiver);for(const auto& a:i.site->args)lower(a.code);
                 auto z=emit(K::MemberCall,&i,false);code[z].tag=i.site->name;code[z].arg=i.site->args.size();break;
             }
@@ -146,7 +146,7 @@ struct GenericFramePlan {
                    call.site->receiver->ins[0].op!=O::Load||call.site->receiver->ins[0].t==i.t||
                    call.site->args[0].code->ins[0].op!=O::Load||call.site->args[0].code->ins[0].t!=i.t||
                    has(i.names,"const")||has(i.names,"tmp")||!known(dtype(i.names))){bad=true;break;}
-                collection=true;emit(K::EnterEach,&i);
+                emit(K::EnterEach,&i);
                 lower(i.blocks[0]);auto z=emit(K::EachAppend,&i,false);
                 code[z].ref=lookup(call.site->receiver->ins[0].t);code[z].tag=dtype(i.names);break;
             }
@@ -531,8 +531,8 @@ std::array<V,128> generic_ascii_chars{};
         if(generic_frame_cache.size()>=32)generic_frame_cache.erase(generic_frame_cache.begin());
         generic_frame_cache.emplace(def.get(),plan);
     }
-    // Scalar frames with local declarations are also eligible in Generic mode.
-    // Optimized mode keeps its former selection, including typed loops.
-    if(plan->bad||(vm_enabled&&(!plan->collection||plan->loops)))return false;
+    // Pooled calls are already past the primary fast/typed dispatch.
+    // Never replace a typed loop with a Generic frame.
+    if(plan->bad||(vm_enabled&&plan->loops))return false;
     out=plan->execute(*this,f,args);return true;
 }
