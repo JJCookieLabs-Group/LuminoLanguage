@@ -618,6 +618,10 @@ inline void gc_clear_value(const V& v){
 inline size_t gc_collect(){
     if(!lvs_gc_enabled)return 0;
     struct Entry{V v;S s;size_t incoming=0;bool marked=false;};
+    // Expired weak references cannot contribute a graph node. Drop them before
+    // allocating the traversal scratch and release their shared control blocks.
+    auto prune=[](auto& registry){registry.erase(remove_if(registry.begin(),registry.end(),[](auto& w){return w.expired();}),registry.end());};
+    prune(lvs_gc_values);prune(lvs_gc_scopes);
     vector<Entry> live;live.reserve(lvs_gc_values.size()+lvs_gc_scopes.size());
     unordered_map<const void*,size_t> index;
     for(auto& w:lvs_gc_values)if(auto v=w.lock()){if(index.emplace(v.get(),live.size()).second)live.push_back({std::move(v),{}});}
@@ -636,7 +640,6 @@ inline size_t gc_collect(){
     size_t collected=0;
     for(auto& n:live)if(!n.marked){++collected;if(n.v)gc_clear_value(n.v);else{n.s->data.clear();n.s->parent().reset();n.s->resolver={};}}
     live.clear();
-    auto prune=[](auto& registry){registry.erase(remove_if(registry.begin(),registry.end(),[](auto& w){return w.expired();}),registry.end());};
     prune(lvs_gc_values);prune(lvs_gc_scopes);lvs_gc_debt=0;
     lvs_gc_threshold=max<size_t>(2048,lvs_gc_values.size()+lvs_gc_scopes.size());
     return collected;

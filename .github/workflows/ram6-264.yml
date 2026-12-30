@@ -41,7 +41,7 @@ jobs:
       - run: cmake --install build --prefix dist
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-2.6.4-r7-ram6-size-nojit-linux-x64
+          name: Lumino-2.6.4-r7-ram6-lazy-heap-nojit-linux-x64
           path: |
             dist/
             ram-perf-linux.json
@@ -100,7 +100,7 @@ jobs:
           cmake --install build --prefix dist
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-2.6.4-r7-ram6-size-nojit-windows-x64
+          name: Lumino-2.6.4-r7-ram6-lazy-heap-nojit-windows-x64
           path: |
             dist/
             ram-perf-windows.json
