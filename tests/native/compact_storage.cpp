@@ -101,6 +101,22 @@ int main(){
     require(narrow_storage&&append_snapshot.size()==200001&&narrow_storage->capacity()<=225001&&snapshot.size()==200000);
     auto promoted=snapshot;promoted.push_back(INT64_MAX);require(promoted.get(200000)==INT64_MAX&&snapshot.size()==200000&&std::holds_alternative<CLVSIntBuffer::Wide>(*promoted.data));
     while(!append_snapshot.empty())append_snapshot.pop_back();require(std::holds_alternative<CLVSIntBuffer::Run>(*append_snapshot.data)&&snapshot.size()==200000);
+    // Preflight rejects an unaffordable new allocation before detaching
+    // or altering the shared data (worker memory budgets remain enforced).
+    {
+        multitasks_impl::MemoryBudget budget;budget.limit=1024;
+        auto bounded=snapshot;bool failed=false;multitasks_impl::active_memory_budget=&budget;
+        try{bounded.push_back(13);}catch(const multitasks_impl::MemoryLimitExceeded&){failed=true;}
+        multitasks_impl::active_memory_budget=nullptr;
+        require(failed&&bounded.data==snapshot.data&&bounded.size()==200000);
+    }
+    {
+        multitasks_impl::MemoryBudget budget;budget.limit=1024;
+        bool failed=false;multitasks_impl::active_memory_budget=&budget;
+        try{snapshot.joined(snapshot);}catch(const multitasks_impl::MemoryLimitExceeded&){failed=true;}
+        multitasks_impl::active_memory_budget=nullptr;
+        require(failed&&snapshot.size()==200000);
+    }
 
     auto& materialized=narrow->a();require(materialized[2]->i()==INT64_MAX&&cp2->packed);
     // Immutable string storage is shared; legacy references and internal

@@ -274,7 +274,7 @@ struct CLVSIntBuffer {
             auto append_shared=[&](const auto& old,auto next){
                 const size_t n=old.size();
                 const size_t spare=n<16384?max<size_t>(1,n):n/8+1;
-                if(n==next.max_size())throw Error("list too large");
+                if(n>=next.max_size())throw Error("list too large");
                 const size_t capacity=n+min(spare,next.max_size()-n);
                 multitasks_impl::memory_preflight(capacity,sizeof(typename decltype(next)::value_type));
                 next.reserve(capacity);next.insert(next.end(),old.begin(),old.end());next.push_back(static_cast<typename decltype(next)::value_type>(v));
@@ -282,8 +282,8 @@ struct CLVSIntBuffer {
             };
             if(auto a=std::get_if<Narrow>(data.get())){if(fits(v))append_shared(*a,Narrow{});else append_shared(*a,Wide{});return;}
             if(auto a=std::get_if<Wide>(data.get())){append_shared(*a,Wide{});return;}
+            data=make_shared<Data>(*data);
         }
-        detach();
         if(auto r=std::get_if<Run>(data.get())){
             if(r->length==0){r->first=v;r->length=1;return;}
             if(r->length==1){Calc step=Calc(v)-r->first;if(fits64(step)){r->step=static_cast<int64_t>(step);r->length=2;return;}}
@@ -418,7 +418,7 @@ struct CLVSIntBuffer {
                 *result.data=Run{a->first,static_cast<int64_t>(step),n};return result;
             }
         }
-        auto fill=[&](auto out){out.reserve(n);append_values(out);other.append_values(out);*result.data=std::move(out);};
+        auto fill=[&](auto out){multitasks_impl::memory_preflight(n,sizeof(typename decltype(out)::value_type));out.reserve(n);append_values(out);other.append_values(out);*result.data=std::move(out);};
         if(narrow_values()&&other.narrow_values())fill(Narrow{});else fill(Wide{});
         return result;
     }
