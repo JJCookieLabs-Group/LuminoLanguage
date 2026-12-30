@@ -1,0 +1,11 @@
+CONST 20
+CONST 22
+CALL_NAMED_DIRECT add 2
+CALL println 1
+HALT
+
+add:
+    LOAD_LOCAL 0
+    LOAD_LOCAL 1
+    BINARY +
+    SIGNAL return

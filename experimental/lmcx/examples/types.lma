@@ -1,0 +1,12 @@
+CONST 1.5
+CONST 2
+BINARY *
+CALL println 1
+CONST TRUE
+UNARY NOT
+CALL println 1
+CONST "Hello, "
+CONST "World"
+FORMAT 2
+CALL println 1
+HALT

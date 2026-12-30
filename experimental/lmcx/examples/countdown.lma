@@ -1,0 +1,11 @@
+CONST 3
+STORE TOP I
+loop:
+    CALL println 1
+    LOAD I
+    CONST 1
+    BINARY -
+    STORE TOP I
+    JUMP_TRUE loop
+POP
+HALT

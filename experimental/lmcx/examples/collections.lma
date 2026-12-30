@@ -1,0 +1,22 @@
+CONST 10
+CONST 20
+CONST 30
+LIST 3
+STORE numbers
+POP
+LOAD numbers
+CONST 1
+GET_INDEX
+CALL println 1
+LOAD numbers
+CONST 0
+CONST 42
+SET_INDEX
+STORE numbers
+CALL println 1
+CONST "age"
+CONST 12
+DICT 1
+GET_ATTR age
+CALL println 1
+HALT

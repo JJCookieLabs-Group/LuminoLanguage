@@ -1,0 +1,5 @@
+addm //Console//
+Console.init()
+var x:(int)=42
+Console.println("Hello World!")
+Console.println(x+1)
