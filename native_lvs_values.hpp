@@ -267,7 +267,23 @@ struct CLVSIntBuffer {
         next.insert(next.end(),old.begin(),old.end());*data=std::move(next);
     }
     void push_back(int64_t v){
-        detach();
+        // A shared vector must detach, but copying its exact size and then
+        // growing by 2x briefly retains three buffers (original, copy, growth).
+        // Build the detached vector with append headroom in a single allocation.
+        if(!data.unique()){
+            auto append_shared=[&](const auto& old,auto next){
+                const size_t n=old.size();
+                const size_t spare=n<16384?max<size_t>(1,n):n/8+1;
+                if(n>=next.max_size())throw Error("list too large");
+                const size_t capacity=n+min(spare,next.max_size()-n);
+                multitasks_impl::memory_preflight(capacity,sizeof(typename decltype(next)::value_type));
+                next.reserve(capacity);next.insert(next.end(),old.begin(),old.end());next.push_back(static_cast<typename decltype(next)::value_type>(v));
+                data=make_shared<Data>(std::move(next));
+            };
+            if(auto a=std::get_if<Narrow>(data.get())){if(fits(v))append_shared(*a,Narrow{});else append_shared(*a,Wide{});return;}
+            if(auto a=std::get_if<Wide>(data.get())){append_shared(*a,Wide{});return;}
+            data=make_shared<Data>(*data);
+        }
         if(auto r=std::get_if<Run>(data.get())){
             if(r->length==0){r->first=v;r->length=1;return;}
             if(r->length==1){Calc step=Calc(v)-r->first;if(fits64(step)){r->step=static_cast<int64_t>(step);r->length=2;return;}}
@@ -329,7 +345,13 @@ struct CLVSIntBuffer {
         else {auto& w=std::get<Wide>(*data);std::reverse(w.begin(),w.end());}
     }
     void clear(){
-        if(!empty())data=make_shared<Data>(Run{});
+        if(!std::holds_alternative<Run>(*data)||!empty())data=make_shared<Data>(Run{});
+    }
+    void release_drained(){
+        // Retaining a large, entirely drained stack pins capacity needlessly.
+        // Small reusable vectors keep their capacity and hot-path behavior.
+        if(auto a=std::get_if<Narrow>(data.get());a&&a->empty()&&a->capacity()>=16384)*data=Run{};
+        else if(auto a=std::get_if<Wide>(data.get());a&&a->empty()&&a->capacity()>=16384)*data=Run{};
     }
     int64_t pop_back(){
         if(empty())throw Error("IndexError: index out of bounds");
@@ -338,8 +360,8 @@ struct CLVSIntBuffer {
             auto value=static_cast<int64_t>(at(*r,r->length-1));
             if(--r->length==0)*r=Run{};return value;
         }
-        if(auto a=std::get_if<Narrow>(data.get())){auto value=a->back();a->pop_back();return value;}
-        auto& a=std::get<Wide>(*data);auto value=a.back();a.pop_back();return value;
+        if(auto a=std::get_if<Narrow>(data.get())){auto value=a->back();a->pop_back();if(a->empty()&&a->capacity()>=16384)*data=Run{};return value;}
+        auto& a=std::get<Wide>(*data);auto value=a.back();a.pop_back();if(a.empty()&&a.capacity()>=16384)*data=Run{};return value;
     }
     int64_t erase_at(size_t i){
         if(i>=size())throw Error("IndexError: index out of bounds");
@@ -352,6 +374,7 @@ struct CLVSIntBuffer {
         }
         if(auto a=std::get_if<Narrow>(data.get()))a->erase(a->begin()+i);
         else{auto& w=std::get<Wide>(*data);w.erase(w.begin()+i);}
+        if(empty())release_drained();
         return result;
     }
     void sort(){
@@ -362,6 +385,42 @@ struct CLVSIntBuffer {
             expand(r->first,false);
         }
         if(auto a=std::get_if<Narrow>(data.get()))std::sort(a->begin(),a->end());else{auto& w=std::get<Wide>(*data);std::sort(w.begin(),w.end());}
+    }
+    bool narrow_values()const{
+        if(std::holds_alternative<Narrow>(*data))return true;
+        if(auto r=std::get_if<Run>(data.get()))return !r->length||(fits(r->first)&&fits(static_cast<int64_t>(at(*r,r->length-1))));
+        return false;
+    }
+    template<class Vector> void append_values(Vector& out)const{
+        if(auto a=std::get_if<Narrow>(data.get()))out.insert(out.end(),a->begin(),a->end());
+        else if(auto a=std::get_if<Wide>(data.get()))out.insert(out.end(),a->begin(),a->end());
+        else {const auto& r=std::get<Run>(*data);for(size_t i=0;i<r.length;++i)out.push_back(static_cast<typename Vector::value_type>(at(r,i)));}
+    }
+    CLVSIntBuffer repeated(size_t count)const{
+        if(!count||empty())return {};
+        if(count==1)return *this;
+        const auto n=size()*count; // caller has checked the logical list length
+        CLVSIntBuffer result;
+        if(auto r=std::get_if<Run>(data.get());r&&(r->length==1||!r->step)){
+            *result.data=Run{r->first,0,n};return result;
+        }
+        auto fill=[&](auto out){out.reserve(n);for(size_t i=0;i<count;++i)append_values(out);*result.data=std::move(out);};
+        if(narrow_values())fill(Narrow{});else fill(Wide{});
+        return result;
+    }
+    CLVSIntBuffer joined(const CLVSIntBuffer& other)const{
+        if(empty())return other;if(other.empty())return *this;
+        const auto n=size()+other.size(); // caller has checked the logical list length
+        CLVSIntBuffer result;
+        if(auto a=std::get_if<Run>(data.get()))if(auto b=std::get_if<Run>(other.data.get())){
+            const Calc step=a->length>1?Calc(a->step):Calc(b->first)-a->first;
+            if(fits64(step)&&(b->length==1||b->step==step)&&Calc(a->first)+step*a->length==b->first){
+                *result.data=Run{a->first,static_cast<int64_t>(step),n};return result;
+            }
+        }
+        auto fill=[&](auto out){multitasks_impl::memory_preflight(n,sizeof(typename decltype(out)::value_type));out.reserve(n);append_values(out);other.append_values(out);*result.data=std::move(out);};
+        if(narrow_values()&&other.narrow_values())fill(Narrow{});else fill(Wide{});
+        return result;
     }
     Wide copy_ints()const{
         if(auto r=std::get_if<Run>(data.get())){Wide a;a.reserve(r->length);for(size_t i=0;i<r->length;++i)a.push_back(static_cast<int64_t>(at(*r,i)));return a;}
@@ -378,6 +437,7 @@ struct CLVSNativeIntListStorage {
 };
 struct LVSCompactIntList:LVSList,CLVSNativeIntListStorage {
     explicit LVSCompactIntList(vector<int64_t> items={}):CLVSNativeIntListStorage(std::move(items)){}
+    explicit LVSCompactIntList(const CLVSIntBuffer& items):CLVSNativeIntListStorage(items){}
     A& a() override{materialize(a_);return LVSList::a();}
     V clone() const override{return gc_make<LVSCompactIntList>(*this);}
 };
