@@ -1,0 +1,85 @@
+name: Lumino collections without JIT
+on:
+  workflow_dispatch:
+  push:
+    branches: [perf-2.6.4-collections-nojit]
+permissions:
+  contents: read
+concurrency:
+  group: collections-264-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  Linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y libboost-dev libcurl4-openssl-dev libssl-dev ninja-build
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 1
+      - run: ctest --test-dir build --output-on-failure
+      - name: Validate compact storage and local execution
+        run: |
+          python3 tests/native/test_compact_list_ops_263.py build/lumino
+          python3 tests/native/test_local_general_perf.py build/lumino
+          python3 tests/native/test_lmc.py build/lumino
+          python3 tests/native/test_internal_lmc.py build/lumino
+      - name: Compare exact stable runtime
+        run: |
+          git fetch --depth 1 origin d4466bd0cd01ba20743389d10e080b7212b43914
+          git worktree add --detach baseline d4466bd0cd01ba20743389d10e080b7212b43914
+          cmake -S baseline -B baseline-build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build baseline-build --target lumino --parallel 1
+          python3 tests/native/test_collection_vm.py build/lumino baseline-build/lumino
+          python3 tests/benchmarks/collections-264/compare.py baseline-build/lumino build/lumino collections-linux.json 5
+      - run: cmake --install build --prefix dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumino-2.6.4-collections-nojit-linux-x64
+          path: |
+            dist/
+            collections-linux.json
+          if-no-files-found: error
+  Windows:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-boost
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-python
+            git
+      - name: Build and verify native runtime
+        shell: msys2 {0}
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 1
+          ctest --test-dir build --output-on-failure
+          python tests/native/test_compact_list_ops_263.py build/lumino.exe
+          python tests/native/test_local_general_perf.py build/lumino.exe
+          python tests/native/test_lmc.py build/lumino.exe
+          python tests/native/test_internal_lmc.py build/lumino.exe
+      - name: Compare exact stable runtime
+        shell: msys2 {0}
+        run: |
+          git fetch --depth 1 origin d4466bd0cd01ba20743389d10e080b7212b43914
+          git worktree add --detach baseline d4466bd0cd01ba20743389d10e080b7212b43914
+          cmake -S baseline -B baseline-build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build baseline-build --target lumino --parallel 1
+          python tests/native/test_collection_vm.py build/lumino.exe baseline-build/lumino.exe
+          python tests/benchmarks/collections-264/compare.py baseline-build/lumino.exe build/lumino.exe collections-windows.json 5
+          cmake --install build --prefix dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumino-2.6.4-collections-nojit-windows-x64
+          path: |
+            dist/
+            collections-windows.json
+          if-no-files-found: error

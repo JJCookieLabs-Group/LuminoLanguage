@@ -1,0 +1,78 @@
+addm //Console,rescon//
+#[Console,rescon]#.init()
+function list_mutate(seed:(int);return:(lst)):{
+    list items:(int)=[1,4,7,10]
+    var alias:(lst)=items
+    var clone:(lst)=items.copy()
+    for(var i:(int)=0,i<10,i++):{
+        items.append(seed+i*3)
+        items[0]=items[0]+i
+        items[-1]=items[-1]+1
+    }
+    var n:(int)=alias.pop()
+    alias.append(n+2)
+    return [items,alias,clone]
+}
+function snapshot_list(seed:(int);return:(lst)):{
+    list items:(int)=[1,2,3,4,5]
+    list seen:(int)=[]
+    for(v:(int) in items):{
+        seen.append(v)
+        items.append(v+seed)
+        items[0]=items[0]+1
+    }
+    return [seen,items]
+}
+function dict_mutate(seed:(int);return:(dct)):{
+    dict d={1:5,3:7}
+    for(var i:(int)=0,i<20,i++):{d[i]=i+seed}
+    for(var i:(int)=0,i<20,i++):{d[i]=d[i]+2}
+    d[-1]=seed
+    d[99999999]=seed+1
+    d[1.0]=seed+9
+    d["key"]="value"
+    d[2**64]=2**95
+    return d
+}
+function snapshot_dict(seed:(int);return:(lst)):{
+    dict d={1:2,2:4,3:6}
+    list seen:(int)=[]
+    for(v:(int) in d):{
+        seen.append(v)
+        d[v+100]=v+seed
+    }
+    return [seen,d]
+}
+function get_error(n:(int);return:(int)):{
+    list a:(int)=[]
+    for(var i:(int)=0,i<n,i++):{a.append(i)}
+    return a.pop()
+}
+function bad_index(n:(int);return:(int)):{
+    list a:(int)=[1]
+    a[n]=3
+    return a[0]
+}
+function copy_then_write(seed:(int);return:(lst)):{
+    list a:(int)=[1,2,3]
+    var b:(lst)=a.copy()
+    a[1]=seed
+    a.pop()
+    return [a,b]
+}
+function typed_big(seed:(int);return:(lst)):{
+    list a:(int)=[1,2,3]
+    a[1]=2**95+seed
+    var x:(int)=a.pop()
+    return [a,x]
+}
+Console.println(list_mutate(8))
+Console.println(snapshot_list(100))
+Console.println(dict_mutate(17))
+Console.println(snapshot_dict(12))
+Console.println(copy_then_write(29))
+Console.println(typed_big(42))
+var caught:(int)=0
+try:{get_error(0)}except():{caught++}
+try:{bad_index(2)}except():{caught++}
+Console.println(caught)

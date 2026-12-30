@@ -334,6 +334,16 @@ struct CLVSIntBuffer {
     void clear(){
         if(!empty())data=make_shared<Data>(Run{});
     }
+    int64_t pop_back(){
+        if(empty())throw Error("IndexError: index out of bounds");
+        detach();
+        if(auto r=std::get_if<Run>(data.get())){
+            auto value=static_cast<int64_t>(at(*r,r->length-1));
+            if(--r->length==0)*r=Run{};return value;
+        }
+        if(auto a=std::get_if<Narrow>(data.get())){auto value=a->back();a->pop_back();return value;}
+        auto& a=std::get<Wide>(*data);auto value=a.back();a.pop_back();return value;
+    }
     int64_t erase_at(size_t i){
         if(i>=size())throw Error("IndexError: index out of bounds");
         int64_t result=get(i);detach();
@@ -636,6 +646,37 @@ public:
         size_t pos=locate(key);if(pos!=CLVSHashIndex::empty_slot){data->native_items[pos].second=value;return;}
         pos=data->native_items.size();data->native_items.emplace_back(key,value);
         try{data->native_index.append(hash<int64_t>{}(key),pos);}catch(...){data->native_items.pop_back();data->native_index.invalidate();throw;}
+    }
+    // Keep packed dictionaries packed after ordinary read-only collection operations.
+    template<class Visitor> void visit_ordered(Visitor visit)const{
+        if(data->dense_mode){
+            if(data->sequential){for(size_t k=0;k<data->dense_values.size();++k)visit(static_cast<int64_t>(k),data->dense_values[k]);}
+            else for(auto k:data->order)visit(static_cast<int64_t>(k),data->dense_values[k]);
+        }else for(const auto& item:data->native_items)visit(item.first,item.second);
+    }
+    void clear_packed(){if(count())data=make_shared<Storage>();}
+    bool erase_key(int64_t key,int64_t& value){
+        if(!data->dense_mode){
+            size_t pos=CLVSHashIndex::empty_slot;
+            if(data->native_index.valid)pos=locate(key);
+            else for(size_t j=0;j<data->native_items.size();++j)if(data->native_items[j].first==key){pos=j;break;}
+            if(pos==CLVSHashIndex::empty_slot)return false;
+            value=data->native_items[pos].second;detach();
+            data->native_items.erase(data->native_items.begin()+pos);data->native_index.invalidate();return true;
+        }
+        if(!get(key,value))return false;
+        detach();
+        if(data->dense_mode){
+            const auto k=static_cast<size_t>(key);
+            if(data->sequential&&k+1==data->dense_values.size()){data->dense_values.pop_back();return true;}
+            if(data->sequential)expand_dense_metadata();
+            auto pos=data->positions[k];
+            data->order.erase(data->order.begin()+pos);
+            data->occupied[k>>6]&=~(UINT64_C(1)<<(k&63));
+            for(size_t j=pos;j<data->order.size();++j)data->positions[data->order[j]]=static_cast<uint32_t>(j);
+            return true;
+        }
+        return false;
     }
     // Ordered snapshot without materializing boxed values or detaching COW.
     vector<int64_t> copy_keys() const{

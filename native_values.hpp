@@ -252,7 +252,8 @@ struct KeySnapshot{
 inline V snapshot_dict_key(const V& v){
     return dict_snapshot_keys()&&structural_key(v)?KeySnapshot().copy(v):v;
 }
-A iterable(V v){if(v->k()=="lst"||v->k()=="set"||v->k()=="tuple"||v->k()=="bytes")return clvs_sequence(v).copy();A a;if(v->k()=="dct"){for(auto&x:v->dict())a.push_back(snapshot_dict_key(x.first));return a;}if(v->k()=="string"){for(size_t i=0;i<v->sread().size();){size_t j=i+1;while(j<v->sread().size()&&((unsigned char)v->sread()[j]&0xc0)==0x80)j++;a.push_back(text(v->sread().substr(i,j-i)));i=j;}return a;}throw Error("not iterable");}
+inline CLVSPackedIntTable* clvs_packed_dict(const V& v);
+A iterable(V v){if(v->k()=="lst"||v->k()=="set"||v->k()=="tuple"||v->k()=="bytes")return clvs_sequence(v).copy();A a;if(v->k()=="dct"){if(auto p=clvs_packed_dict(v)){a.reserve(p->count());p->visit_ordered([&](int64_t key,int64_t){a.push_back(integer_small(key));});return a;}for(auto&x:v->dict())a.push_back(snapshot_dict_key(x.first));return a;}if(v->k()=="string"){for(size_t i=0;i<v->sread().size();){size_t j=i+1;while(j<v->sread().size()&&((unsigned char)v->sread()[j]&0xc0)==0x80)j++;a.push_back(text(v->sread().substr(i,j-i)));i=j;}return a;}throw Error("not iterable");}
 // Ordered vectors remain the canonical collection representation. Only stable
 // scalar keys are indexed; mutable/composite keys retain the legacy scan.
 // The old SDK exposes mutable references (including to scalar payloads).

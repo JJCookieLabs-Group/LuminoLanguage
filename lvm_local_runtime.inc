@@ -64,6 +64,10 @@ bool local_guard(const V& f,boost::container::small_vector<const Value*,16>& see
 }
 static void local_binary(lvm_local::Cell& d,lvm_local::Bin op,const lvm_local::Cell& x,const lvm_local::Cell& y){
     using B=lvm_local::Bin;using K=lvm_local::Kind;
+    if((op==B::In||op==B::NotIn)&&x.kind==K::Int&&y.kind==K::Object&&clvs_hash_enabled()){
+        if(y.object->type_id==LVSId::Dict){d.put_bool((clvs_dict_find_small(y.object,x.integer)!=clvs_missing)==(op==B::In));return;}
+        if(y.object->type_id==LVSId::List)if(auto p=clvs_native_list(y.object)){d.put_bool(p->native_values.contains(x.integer)==(op==B::In));return;}
+    }
     if(x.kind==K::Int&&y.kind==K::Int){
         auto a=x.integer,b=y.integer;int64_t r=0;
         switch(op){
@@ -455,6 +459,29 @@ V execute_local(const V& f,std::span<const V> args){
         case O::List:{
             auto& site=code.sites[i.a];A values;values.reserve(site.args.size());for(auto j:site.args)values.push_back(r[j].box());
             r[i.d].put(clvs_runtime_sequence(std::move(values),"lst"));break;}
+        case O::Dict:{
+            auto& site=code.sites[i.a];auto dst=val("dct");
+            for(size_t j=0;j<site.args.size();j+=2){
+                auto& key=r[site.args[j]];auto& value=r[site.args[j+1]];
+                if(key.kind==K::Int&&value.kind==K::Int){if(auto table=clvs_packed_dict(dst)){table->put(key.integer,value.integer);continue;}}
+                dictput(dst,key.box(),value.box());
+            }
+            r[i.d].put(std::move(dst));break;}
+        case O::SetIndex:{
+            auto& base=r[i.a];auto& key=r[i.b];auto& value=r[i.d];auto obj=base.box();
+            if(key.kind==K::Int&&value.kind==K::Int&&clvs_hash_enabled()){
+                if(obj->type_id==LVSId::List)if(auto p=clvs_native_list(obj)){
+                    auto typed=dynamic_cast<const LVSTypedList*>(obj.get());
+                    if(!typed||typed->element_type=="int"||typed->element_type=="any"){
+                        auto k=key.integer;auto n=p->native_values.size();
+                        if(k<0){if(n>static_cast<size_t>(INT64_MAX))throw Error("IndexError: index out of bounds");k+=static_cast<int64_t>(n);}
+                        if(k<0||static_cast<uint64_t>(k)>=n)throw Error("IndexError: index out of bounds");
+                        p->native_values.set(static_cast<size_t>(k),value.integer);break;
+                    }
+                }
+                if(obj->type_id==LVSId::Dict){clvs_dict_put_small(obj,key.integer,value.box());break;}
+            }
+            set_index(obj,key.box(),value.box());break;}
         case O::Index:{
             auto& base=r[i.a];auto& key=r[i.b];
             if(base.kind==K::NativeList&&!base.temporary->materialized&&key.kind==K::Int){
@@ -463,6 +490,10 @@ V execute_local(const V& f,std::span<const V> args){
                 r[i.d].put_int(v[static_cast<size_t>(k)]);break;
             }
             if(clvs_hash_enabled()&&base.kind==K::Object&&key.kind==K::Int){
+                if(base.object->type_id==LVSId::Dict){
+                    if(auto table=clvs_packed_dict(base.object)){int64_t value;if(!table->get(key.integer,value))throw Error("KeyError: "+to_string(key.integer));r[i.d].put_int(value);break;}
+                    if(!clvs_frozen_flat(base.object)){auto pos=clvs_dict_find_small(base.object,key.integer);if(pos==clvs_missing)throw Error("KeyError: "+to_string(key.integer));r[i.d].put(clvs_dict_entries(base.object)[pos].second);break;}
+                }
                 const CLVSIntBuffer* buffer=nullptr;
                 if(base.object->type_id==LVSId::List){if(auto p=clvs_native_list(base.object))buffer=&p->native_values;}
                 if(base.object->type_id==LVSId::Tuple){if(auto p=clvs_native_tuple(base.object))buffer=&p->native_values;}
@@ -504,6 +535,7 @@ V execute_local(const V& f,std::span<const V> args){
                 if(site.name=="sort"&&site.args.empty()){DepthGuard guard(call_depth,512,"Recursion limit exceeded");std::sort(v.begin(),v.end());r[i.d].put_void();break;}
                 if(site.name=="reverse"&&site.args.empty()){DepthGuard guard(call_depth,512,"Recursion limit exceeded");std::reverse(v.begin(),v.end());r[i.d].put_void();break;}
                 if(site.name=="append"&&site.args.size()==1&&r[site.args[0]].kind==K::Int){v.push_back(r[site.args[0]].integer);r[i.d].put_void();break;}
+                if(site.name=="pop"&&site.args.empty()){DepthGuard guard(call_depth,512,"Recursion limit exceeded");if(v.empty())throw Error("IndexError: index out of bounds");auto x=v.back();v.pop_back();r[i.d].put_int(x);break;}
             }
             auto obj=receiver.box();
             if(site.name=="len"&&site.args.empty()&&(obj->type_id==LVSId::List||obj->type_id==LVSId::Tuple||obj->type_id==LVSId::Set||obj->type_id==LVSId::Dict||obj->type_id==LVSId::Bytes)){
@@ -514,6 +546,14 @@ V execute_local(const V& f,std::span<const V> args){
                 DepthGuard guard(call_depth,512,"Recursion limit exceeded");
                 if(clvs_hash_enabled())if(auto packed=clvs_native_list(obj)){packed->native_values.sort();r[i.d].put_void();break;}
                 auto& items=obj->a();stable_sort(items.begin(),items.end(),lessv);r[i.d].put_void();break;
+            }
+            if(site.name=="pop"&&site.args.empty()&&obj->type_id==LVSId::List){
+                task_control::poll();DepthGuard guard(call_depth,512,"Recursion limit exceeded");
+                if(clvs_hash_enabled())if(auto p=clvs_native_list(obj)){
+                    r[i.d].put_int(p->native_values.pop_back());break;
+                }
+                auto& items=obj->a();if(items.empty())throw Error("IndexError: index out of bounds");
+                auto value=items.back();items.pop_back();r[i.d].put(std::move(value));break;
             }
             if(site.name=="append"&&site.args.size()==1&&obj->type_id==LVSId::List){
                 auto& arg=r[site.args[0]];
@@ -535,6 +575,19 @@ V execute_local(const V& f,std::span<const V> args){
             }
             A values;values.reserve(site.args.size());for(auto j:site.args)values.push_back(r[j].box());
             r[i.d].put(call(member(obj,site.name),std::move(values)));break;}
+        case O::EachCollectionStart:{
+            // Ordinary foreach captures a shallow snapshot, not a live iterator.
+            auto source=r[i.a].box();V snap;
+            if(source->type_id==LVSId::List&&clvs_hash_enabled()&&clvs_native_list(source))snap=source->clone();
+            else snap=clvs_runtime_sequence(iterable(source),"lst");
+            r[i.d].put(std::move(snap));r[i.b].put_int(0);break;}
+        case O::EachCollectionNext:{
+            auto& snap=r[i.a].object;auto n=clvs_collection_size(snap);auto j=static_cast<size_t>(r[i.b].integer);
+            if(j>=n){pc=i.jump;break;}
+            C value;
+            if(clvs_hash_enabled())if(auto p=clvs_native_list(snap))value.put_int(p->native_values.get(j));
+            if(value.kind==K::Unset)value.put(indexv(snap,integer(j)));
+            r[i.d].coerce(value,code.types[i.d]);r[i.b].put_int(static_cast<int64_t>(j+1));break;}
         case O::EachStart:r[i.d].put(check(r[i.a].box(),"string"));r[i.b].put_int(0);break;
         case O::EachNext:{
             const auto& text_value=r[i.a].object->sread();auto start=static_cast<size_t>(r[i.b].integer);

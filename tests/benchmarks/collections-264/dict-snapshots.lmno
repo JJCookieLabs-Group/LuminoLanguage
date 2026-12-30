@@ -1,0 +1,36 @@
+addm //Console,time//
+#[Console,time]#.init()
+var n:(int)=0
+Console.scan(n)
+dict d={}
+for(var i:(int)=0,i<n,i++):{d[i]=i*3}
+var t:(float)=time.start()
+var sum:(int)=0
+for(var j:(int)=0,j<24,j++):{
+    var keys:(lst)=d.keys()
+    var vals:(lst)=d.values()
+    sum+=keys[0]+keys[-1]+vals[0]+vals[-1]+keys.len()+vals.len()
+    d[j]=d[j]+1
+}
+Console.println("snapshot|",sum,"|",time.end(t)*1000)
+t=time.start()
+for(var i:(int)=0,i<1000,i++):{sum+=d.del(i*3)}
+d[0]=99
+var keys2:(lst)=d.keys()
+sum+=keys2[-1]+d[0]+d.len()
+Console.println("delete|",sum,"|",time.end(t)*1000)
+dict sparse={-100:5,99999999:7,0:8,17:11}
+var saved:(lst)=sparse.values()
+var copied:(dct)=sparse.copy()
+assert(sparse.del(99999999)==7)
+sparse[-100]=9
+sparse[99999999]=33
+assert(sparse.keys()==[-100,0,17,99999999])
+assert(sparse.values()==[9,8,11,33])
+assert(saved==[5,7,8,11])
+assert(copied.keys()==[-100,99999999,0,17])
+var snap:(lst)=sparse.items()
+sparse.clear()
+assert(sparse.len()==0)
+assert(snap==[(-100,9),(0,8),(17,11),(99999999,33)])
+assert(copied.len()==4)

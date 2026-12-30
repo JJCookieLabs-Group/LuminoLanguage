@@ -1,0 +1,63 @@
+addm //Console, time, rescon//
+#[Console,time,rescon]#.init()
+function int_dict(seed:(int),n:(int);return:(int)):{
+    dict d={}
+    var acc:(int)=0
+    for(var i:(int)=0,i<n,i++):{d[i]=i+seed}
+    for(var i:(int)=0,i<n,i++):{
+        var k:(int)=(i*17+seed)%n
+        d[k]=d[k]+3
+        acc=(acc+d[k])%2147483647
+    }
+    return acc
+}
+function mixed_dict(seed:(int),n:(int);return:(int)):{
+    dict d={"a":0,"b":1,"c":2,"d":3}
+    var acc:(int)=0
+    for(var i:(int)=0,i<n,i++):{
+        var k:(int)=(i*17+seed)%1000
+        if(k in d):{d[k]=d[k]+1}
+        else():{d[k]=seed%97}
+        acc=(acc+d[k]+d["a"])%2147483647
+    }
+    return acc
+}
+function stack_ops(seed:(int),n:(int);return:(int)):{
+    list a:(int)=[]
+    var x:(int)=seed
+    var acc:(int)=0
+    for(var i:(int)=0,i<n,i++):{
+        x=(x*1664525+1013904223)%2147483647
+        if(x%3!=0 OR a.len()==0):{a.append(x%10000)}
+        else():{acc=(acc+a.pop())%2147483647}
+    }
+    while(a.len()>0):{acc=(acc+a.pop())%2147483647}
+    return acc
+}
+function index_updates(seed:(int),n:(int);return:(int)):{
+    list a:(int)=[]
+    for(var i:(int)=0,i<n,i++):{a.append(i)}
+    var acc:(int)=0
+    for(var i:(int)=0,i<n,i++):{
+        var k:(int)=(i*17+seed)%n
+        a[k]=a[k]+seed%97
+        acc=(acc+a[k])%2147483647
+    }
+    return acc
+}
+var seed:(int)=0
+var n:(int)=0
+Console.scan(seed)
+Console.scan(n)
+var t:(float)=time.start()
+var r:(int)=int_dict(seed,n)
+Console.println("int_dict|",r,"|",time.end(t)*1000)
+t=time.start()
+r=mixed_dict(seed,n)
+Console.println("mixed_dict|",r,"|",time.end(t)*1000)
+t=time.start()
+r=stack_ops(seed,n)
+Console.println("stack_ops|",r,"|",time.end(t)*1000)
+t=time.start()
+r=index_updates(seed,n)
+Console.println("index_updates|",r,"|",time.end(t)*1000)
