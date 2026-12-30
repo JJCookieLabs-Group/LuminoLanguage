@@ -10,7 +10,9 @@
 #include <windows.h>
 #endif
 #include <boost/multiprecision/cpp_int.hpp>
+#if !defined(_WIN32) || !defined(LUMINO_RUNTIME_ONLY)
 #include <boost/asio.hpp>
+#endif
 #include <cstdlib>
 #include <cerrno>
 #include <charconv>

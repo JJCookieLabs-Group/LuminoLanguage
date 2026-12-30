@@ -20,6 +20,19 @@
 #endif
 namespace native_integrity {
 using namespace std;
+#if defined(_WIN32) && defined(LUMINO_RUNTIME_ONLY)
+// Crypto remains provided by Windows. Load the system DLL only if used.
+inline HMODULE bcrypt_library(){
+    static HMODULE lib=LoadLibraryExW(L"bcrypt.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if(!lib)throw runtime_error("Windows cryptographic provider unavailable");
+    return lib;
+}
+template<class T> inline T bcrypt_symbol(const char* name){
+    auto fn=reinterpret_cast<T>(GetProcAddress(bcrypt_library(),name));
+    if(!fn)throw runtime_error("Windows cryptographic provider symbol unavailable");
+    return fn;
+}
+#endif
 #if defined(LUMINO_LAZY_CRYPTO) && defined(__linux__)
 struct CryptoDigest {
     void* lib=nullptr;
@@ -43,7 +56,15 @@ inline CryptoDigest& crypto_digest(){static CryptoDigest api;return api;}
 #endif
 inline std::string hash256(const std::string&s){array<unsigned char,32>b{};
 #ifdef _WIN32
- BCRYPT_ALG_HANDLE h=nullptr;if(BCryptOpenAlgorithmProvider(&h,BCRYPT_SHA256_ALGORITHM,nullptr,0)<0)throw std::runtime_error("SHA-256 unavailable");auto st=BCryptHash(h,nullptr,0,reinterpret_cast<PUCHAR>(const_cast<char*>(s.data())),ULONG(s.size()),b.data(),ULONG(b.size()));BCryptCloseAlgorithmProvider(h,0);if(st<0)throw std::runtime_error("SHA-256 failed");
+#if defined(LUMINO_RUNTIME_ONLY)
+ static auto open=bcrypt_symbol<decltype(&BCryptOpenAlgorithmProvider)>("BCryptOpenAlgorithmProvider");
+ static auto hash=bcrypt_symbol<decltype(&BCryptHash)>("BCryptHash");
+ static auto close=bcrypt_symbol<decltype(&BCryptCloseAlgorithmProvider)>("BCryptCloseAlgorithmProvider");
+#else
+ auto open=&BCryptOpenAlgorithmProvider;
+ auto hash=&BCryptHash;auto close=&BCryptCloseAlgorithmProvider;
+#endif
+ BCRYPT_ALG_HANDLE h=nullptr;if(open(&h,BCRYPT_SHA256_ALGORITHM,nullptr,0)<0)throw std::runtime_error("SHA-256 unavailable");auto st=hash(h,nullptr,0,reinterpret_cast<PUCHAR>(const_cast<char*>(s.data())),ULONG(s.size()),b.data(),ULONG(b.size()));close(h,0);if(st<0)throw std::runtime_error("SHA-256 failed");
 #elif defined(LUMINO_LAZY_CRYPTO) && defined(__linux__)
  auto& api=crypto_digest();unsigned int n=0;
  if(!api.digest(s.data(),s.size(),b.data(),&n,api.sha256(),nullptr)||n!=32)throw std::runtime_error("SHA-256 failed");

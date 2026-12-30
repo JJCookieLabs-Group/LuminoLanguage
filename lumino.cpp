@@ -1,3 +1,4 @@
+#define LUMINO_RUNTIME_ONLY 1
 #include "task_control.hpp"
 #include "native_values.hpp"
 #include "native_conversions.hpp"
@@ -2140,7 +2141,7 @@ void Runtime::multitask_module(const function<void(string,V)>& add){
     add("releaseChannel",native([channel_table](A a){rescon_impl::arity(a,1);if(worker)throw Error("multitasks: channel release is main-only");channel_table().release(small(a[0]));return val();}));
 
 }
-fs::path executable_path(const char* arg){
+fs::path executable_path(const fs::path& arg){
 #ifdef _WIN32
     vector<wchar_t> path(32768); DWORD n=GetModuleFileNameW(nullptr,path.data(),static_cast<DWORD>(path.size())); if(n>0&&n<path.size())return fs::path(wstring(path.data(),n));
 #elif defined(__linux__)
@@ -2150,14 +2151,20 @@ fs::path executable_path(const char* arg){
 #endif
     return fs::absolute(arg);
 }
+#if defined(_WIN32) && defined(LUMINO_WIDE_MAIN)
+int wmain(int argc,wchar_t**argv){
+#else
 int main(int argc,char**argv){
+#endif
     const auto main_start=chrono::steady_clock::now();(void)lumino_legacy_syntax();
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8); SetConsoleCP(CP_UTF8);
 #endif
     fs::path executable=executable_path(argv[0]);fs::path base=executable.parent_path();lpm_paths::installation_root()=base;code_extension::process.executable=lpm_paths::utf8(executable);try{
     vector<string>a;
-#ifdef _WIN32
+#if defined(_WIN32) && defined(LUMINO_WIDE_MAIN)
+    for(int i=1;i<argc;++i)a.push_back(lpm_paths::utf8(fs::path(argv[i])));
+#elif defined(_WIN32)
     // MinGW narrow argv uses the active ANSI code page, not UTF-8. Recover
     // the original Unicode command line so paths such as 中文.lmno survive.
     int nwide=0;LPWSTR* wide=CommandLineToArgvW(GetCommandLineW(),&nwide);
