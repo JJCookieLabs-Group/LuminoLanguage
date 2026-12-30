@@ -1964,7 +1964,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
         }
     }
     if(stack.size()>1)throw Error("LVM stack imbalance");return stack.empty()?(discard_result?V{}:val()):stack.back();
-    }catch(const LocatedError&){throw;}catch(const Error& e){throw LocatedError(e.what(),at?at:line);}catch(const std::out_of_range&){throw LocatedError("IndexError: argument or index out of range",at?at:line);}
+    }catch(const LocatedError&){throw;}catch(const lumino_vm::TypedPopError& e){throw LocatedError(e.what(),e.source_line?e.source_line:(at?at:line));}catch(const Error& e){throw LocatedError(e.what(),at?at:line);}catch(const std::out_of_range&){throw LocatedError("IndexError: argument or index out of range",at?at:line);}
 }
 // AST is accepted only at the compilation boundary.
 void run(N n,S s){auto p=lvm::Compiler().block(n);n.reset();execute_statement(p,s);gc_maybe();}

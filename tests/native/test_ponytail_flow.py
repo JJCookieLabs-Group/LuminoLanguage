@@ -102,6 +102,16 @@ for i in range(120):
     value=start+sum(3 if c in 'aé😀Z' else -2 if c in ' b' else 1 for c in st)
     source+=f'Console.println(chars("{st}",{start}))\n';expected.append(str(value))
 errors={
+    'pop_empty': '''function f(n:(int);return:(int)):{
+    list items:(int)=[1,2]
+    var acc:(int)=0
+    for(var i:(int)=0,i<n,i++):{
+        acc+=items.pop()
+    }
+    return acc
+}
+f(3)
+''',
     'overflow_then_div': '''function f(x:(int);return:(int)):{var y:(int)=x*9223372036854775807 return y/%(x-3)}
 var v:(int)=0
 for(var i:(int)=0,i<5,i++):{v=f(i) v+=1}

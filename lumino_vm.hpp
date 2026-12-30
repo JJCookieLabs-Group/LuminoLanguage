@@ -11,9 +11,9 @@ namespace lumino_vm {
 inline bool enabled(){const char* e=std::getenv("LUMINO_VM");return !e||string(e)!="0";}
 // Detached specialization recipe. Constructed at the source compilation boundary.
 struct Recipe;using R=shared_ptr<Recipe>;
-struct Recipe {string kind,t,u;vector<R> children;vector<string> names;const string& k() const{return kind;}const vector<R>& a() const{return children;}};
+struct Recipe {string kind,t,u;vector<R> children;vector<string> names;int line=0;const string& k() const{return kind;}const vector<R>& a() const{return children;}};
 inline R recipe(N n){
-    if(!n)return nullptr;auto r=make_shared<Recipe>();r->kind=n->k();r->t=n->t;r->u=n->u;r->names=n->names;
+    if(!n)return nullptr;auto r=make_shared<Recipe>();r->kind=n->k();r->t=n->t;r->u=n->u;r->names=n->names;r->line=n->line;
     for(auto& child:n->a())r->children.push_back(recipe(child));return r;
 }
 struct InlineFunction{bool direct_allowed=false;vector<string> params;vector<R> defaults;vector<pair<string,R>> prefix;R expression,condition,alternate;string effect_field,effect_operator;};
@@ -32,8 +32,18 @@ struct Instruction {
         if(d_>UINT32_MAX||a_>UINT32_MAX||b_>UINT32_MAX||c_>UINT32_MAX)throw Error("LVM register program too large");
     }
 };
+struct TypedPopError:Error {
+    int source_line;
+    explicit TypedPopError(int line):Error("IndexError: index out of bounds"),source_line(line){}
+};
 struct Plan {
     S context;
+    int source_line=0;
+    struct LineScope{
+        int& current;int previous;
+        LineScope(int& value,int next):current(value),previous(value){if(next>0)current=next;}
+        ~LineScope(){current=previous;}
+    };
     vector<Instruction> code;
     V returned;
     // Pending jumps are attached to the nearest matching lexical loop.
@@ -465,7 +475,7 @@ struct Plan {
                         id=reg();code.push_back({Op::ListLen,id,src});return true;
                     }
                     if(f->t=="pop"&&kind==LVSId::List&&require_sequence_kind(src,1)){
-                        id=reg();code.push_back({Op::ListPopInt,id,src});return true;
+                        id=reg();code.push_back({Op::ListPopInt,id,src,static_cast<size_t>(source_line)});return true;
                     }
                     return false;
                 }
@@ -585,7 +595,7 @@ struct Plan {
         code.push_back({op,dst,op==Op::Move?src:dst,src});return true;
     }
     bool statement(R n){
-        if(!n)return false;if(n->k()=="pass")return true;
+        if(!n)return false;LineScope location(source_line,n->line);if(n->k()=="pass")return true;
         if(n->k()=="for"||n->k()=="while")return compile_loop(n,false);
         if(n->k()=="each")return compile_each(n,false);
         if(n->k()=="jump"&&n->t=="return"){
@@ -675,6 +685,7 @@ struct Plan {
         code.push_back({op,dst,op==Op::Move?src:dst,src});return true;
     }
     bool compile_loop(R n,bool outer){
+        LineScope location(source_line,n->line);
         bool isfor=n->k()=="for";
         if(!isfor&&n->k()!="while")return false;
         vector<LocalSlot> counter_scope;
@@ -697,6 +708,7 @@ struct Plan {
         set<string> declared;
         vector<LocalSlot> locals;
         for(auto& st:n->a()[isfor?3:1]->a()){
+            LineScope location(source_line,st->line);
             if(st->k()=="decl"){
                 if(st->a().size()!=1||!declared.insert(st->t).second)return false;
                 size_t src;
@@ -1301,7 +1313,9 @@ struct Plan {
                 if(pt&&pt->packed){regs[ins.d].set(pt->native_values.get(list_index(regs[ins.b],pt->native_length)));dirty[ins.d]=1;break;}
                 auto items=clvs_sequence(collections[ins.a]);unbox_int(regs[ins.d],items[list_index(regs[ins.b],items.size())]);dirty[ins.d]=1;break;}
             case Op::ListLen:regs[ins.d].set(static_cast<int64_t>(clvs_collection_size(collections[ins.a])));dirty[ins.d]=1;break;
-            case Op::ListPopInt:{auto pl=packed_lists[ins.a];if(pl&&pl->packed)regs[ins.d].set(pl->native_values.pop_back());
+            case Op::ListPopInt:{auto pl=packed_lists[ins.a];
+                if(clvs_collection_size(collections[ins.a])==0)throw TypedPopError(static_cast<int>(ins.b));
+                if(pl&&pl->packed)regs[ins.d].set(pl->native_values.pop_back());
                 else unbox_int(regs[ins.d],clvs_boxed_pop(collections[ins.a]));dirty[ins.d]=1;break;}
             case Op::ListSetInt:{auto pl=packed_lists[ins.d];if(pl&&pl->packed&&!regs[ins.b].wide()){pl->native_values.set(list_index(regs[ins.a],pl->native_values.size()),regs[ins.b].small.value);break;}auto& items=collections[ins.d]->a();items[list_index(regs[ins.a],items.size())]=box_int(regs[ins.b]);break;}
             case Op::ListAppendInt:{auto pl=packed_lists[ins.d];if(pl&&pl->packed&&!regs[ins.a].wide())pl->native_values.push_back(regs[ins.a].small.value);else collections[ins.d]->a().push_back(box_int(regs[ins.a]));break;}
