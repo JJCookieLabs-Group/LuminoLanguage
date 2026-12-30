@@ -1,8 +1,9 @@
 """Paired RAM peak measurements of unchanged, real integer collection workloads.
-Linux wait4 RSS; Windows PROCESS_MEMORY_COUNTERS PeakWorkingSetSize.
+Linux wait4 RSS (minimal C launch helper when LUMINO_RAM_PROBE is set);
+Windows PROCESS_MEMORY_COUNTERS PeakWorkingSetSize.
 All cases have bounded input sizes and independent result checks.
 """
-import os, pathlib, random, statistics, subprocess, sys, tempfile, time, json
+import os, pathlib, random, statistics, subprocess, sys, tempfile, time, json, re
 benchroot=pathlib.Path(__file__).parent/'benchmark12'
 sys.path.insert(0,str(benchroot))
 import benchmark as b
@@ -57,7 +58,9 @@ def run(exe,source,vm,local,data=b''):
  start=time.perf_counter();peak=0
  with tempfile.TemporaryFile() as stdout,tempfile.TemporaryFile() as stderr,tempfile.TemporaryFile() as stdin:
   stdin.write(data);stdin.seek(0)
-  p=subprocess.Popen([str(exe),str(source)],env=env,stdin=stdin,stdout=stdout,stderr=stderr)
+  probe=env.get('LUMINO_RAM_PROBE') if os.name!='nt' else None
+  command=[str(exe),str(source)];command=[probe,*command] if probe else command
+  p=subprocess.Popen(command,env=env,stdin=stdin,stdout=stdout,stderr=stderr,start_new_session=bool(probe))
   if os.name=='nt':
    while True:
     m=Counters();m.cb=c.sizeof(m)
@@ -69,9 +72,14 @@ def run(exe,source,vm,local,data=b''):
    while True:
     pid,status,rusage=os.wait4(p.pid,os.WNOHANG)
     if pid:p.returncode=os.waitstatus_to_exitcode(status);peak=rusage.ru_maxrss*1024;break
-    if time.perf_counter()-start>120:p.kill();p.wait();raise RuntimeError('timeout')
+    if time.perf_counter()-start>120:
+     if probe:os.killpg(p.pid,9)
+     else:p.kill()
+     p.wait();raise RuntimeError('timeout')
     time.sleep(.002)
   stdout.seek(0);stderr.seek(0);out=stdout.read().decode().strip();err=stderr.read().decode(errors='replace')
+  if probe:
+   m=re.search(r'^RAM_PEAK_KIB=(\d+)$',err,re.MULTILINE);assert m,err;peak=int(m.group(1))*1024
   assert p.returncode==0 and peak>0,(source,p.returncode,err,peak)
  return out,peak/1024**2,(time.perf_counter()-start)*1000
 

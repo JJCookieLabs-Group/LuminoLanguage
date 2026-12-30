@@ -1,0 +1,103 @@
+name: Lumino 2.6.4 experimental COW tail RAM audit without JIT
+on:
+  workflow_dispatch:
+  push:
+    branches: [perf-2.6.4-ram-tail]
+permissions:
+  contents: read
+concurrency:
+  group: ram-tail-264-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  Linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y libboost-dev libcurl4-openssl-dev libssl-dev ninja-build
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 1
+      - run: ctest --test-dir build --output-on-failure
+      - name: Validate compact storage and local execution
+        run: |
+          python3 tests/native/test_compact_list_ops_263.py build/lumino
+          python3 tests/native/test_local_general_perf.py build/lumino
+          python3 tests/native/test_lmc.py build/lumino
+          python3 tests/native/test_internal_lmc.py build/lumino
+      - name: Compare exact R2 runtime
+        run: |
+          git fetch --depth 1 origin 1fc0a570f2eaa7cc69d275fe969357041d584410
+          git worktree add --detach baseline 1fc0a570f2eaa7cc69d275fe969357041d584410
+          cmake -S baseline -B baseline-build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build baseline-build --target lumino --parallel 1
+          python3 tests/native/test_collection_vm.py build/lumino baseline-build/lumino
+          python3 tests/native/test_ponytail_vm.py build/lumino baseline-build/lumino
+          python3 tests/native/test_ponytail_flow.py baseline-build/lumino build/lumino
+          python3 tests/native/test_ram_packed.py build/lumino baseline-build/lumino
+          python3 tests/benchmarks/collections-264/compare.py baseline-build/lumino build/lumino ram-perf-linux.json 5
+          cc -O2 tests/benchmarks/collections-264/ram_probe.c -o build/ram-probe
+          LUMINO_RAM_PROBE="$PWD/build/ram-probe" python3 tests/benchmarks/collections-264/measure_ram.py baseline-build/lumino build/lumino ram-linux.json
+      - run: cmake --install build --prefix dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumino-2.6.4-r7-ram-tail-nojit-linux-x64
+          path: |
+            dist/
+            ram-perf-linux.json
+            ram-linux.json
+          include-hidden-files: true
+          if-no-files-found: error
+      - name: Require shared-worker savings and preserved R2 memory/performance
+        run: python3 tests/benchmarks/collections-264/verify_tail.py ram-perf-linux.json ram-linux.json
+  Windows:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-boost
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-python
+            git
+      - name: Build and verify native runtime
+        shell: msys2 {0}
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 1
+          ctest --test-dir build --output-on-failure
+          python tests/native/test_compact_list_ops_263.py build/lumino.exe
+          python tests/native/test_local_general_perf.py build/lumino.exe
+          python tests/native/test_lmc.py build/lumino.exe
+          python tests/native/test_internal_lmc.py build/lumino.exe
+      - name: Compare exact R2 runtime
+        shell: msys2 {0}
+        run: |
+          git fetch --depth 1 origin 1fc0a570f2eaa7cc69d275fe969357041d584410
+          git worktree add --detach baseline 1fc0a570f2eaa7cc69d275fe969357041d584410
+          cmake -S baseline -B baseline-build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build baseline-build --target lumino --parallel 1
+          python tests/native/test_collection_vm.py build/lumino.exe baseline-build/lumino.exe
+          python tests/native/test_ponytail_vm.py build/lumino.exe baseline-build/lumino.exe
+          python tests/native/test_ponytail_flow.py baseline-build/lumino.exe build/lumino.exe
+          python tests/native/test_ram_packed.py build/lumino.exe baseline-build/lumino.exe
+          python tests/benchmarks/collections-264/compare.py baseline-build/lumino.exe build/lumino.exe ram-perf-windows.json 5
+          python tests/benchmarks/collections-264/measure_ram.py baseline-build/lumino.exe build/lumino.exe ram-windows.json
+          cmake --install build --prefix dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumino-2.6.4-r7-ram-tail-nojit-windows-x64
+          path: |
+            dist/
+            ram-perf-windows.json
+            ram-windows.json
+          include-hidden-files: true
+          if-no-files-found: error
+      - name: Require shared-worker savings and preserved R2 memory/performance
+        shell: msys2 {0}
+        run: python tests/benchmarks/collections-264/verify_tail.py ram-perf-windows.json ram-windows.json

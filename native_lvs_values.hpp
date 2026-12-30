@@ -227,12 +227,24 @@ struct CLVSIntBuffer {
     // pattern falls back to the same packed vectors, never silently truncates.
     struct Run {int64_t first=0,step=0;size_t length=0;};
     using Calc=__int128_t;
-    using Data=std::variant<Run,Narrow,Wide>;
+    // A short append-only tail can retain a large immutable packed base.
+    // The base is never another Tail, so reads remain constant-time and
+    // mutation cannot create chains or change the public Value layout.
+    struct Tail;
+    using TailPtr=shared_ptr<Tail>;
+    using Data=std::variant<Run,Narrow,Wide,TailPtr>;
+    struct Tail {shared_ptr<Data> base;size_t base_count;Wide values;};
+    static_assert(sizeof(Data)==sizeof(std::variant<Run,Narrow,Wide>));
     shared_ptr<Data> data=make_shared<Data>(Run{});
     static bool fits(int64_t v){return v>=INT32_MIN&&v<=INT32_MAX;}
     static bool fits64(Calc v){return v>=INT64_MIN&&v<=INT64_MAX;}
     static Calc at(const Run& r,size_t i){return Calc(r.first)+Calc(r.step)*Calc(i);}
     CLVSIntBuffer()=default;
+    struct SharedTag{};
+    CLVSIntBuffer(shared_ptr<Data> existing,SharedTag):data(std::move(existing)){}
+    static CLVSIntBuffer shared(shared_ptr<Data> existing){return CLVSIntBuffer(std::move(existing),SharedTag{});}
+    const Tail* tail()const{if(auto t=std::get_if<TailPtr>(data.get()))return t->get();return nullptr;}
+    Tail* tail(){if(auto t=std::get_if<TailPtr>(data.get()))return t->get();return nullptr;}
     explicit CLVSIntBuffer(Wide items){
         Run r{};
         if(!items.empty()){r.first=items[0];r.length=items.size();}
@@ -248,10 +260,27 @@ struct CLVSIntBuffer {
             data=make_shared<Data>(std::move(a));
         }else data=make_shared<Data>(std::move(items));
     }
-    void detach(){if(!data.unique())data=make_shared<Data>(*data);}
-    size_t size()const{if(auto r=std::get_if<Run>(data.get()))return r->length;if(auto a=std::get_if<Narrow>(data.get()))return a->size();return std::get<Wide>(*data).size();}
+    void detach(){if(!data.unique()){if(auto t=tail())data=make_shared<Data>(make_shared<Tail>(*t));else data=make_shared<Data>(*data);}}
+    size_t size()const{if(auto r=std::get_if<Run>(data.get()))return r->length;if(auto a=std::get_if<Narrow>(data.get()))return a->size();if(auto a=std::get_if<Wide>(data.get()))return a->size();auto t=tail();return t->base_count+t->values.size();}
     bool empty()const{return size()==0;}
-    int64_t get(size_t i)const{if(auto r=std::get_if<Run>(data.get()))return static_cast<int64_t>(at(*r,i));if(auto a=std::get_if<Narrow>(data.get()))return (*a)[i];return std::get<Wide>(*data)[i];}
+    int64_t get(size_t i)const{
+        if(auto r=std::get_if<Run>(data.get()))return static_cast<int64_t>(at(*r,i));if(auto a=std::get_if<Narrow>(data.get()))return (*a)[i];if(auto a=std::get_if<Wide>(data.get()))return (*a)[i];
+        auto t=tail();if(i>=t->base_count)return t->values[i-t->base_count];
+        if(auto a=std::get_if<Narrow>(t->base.get()))return (*a)[i];return std::get<Wide>(*t->base)[i];
+    }
+    void flatten_tail(int64_t next=0,bool additional=false){
+        if(!tail())return;
+        auto n=size();if(additional&&n==numeric_limits<size_t>::max())throw Error("list too large");
+        auto flatten=[&](auto out){multitasks_impl::memory_preflight(n+additional,sizeof(typename decltype(out)::value_type));out.reserve(n+additional);append_values(out);data=make_shared<Data>(std::move(out));};
+        if(narrow_values()&&fits(next))flatten(Narrow{});else flatten(Wide{});
+    }
+    template<class Vector> bool start_tail(const Vector& old,int64_t v){
+        if(old.size()<16384)return false;
+        if(old.size()>=old.max_size()||(!fits(v)&&old.size()>=Wide{}.max_size()))throw Error("list too large");
+        multitasks_impl::memory_preflight(old.capacity(),sizeof(typename Vector::value_type));
+        data=make_shared<Data>(make_shared<Tail>(Tail{data,old.size(),Wide{v}}));return true;
+    }
+    void restore_if_empty_tail(){if(auto t=tail();t&&t->values.empty()){auto base=t->base;data=std::move(base);}}
     void expand(int64_t v,bool additional){
         const auto r=std::get<Run>(*data);const auto n=r.length;
         const size_t reserve=n+static_cast<size_t>(additional);
@@ -280,9 +309,9 @@ struct CLVSIntBuffer {
                 next.reserve(capacity);next.insert(next.end(),old.begin(),old.end());next.push_back(static_cast<typename decltype(next)::value_type>(v));
                 data=make_shared<Data>(std::move(next));
             };
-            if(auto a=std::get_if<Narrow>(data.get())){if(fits(v))append_shared(*a,Narrow{});else append_shared(*a,Wide{});return;}
-            if(auto a=std::get_if<Wide>(data.get())){append_shared(*a,Wide{});return;}
-            data=make_shared<Data>(*data);
+            if(auto a=std::get_if<Narrow>(data.get())){if(start_tail(*a,v))return;if(fits(v))append_shared(*a,Narrow{});else append_shared(*a,Wide{});return;}
+            if(auto a=std::get_if<Wide>(data.get())){if(start_tail(*a,v))return;append_shared(*a,Wide{});return;}
+            detach();
         }
         if(auto r=std::get_if<Run>(data.get())){
             if(r->length==0){r->first=v;r->length=1;return;}
@@ -293,10 +322,19 @@ struct CLVSIntBuffer {
         if(auto a=std::get_if<Narrow>(data.get())){
             if(fits(v)){a->push_back(static_cast<int32_t>(v));return;}promote();
         }
-        std::get<Wide>(*data).push_back(v);
+        if(auto a=std::get_if<Wide>(data.get())){a->push_back(v);return;}
+        auto t=tail();if(t->values.size()<min<size_t>(4096,t->base_count/4)){
+            multitasks_impl::memory_preflight(t->values.size()+1,sizeof(int64_t));t->values.push_back(v);return;
+        }
+        flatten_tail(v,true);
+        if(auto a=std::get_if<Narrow>(data.get()))a->push_back(static_cast<int32_t>(v));else std::get<Wide>(*data).push_back(v);
     }
     void set(size_t i,int64_t v){
         if(get(i)==v)return;
+        if(auto t=tail()){
+            if(i>=t->base_count){detach();t=tail();t->values[i-t->base_count]=v;return;}
+            flatten_tail(v);
+        }
         detach();
         if(std::holds_alternative<Run>(*data))expand(v,false);
         if(auto a=std::get_if<Narrow>(data.get())){
@@ -319,8 +357,9 @@ struct CLVSIntBuffer {
             auto it=std::find(a->begin(),a->end(),static_cast<int32_t>(v));
             return it==a->end()?not_found:static_cast<size_t>(it-a->begin());
         }
-        const auto& a=std::get<Wide>(*data);auto it=std::find(a.begin(),a.end(),v);
-        return it==a.end()?not_found:static_cast<size_t>(it-a.begin());
+        if(auto a=std::get_if<Wide>(data.get())){auto it=std::find(a->begin(),a->end(),v);return it==a->end()?not_found:static_cast<size_t>(it-a->begin());}
+        auto t=tail();auto p=CLVSIntBuffer::shared(t->base).find_index(v);if(p!=not_found)return p;
+        auto it=std::find(t->values.begin(),t->values.end(),v);return it==t->values.end()?not_found:t->base_count+static_cast<size_t>(it-t->values.begin());
     }
     bool contains(int64_t v)const{return find_index(v)!=not_found;}
     size_t count(int64_t v)const{
@@ -331,12 +370,13 @@ struct CLVSIntBuffer {
         }
         if(auto a=std::get_if<Narrow>(data.get()))
             return fits(v)?static_cast<size_t>(std::count(a->begin(),a->end(),static_cast<int32_t>(v))):0;
-        const auto& a=std::get<Wide>(*data);return static_cast<size_t>(std::count(a.begin(),a.end(),v));
+        if(auto a=std::get_if<Wide>(data.get()))return static_cast<size_t>(std::count(a->begin(),a->end(),v));
+        auto t=tail();return CLVSIntBuffer::shared(t->base).count(v)+static_cast<size_t>(std::count(t->values.begin(),t->values.end(),v));
     }
     void reverse(){
         if(size()<2)return;
         if(auto r=std::get_if<Run>(data.get());r&&!r->step)return;
-        detach();
+        flatten_tail();detach();
         if(auto r=std::get_if<Run>(data.get())){
             if(r->step!=INT64_MIN){r->first=static_cast<int64_t>(at(*r,r->length-1));r->step=-r->step;return;}
             expand(r->first,false);
@@ -361,11 +401,17 @@ struct CLVSIntBuffer {
             if(--r->length==0)*r=Run{};return value;
         }
         if(auto a=std::get_if<Narrow>(data.get())){auto value=a->back();a->pop_back();if(a->empty()&&a->capacity()>=16384)*data=Run{};return value;}
-        auto& a=std::get<Wide>(*data);auto value=a.back();a.pop_back();if(a.empty()&&a.capacity()>=16384)*data=Run{};return value;
+        if(auto a=std::get_if<Wide>(data.get())){auto value=a->back();a->pop_back();if(a->empty()&&a->capacity()>=16384)*data=Run{};return value;}
+        auto t=tail();auto value=t->values.back();t->values.pop_back();restore_if_empty_tail();return value;
     }
     int64_t erase_at(size_t i){
         if(i>=size())throw Error("IndexError: index out of bounds");
-        int64_t result=get(i);detach();
+        int64_t result=get(i);
+        if(auto t=tail()){
+            if(i>=t->base_count){detach();t=tail();t->values.erase(t->values.begin()+i-t->base_count);restore_if_empty_tail();return result;}
+            flatten_tail();
+        }
+        detach();
         if(auto r=std::get_if<Run>(data.get())){
             if(r->length==1){*r=Run{};return result;}
             if(!r->step||i==r->length-1){--r->length;return result;}
@@ -378,7 +424,7 @@ struct CLVSIntBuffer {
         return result;
     }
     void sort(){
-        detach();
+        flatten_tail();detach();
         if(auto r=std::get_if<Run>(data.get())){
             if(r->length<2||r->step>=0)return;
             if(r->step!=INT64_MIN){r->first=static_cast<int64_t>(at(*r,r->length-1));r->step=-r->step;return;}
@@ -389,12 +435,33 @@ struct CLVSIntBuffer {
     bool narrow_values()const{
         if(std::holds_alternative<Narrow>(*data))return true;
         if(auto r=std::get_if<Run>(data.get()))return !r->length||(fits(r->first)&&fits(static_cast<int64_t>(at(*r,r->length-1))));
+        if(auto t=tail())return std::holds_alternative<Narrow>(*t->base)&&all_of(t->values.begin(),t->values.end(),fits);
         return false;
     }
     template<class Vector> void append_values(Vector& out)const{
         if(auto a=std::get_if<Narrow>(data.get()))out.insert(out.end(),a->begin(),a->end());
         else if(auto a=std::get_if<Wide>(data.get()))out.insert(out.end(),a->begin(),a->end());
+        else if(auto t=tail()){CLVSIntBuffer::shared(t->base).append_values(out);out.insert(out.end(),t->values.begin(),t->values.end());}
         else {const auto& r=std::get<Run>(*data);for(size_t i=0;i<r.length;++i)out.push_back(static_cast<typename Vector::value_type>(at(r,i)));}
+    }
+    static CLVSIntBuffer arithmetic_run(int64_t first,int64_t step,size_t length){
+        CLVSIntBuffer result;*result.data=Run{first,step,length};return result;
+    }
+    // Ordered packed dictionary snapshots need no temporary Wide vector
+    // followed by a second compact allocation. Detect a run/width in one
+    // read-only pass, then directly fill the selected packed storage.
+    template<class Each> static CLVSIntBuffer from_ordered_values(size_t n,Each each){
+        CLVSIntBuffer result;Run r{};size_t i=0;bool ar=true,narrow=true;
+        each([&](int64_t v){
+            if(!i)r.first=v;
+            else if(i==1){Calc step=Calc(v)-r.first;ar=fits64(step);if(ar)r.step=static_cast<int64_t>(step);}
+            else if(ar&&at(r,i)!=v)ar=false;
+            narrow=narrow&&fits(v);++i;
+        });
+        r.length=i;if(ar){*result.data=r;return result;}
+        auto fill=[&](auto out){multitasks_impl::memory_preflight(n,sizeof(typename decltype(out)::value_type));out.reserve(n);each([&](int64_t v){out.push_back(static_cast<typename decltype(out)::value_type>(v));});*result.data=std::move(out);};
+        if(narrow)fill(Narrow{});else fill(Wide{});
+        return result;
     }
     CLVSIntBuffer repeated(size_t count)const{
         if(!count||empty())return {};
@@ -424,7 +491,8 @@ struct CLVSIntBuffer {
     }
     Wide copy_ints()const{
         if(auto r=std::get_if<Run>(data.get())){Wide a;a.reserve(r->length);for(size_t i=0;i<r->length;++i)a.push_back(static_cast<int64_t>(at(*r,i)));return a;}
-        if(auto a=std::get_if<Narrow>(data.get()))return Wide(a->begin(),a->end());return std::get<Wide>(*data);
+        if(auto a=std::get_if<Narrow>(data.get()))return Wide(a->begin(),a->end());if(auto a=std::get_if<Wide>(data.get()))return *a;
+        Wide a;a.reserve(size());append_values(a);return a;
     }
     void release(){data.reset();}
 };

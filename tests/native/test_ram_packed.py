@@ -31,3 +31,41 @@ with tempfile.TemporaryDirectory() as d:
    run=subprocess.run([str(engine),str(p)],env=env,text=True,capture_output=True,timeout=120)
    assert run.returncode==0 and run.stdout=='RAM_PACKED_OK\n',(engine,vm,local,clvs,run.stdout,run.stderr)
  print('RAM_PACKED_OK: 48 randomized operator/alias cases x4 VM modes; shared append, promotion, drain, mixed aliases')
+# Worker live-memory estimator must account for the immutable base once per
+# task, including when two separate append-only COW snapshots share it.
+worker_source='''addm //Console, multitasks//
+#[Console,multitasks]#.init()
+list data:(int)=[]
+for(var i:(int)=0,i<50000,i++):{data.append((i*17)%997)}
+function bounded(;return:(int)):{
+ var a:(lst)=data.copy()
+ a.append(11)
+ var b:(lst)=a.copy()
+ b.append(22)
+ assert(data.len()==50000 AND a.len()==50001 AND b.len()==50002 AND a[-1]==11 AND b[-1]==22)
+ return a.len()+b.len()
+}
+var ok:(int)=multitasks.thread(bounded,())
+multitasks.setMemoryLimit(ok,1500000)
+multitasks.start(ok)
+multitasks.join(ok)
+assert(multitasks.status(ok)=="DONE" AND multitasks.result(ok)==100003)
+assert(multitasks.memoryPeak(ok)>=200000 AND multitasks.memoryPeak(ok)<=1500000)
+multitasks.release(ok)
+var small:(int)=multitasks.thread(bounded,())
+multitasks.setMemoryLimit(small,100000)
+multitasks.start(small)
+multitasks.join(small)
+assert(multitasks.status(small)=="FAILED" AND multitasks.getError(small).contains("memory limit"))
+multitasks.release(small)
+assert(data.len()==50000)
+Console.println("TAIL_WORKER_BUDGET_OK")
+'''
+with tempfile.TemporaryDirectory() as d:
+ p=Path(d)/'worker.lmno';p.write_text(worker_source,encoding='utf-8')
+ for vm,local in [('1','1'),('0','1'),('1','0')]:
+  env=dict(os.environ,LUMINO_LEGACY='0',LUMINO_VM=vm,LUMINO_LVM_LOCAL=local,LUMINO_CLVS='1',LUMINO_MULTITASKS_POOL_SIZE='2')
+  for engine in dict.fromkeys((ref,exe)):
+   run=subprocess.run([str(engine),str(p)],env=env,text=True,capture_output=True,timeout=120)
+   assert run.returncode==0 and run.stdout=='TAIL_WORKER_BUDGET_OK\n',(engine,vm,local,run.stdout,run.stderr)
+ print('TAIL_WORKER_BUDGET_OK: 3 modes, parent isolation and live memory limit enforcement')

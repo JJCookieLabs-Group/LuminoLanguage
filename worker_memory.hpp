@@ -26,6 +26,7 @@ struct MemoryEstimate {
         charge(sizeof(CLVSIntBuffer::Data));
         if(auto p=get_if<CLVSIntBuffer::Narrow>(b.data.get()))array(p->capacity(),sizeof(int32_t));
         if(auto p=get_if<CLVSIntBuffer::Wide>(b.data.get()))array(p->capacity(),sizeof(int64_t));
+        if(auto t=b.tail()){charge(sizeof(CLVSIntBuffer::Tail));array(t->values.capacity(),sizeof(int64_t));integer_buffer(CLVSIntBuffer::shared(t->base));}
     }
     void flat(const CLVSFlatStorage& f){
         if(!storage(f.backing.get()))return;

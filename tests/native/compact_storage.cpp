@@ -97,9 +97,26 @@ int main(){
     require(std::holds_alternative<CLVSIntBuffer::Run>(*repeated.data)&&repeated.size()==1000000&&repeated.get(999999)==7);
     auto joined=repeated.joined(seven);require(joined.size()==1000001&&joined.get(1000000)==7&&std::holds_alternative<CLVSIntBuffer::Run>(*joined.data));
     joined.set(0,8);require(repeated.get(0)==7&&seven.get(0)==7&&joined.get(0)==8);
-    auto append_snapshot=snapshot;append_snapshot.push_back(31);auto narrow_storage=std::get_if<CLVSIntBuffer::Narrow>(append_snapshot.data.get());
-    require(narrow_storage&&append_snapshot.size()==200001&&narrow_storage->capacity()<=225001&&snapshot.size()==200000);
-    auto promoted=snapshot;promoted.push_back(INT64_MAX);require(promoted.get(200000)==INT64_MAX&&snapshot.size()==200000&&std::holds_alternative<CLVSIntBuffer::Wide>(*promoted.data));
+    auto append_snapshot=snapshot;append_snapshot.push_back(31);auto tail_storage=append_snapshot.tail();
+    require(tail_storage&&tail_storage->base==snapshot.data&&tail_storage->values.size()==1&&append_snapshot.size()==200001&&snapshot.size()==200000);
+    auto tail_copy=append_snapshot;tail_copy.push_back(-77);tail_copy.set(200000,-78);
+    require(append_snapshot.get(200000)==31&&tail_copy.get(200000)==-78&&tail_copy.get(200001)==-77&&tail_copy.tail()->base==snapshot.data);
+    require(tail_copy.find_index(-77)==200001&&tail_copy.count(-78)==1&&tail_copy.find_index(1)==0);
+    auto tail_twice=tail_copy.repeated(2);require(tail_twice.size()==400004&&tail_twice.get(200001)==-77&&tail_twice.get(200002)==1&&tail_twice.get(400003)==-77);
+    auto tail_join=tail_copy.joined(append_snapshot);require(tail_join.size()==400003&&tail_join.get(200001)==-77&&tail_join.get(400002)==31);
+    auto ordered=CLVSIntBuffer::from_ordered_values(4,[](auto visit){for(int64_t v:{8,11,14,17})visit(v);});
+    require(std::holds_alternative<CLVSIntBuffer::Run>(*ordered.data)&&ordered.get(3)==17);
+    auto ordered_narrow=CLVSIntBuffer::from_ordered_values(3,[](auto visit){for(int64_t v:{3,17,-2})visit(v);});
+    require(std::holds_alternative<CLVSIntBuffer::Narrow>(*ordered_narrow.data)&&ordered_narrow.get(2)==-2);
+    auto ordered_wide=CLVSIntBuffer::from_ordered_values(3,[](auto visit){for(int64_t v:{INT64_MAX,int64_t(0),INT64_MIN})visit(v);});
+    require(std::holds_alternative<CLVSIntBuffer::Wide>(*ordered_wide.data)&&ordered_wide.get(0)==INT64_MAX&&ordered_wide.get(2)==INT64_MIN);
+
+    require(tail_copy.erase_at(200000)==-78&&tail_copy.pop_back()==-77&&tail_copy.data==snapshot.data);
+    auto promoted=snapshot;promoted.push_back(INT64_MAX);require(promoted.get(200000)==INT64_MAX&&snapshot.size()==200000&&promoted.tail()->base==snapshot.data);
+    promoted.set(0,INT64_MIN);require(promoted.get(0)==INT64_MIN&&promoted.get(200000)==INT64_MAX&&snapshot.get(0)==1&&std::holds_alternative<CLVSIntBuffer::Wide>(*promoted.data));
+    auto sorted=append_snapshot;sorted.sort();require(!sorted.tail()&&sorted.get(0)==0&&append_snapshot.get(0)==1);
+    auto reversed=append_snapshot;reversed.reverse();require(!reversed.tail()&&reversed.get(0)==31&&reversed.get(200000)==1);
+    auto growth=snapshot;for(int64_t i=0;i<4097;i++)growth.push_back(-i-1);require(!growth.tail()&&growth.size()==204097&&growth.get(204096)==-4097&&snapshot.size()==200000);
     while(!append_snapshot.empty())append_snapshot.pop_back();require(std::holds_alternative<CLVSIntBuffer::Run>(*append_snapshot.data)&&snapshot.size()==200000);
     // Preflight rejects an unaffordable new allocation before detaching
     // or altering the shared data (worker memory budgets remain enforced).
