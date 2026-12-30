@@ -191,9 +191,15 @@ struct Plan {
 #endif
     size_t freg(double v=0,Binding* b=nullptr){size_t id=floats.size();floats.push_back({v});float_bindings.push_back(b);float_dirty.push_back(0);return id;}
     size_t breg(bool v=false,Binding* b=nullptr){size_t id=bools.size();bools.push_back({v});bool_bindings.push_back(b);bool_dirty.push_back(0);return id;}
+    static Binding* lookup_existing(const S& scope,const string& name){
+        for(auto s=scope.get();s;s=s->parent_.get()){
+            auto i=s->data.find(name);if(i!=s->data.end())return &i->second;
+            if(s->resolver)return nullptr;
+        }
+        return nullptr;
+    }
     Binding* lookup(const string& name){
-        if(lexical_locals.count(name))return nullptr;
-        for(auto s=context;s;s=s->parent()){auto i=s->data.find(name);if(i!=s->data.end())return &i->second;if(s->resolver)return nullptr;}return nullptr;
+        return lexical_locals.count(name)?nullptr:lookup_existing(context,name);
     }
     bool resolve_float(const string& name,size_t& id){
         if(slots.count(name))return false;
@@ -304,17 +310,9 @@ struct Plan {
         // A loop counter shadows any external binding of the same name.
         if(slots.count(name))return false;
         auto it=string_slots.find(name);if(it!=string_slots.end()){id=it->second;return true;}
-        if(lexical_locals.count(name))return false;
-        for(auto s=context;s;s=s->parent()){
-            auto i=s->data.find(name);
-            if(i!=s->data.end()){
-                auto& b=i->second;
-                if((b.type!="string"&&b.type!="str"&&b.type!="any")||b.v->k()!="string")return false;
-                id=strreg(b.v->sread(),&b);string_slots.emplace(name,id);return true;
-            }
-            if(s->resolver)return false;
-        }
-        return false;
+        auto b=lookup(name);
+        if(!b||(b->type!="string"&&b->type!="str"&&b->type!="any")||b->v->type_id!=LVSId::String)return false;
+        id=strreg(b->v->sread(),b);string_slots.emplace(name,id);return true;
     }
     bool string_literal(R n,string& result){
         if(!n)return false;
@@ -412,38 +410,25 @@ struct Plan {
         code.push_back({n->t=="="?Op::StrMove:Op::StrConcat,dst,n->t=="="?src:dst,src});
         return true;
     }
-    size_t reg(cpp_int value=0,Binding* b=nullptr){
+    template<class Integer=int64_t>
+    size_t reg(Integer value=0,Binding* b=nullptr){
         size_t id=regs.size();regs.emplace_back();regs.back().set(std::move(value));bindings.push_back(b);dirty.push_back(0);return id;
     }
     size_t binding_reg(Binding* b){
         for(size_t j=0;j<bindings.size();++j)if(bindings[j]==b)return j;
-        return reg(b->v->i(),b);
+        return b->v->type_id==LVSId::SmallInt?reg(b->v->small_value(),b):reg(b->v->i(),b);
     }
     bool resolve_capture(const string& name,size_t& id){
         // Resolve in the definition's scope, not the caller's loop locals.
-        for(auto s=inline_scope;s;s=s->parent()){
-            auto it=s->data.find(name);
-            if(it!=s->data.end()){
-                auto& b=it->second;if(b.type!="int"||b.v->k()!="int")return false;
-                id=binding_reg(&b);return true;
-            }
-            if(s->resolver)return false;
-        }
-        return false;
+        auto b=lookup_existing(inline_scope,name);
+        if(!b||b->type!="int"||!b->v->is_integer())return false;
+        id=binding_reg(b);return true;
     }
     bool resolve(const string& name,size_t& id){
         auto it=slots.find(name);if(it!=slots.end()){id=it->second;return true;}
-        if(lexical_locals.count(name))return false;
-        for(auto s=context;s;s=s->parent()){
-            auto i=s->data.find(name);
-            if(i!=s->data.end()){
-                auto& b=i->second;
-                if((b.type!="int"&&b.type!="any")||b.v->k()!="int")return false;
-                id=binding_reg(&b);slots.emplace(name,id);return true;
-            }
-            if(s->resolver)return false;
-        }
-        return false;
+        auto b=lookup(name);
+        if(!b||(b->type!="int"&&b->type!="any")||!b->v->is_integer())return false;
+        id=binding_reg(b);slots.emplace(name,id);return true;
     }
     bool literal(R n,cpp_int& result){
         if(!n)return false;
@@ -898,7 +883,7 @@ struct Plan {
         string_written(ins.d);
     }
     void flush(){
-        for(size_t i=0;i<regs.size();++i)if(bindings[i]&&dirty[i])bindings[i]->v=integer(regs[i].value());
+        for(size_t i=0;i<regs.size();++i)if(bindings[i]&&dirty[i])bindings[i]->v=box_int(regs[i]);
         for(size_t i=0;i<strings.size();++i)if(string_bindings[i]&&string_dirty[i])string_bindings[i]->v=text(strings[i].value);
         for(size_t i=0;i<floats.size();++i)if(float_bindings[i]&&float_dirty[i])float_bindings[i]->v=num(floats[i].value);
         for(size_t i=0;i<bools.size();++i)if(bool_bindings[i]&&bool_dirty[i])bool_bindings[i]->v=make_lumino_bool(bools[i].value);
@@ -1443,11 +1428,10 @@ struct ScalarPlanCache {
         if(!p->collections.empty()||!p->strings.empty()||!p->math_functions.empty()||!scalar_tree(recipe)||p->regs.size()>128||p->code.size()>512)return {};
         auto c=make_unique<ScalarPlanCache>();c->recipe=recipe;
         auto extract=[&](const auto& names,const auto& bindings,unsigned bank){
-            size_t count=0;
             for(size_t j=0;j<bindings.size();++j)if(bindings[j]){
                 auto found=find_if(names.begin(),names.end(),[&](const auto& x){return x.second==j;});
                 if(found==names.end()||p->lookup(found->first)!=bindings[j])return false;
-                c->externals.push_back({j,found->first,bindings[j]->type,bindings[j]->constant,bank});++count;
+                c->externals.push_back({j,found->first,bindings[j]->type,bindings[j]->constant,bank});
             }
             return true;
         };
@@ -1493,25 +1477,21 @@ inline bool try_loop(R n,S s,bool smanip_ready,InlineLookup inliner={},uint64_t*
     const bool reuse=reuse_scalar&&!task_control::current;
     if(!reuse){Plan p(s,smanip_ready,std::move(inliner));if(!p.compile(n))return false;return finish_typed(p,tight_count,returned);}
     static thread_local map<const Recipe*,unique_ptr<ScalarPlanCache>> cache;
-    if(reuse){
-        auto found=cache.find(n.get());
-        if(found!=cache.end()){
-            bool bound=false;try{bound=found->second->recipe.lock()==n&&found->second->rebind(s);}catch(...){found->second->detach();cache.erase(found);throw;}
-            if(bound){
-                auto& c=*found->second;
-                try{bool result=finish_typed(*c.plan,tight_count,returned);c.detach();return result;}catch(...){c.detach();throw;}
-            }
-            cache.erase(found);
+    auto found=cache.find(n.get());
+    if(found!=cache.end()){
+        bool bound=false;try{bound=found->second->recipe.lock()==n&&found->second->rebind(s);}catch(...){found->second->detach();cache.erase(found);throw;}
+        if(bound){
+            auto& c=*found->second;
+            try{bool result=finish_typed(*c.plan,tight_count,returned);c.detach();return result;}catch(...){c.detach();throw;}
         }
+        cache.erase(found);
     }
-    auto p=make_unique<Plan>(s,smanip_ready,std::move(inliner));p->typed_cache_allowed=reuse;
+    auto p=make_unique<Plan>(s,smanip_ready,std::move(inliner));p->typed_cache_allowed=true;
     if(!p->compile(n))return false;
-    if(reuse){
-        if(auto c=ScalarPlanCache::capture(n,p)){
-            if(cache.size()>=64)cache.clear();
-            auto& inserted=*cache.emplace(n.get(),std::move(c)).first->second;
-            try{bool result=finish_typed(*inserted.plan,tight_count,returned);inserted.detach();return result;}catch(...){inserted.detach();throw;}
-        }
+    if(auto c=ScalarPlanCache::capture(n,p)){
+        if(cache.size()>=64)cache.clear();
+        auto& inserted=*cache.emplace(n.get(),std::move(c)).first->second;
+        try{bool result=finish_typed(*inserted.plan,tight_count,returned);inserted.detach();return result;}catch(...){inserted.detach();throw;}
     }
     return finish_typed(*p,tight_count,returned);
 }

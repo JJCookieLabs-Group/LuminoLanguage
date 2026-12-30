@@ -24,7 +24,7 @@ def oracle(seed,n):
 base=Path(sys.argv[1]).resolve(); candidate=Path(sys.argv[2]).resolve(); count=int(sys.argv[4]) if len(sys.argv)>4 else 5
 rng=random.Random(38491)
 reports={}
-for mode in ('1','0'):
+for mode,vm,local in (('1','1','1'),('0','0','1'),('typed','1','0')):
  samples={name:[] for name in ('baseline','candidate')}
  for i in range(count+1):
   seed=rng.randrange(1,2147483647)
@@ -36,17 +36,19 @@ for mode in ('1','0'):
   snapshots={'snapshot':s}
   for j in range(1000):s+=table.pop(j*3)
   table[0]=99;s+=list(table)[-1]+table[0]+len(table);snapshots['delete']=s
-  order=[('baseline',base),('candidate',candidate)];rng.shuffle(order)
-  for name,exe in order:
-   times={}
-   for src,n,want in [(d/'benchmark12'/'benchmark.lmno',1,expected),(d/'collection-bench.lmno',20000,micro),(d/'dict-snapshots.lmno',12000,snapshots)]:
-    env={**os.environ,'LUMINO_VM':mode,'LUMINO_LEGACY':'0','LUMINO_LVM_LOCAL':'1','LUMINO_CLVS':'1'}
+  # Interleave the same workload before moving to the next one.
+  pair_times={'baseline':{},'candidate':{}}
+  for src,n,want in [(d/'benchmark12'/'benchmark.lmno',1,expected),(d/'collection-bench.lmno',20000,micro),(d/'dict-snapshots.lmno',12000,snapshots)]:
+   order=[('baseline',base),('candidate',candidate)];rng.shuffle(order)
+   for name,exe in order:
+    env={**os.environ,'LUMINO_VM':vm,'LUMINO_LEGACY':'0','LUMINO_LVM_LOCAL':local,'LUMINO_CLVS':'1'}
     proc=subprocess.run([str(exe),str(src)],input=(f'{n}\n' if src.name=='dict-snapshots.lmno' else f'{seed}\n{n}\n'),text=True,capture_output=True,timeout=60,check=True,env=env)
     got={}
     for l in proc.stdout.splitlines():
-     k,v,t=l.split('|');got[k]=int(v);times[k]=float(t)
+     k,v,t=l.split('|');got[k]=int(v);pair_times[name][k]=float(t)
     assert got==want,(name,mode,seed,got,want)
-   if i:samples[name].append(times)
+  if i:
+   for name,times in pair_times.items():samples[name].append(times)
   print('mode',mode,'run',i,flush=True)
  medians={k:{task:statistics.median(s[task] for s in rows) for task in rows[0]} for k,rows in samples.items()}
  totals={k:statistics.median(sum(x[f.__name__] for f in b.TASKS) for x in rows) for k,rows in samples.items()}

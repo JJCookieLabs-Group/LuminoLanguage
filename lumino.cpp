@@ -362,21 +362,17 @@ struct SlotCacheGuard {
     }
     return declares;
 }
-struct ReusableBodyFrame {
+template<size_t Capacity>
+struct BindingFrame {
     S scope;
     using Node=map<string,Binding>::node_type;
-    boost::container::small_vector<Node,8> spare;
-    explicit ReusableBodyFrame(S child):scope(std::move(child)){}
-    ReusableBodyFrame(const ReusableBodyFrame&)=delete;
-    void recycle(){
-        while(!scope->data.empty()){
-            auto node=scope->data.extract(scope->data.begin());auto& v=node.mapped().v;
-            if(v&&(v.use_count()!=1||(v->type_id!=LVSId::SmallInt&&v->type_id!=LVSId::Float&&v->type_id!=LVSId::Bool)))v.reset();
-            spare.emplace_back(std::move(node));
-        }
-    }
+    boost::container::small_vector<Node,Capacity> spare;
+    explicit BindingFrame(S child):scope(std::move(child)){}
+    BindingFrame(const BindingFrame&)=delete;
     Node take(const string& name){
-        for(size_t j=0;j<spare.size();++j)if(spare[j].key()==name){auto node=std::move(spare[j]);if(j+1<spare.size())spare[j]=std::move(spare.back());spare.pop_back();return node;}
+        for(size_t j=0;j<spare.size();++j)if(spare[j].key()==name){
+            auto node=std::move(spare[j]);if(j+1<spare.size())spare[j]=std::move(spare.back());spare.pop_back();return node;
+        }
         return {};
     }
     void bind(const string& name,const string& type,V value,bool c,bool tmp){
@@ -386,24 +382,18 @@ struct ReusableBodyFrame {
         else{node.mapped()=Binding{std::move(checked),type,c,tmp};scope->data.insert(std::move(node));}
     }
 };
-// A bounded per-Runtime cache of empty ordinary-function frames. A call scope
-// can be recycled only after checking its actual shared ownership: escaping
-// closures, classes and other live owners keep the original Scope. Nodes carry
-// no Value references while idle, so the pool cannot prolong object lifetimes.
-struct CallFrameStorage {
-    S scope;using Node=map<string,Binding>::node_type;
-    boost::container::small_vector<Node,16> spare;
-    explicit CallFrameStorage(S child):scope(std::move(child)){}
-    void bind(const string& name,const string& type,V value,bool c,bool tmp){
-        if(scope->data.count(name))throw Error("already declared: "+name);
-        auto checked=check(std::move(value),type);
-        for(size_t j=0;j<spare.size();++j)if(spare[j].key()==name){
-            auto node=std::move(spare[j]);if(j+1<spare.size())spare[j]=std::move(spare.back());spare.pop_back();
-            node.mapped()=Binding{std::move(checked),type,c,tmp};scope->data.insert(std::move(node));return;
+struct ReusableBodyFrame:BindingFrame<8> {
+    using BindingFrame::BindingFrame;
+    void recycle(){
+        while(!scope->data.empty()){
+            auto node=scope->data.extract(scope->data.begin());auto& v=node.mapped().v;
+            if(v&&(v.use_count()!=1||(v->type_id!=LVSId::SmallInt&&v->type_id!=LVSId::Float&&v->type_id!=LVSId::Bool)))v.reset();
+            spare.emplace_back(std::move(node));
         }
-        scope->data.emplace(name,Binding{std::move(checked),type,c,tmp});
     }
 };
+// Escaping scopes are never recycled; idle call-frame nodes carry no Value references.
+using CallFrameStorage=BindingFrame<16>;
 struct CallFramePool {
     vector<unique_ptr<CallFrameStorage>> available;
     unique_ptr<CallFrameStorage> acquire(const S& parent){
@@ -517,8 +507,8 @@ S virtual_scope(V f,const A& args){
 V call(V f,A a){
     task_control::poll();
     DepthGuard guard(call_depth,512,"Recursion limit exceeded");
-    if(f->k()=="native")return f->fn()(std::move(a));
-    if(f->k()=="class"){
+    if(f->type_id==LVSId::Native)return f->fn()(std::move(a));
+    if(f->type_id==LVSId::Class){
         auto obj=val("instance");obj->s()=f->s();obj->parent()=f;obj->scope()=scope(f->scope());declare(obj->scope(),"self","any",obj);
         vector<V> chain;for(auto c=f;c;c=c->parent())chain.push_back(c);reverse(chain.begin(),chain.end());
         for(auto& c:chain){
@@ -532,7 +522,7 @@ V call(V f,A a){
         obj->scope()->data.erase(string(1,char(31))+"super");
         obj->scope()->cleanup();if(obj->scope()->data.count("init"))call(obj->scope()->get("init"),std::move(a));else if(!a.empty())throw Error("class has no constructor");return obj;
     }
-    if(f->k()!="function")throw Error("not callable");
+    if(f->type_id!=LVSId::Function)throw Error("not callable");
     auto def=f->bytecode();
     lumino_debug::FrameGuard debug_frame(def->name,f->scope());
     if(vm_enabled&&!lvm_local_enabled){V quick;if(try_typed_collection_call(f,std::span<const V>(a.data(),a.size()),quick))return quick;}
@@ -567,7 +557,7 @@ if(n=="find"||n=="count")return native([v,n](A a){require_arity(a,1,1,n.c_str())
 }if(auto p=clvs_native_bytes(v)){if(p->empty())return integer(n=="find"?-1:0);require_comparable(x);auto b=byte_query(x);if(b<0)return integer(n=="find"?-1:0);auto c=static_cast<unsigned char>(b);if(n=="count")return integer(std::count(p->begin(),p->end(),c));auto it=std::find(p->begin(),p->end(),c);return integer(it==p->end()?-1:static_cast<long long>(it-p->begin()));}if(v->type_id==LVSId::Set&&n=="find"){auto pos=clvs_set_find(v,x);return pos==clvs_missing?integer(-1):integer(pos);}if(v->type_id==LVSId::Dict&&n=="find"){auto pos=clvs_dict_find(v,x);return pos==clvs_missing?integer(-1):integer(pos);}A owned;CLVSSequenceView items;if(v->type_id==LVSId::List||v->type_id==LVSId::Tuple||v->type_id==LVSId::Bytes)items=clvs_sequence(v);else if(v->type_id==LVSId::Set){auto& a=clvs_set_entries(v);items={a.data(),a.size()};}else{owned=iterable(v);items={owned.data(),owned.size()};}long long c=0;for(size_t j=0;j<items.size();j++)if(equal(items[j],x)){if(n=="find")return integer(j);c++;}return integer(n=="find"?-1:c);});
 if(v->k()=="lst"||v->k()=="set"){if(n=="append"||n=="insert"||n=="add")return native([v,n](A a){if(n=="insert"){require_arity(a,2,2,"insert");auto i=small(a[0]);if(i<0)i+=v->a().size();i=max(0LL,min(i,(long long)v->a().size()));auto item=list_element(v,a[1]);if(v->k()!="set"||!contains(v,item))v->a().insert(v->a().begin()+i,item);}else{require_arity(a,1,1,n.c_str());auto item=list_element(v,a[0]);if(v->type_id==LVSId::Set)clvs_set_add(v,item);else v->a().push_back(item);}return val();});if(n=="del"||n=="pop")return native([v,n](A a){require_arity(a,0,1,n.c_str());if(clvs_hash_enabled()&&v->type_id==LVSId::List)if(auto p=clvs_native_list(v)){
     if(a.empty())return integer_small(p->native_values.pop_back());auto i=idx(a.at(0),p->native_values.size());return integer_small(p->native_values.erase_at(i));
-}auto i=idx(a.empty()?integer(-1):a.at(0),v->a().size());auto x=v->a()[i];v->a().erase(v->a().begin()+i);return x;});if(n=="sort")return native([v](A a){require_arity(a,0,0,"sort");if(clvs_hash_enabled()&&v->type_id==LVSId::List)if(auto p=clvs_native_list(v)){p->native_values.sort();return val();}auto& entries=v->a();stable_sort(entries.begin(),entries.end(),lessv);return val();});if(n=="reverse")return native([v](A a){require_arity(a,0,0,"reverse");if(clvs_hash_enabled()&&v->type_id==LVSId::List)if(auto p=clvs_native_list(v)){p->native_values.reverse();return val();}reverse(v->a().begin(),v->a().end());return val();});if(n=="clear")return native([v](A a){require_arity(a,0,0,"clear");if(clvs_hash_enabled()&&v->type_id==LVSId::List)if(auto p=clvs_native_list(v)){p->native_values.clear();return val();}v->a().clear();return val();});if(n=="discard")return native([v](A a){require_arity(a,1,1,"discard");v->a().erase(remove_if(v->a().begin(),v->a().end(),[&](V x){return equal(x,a.at(0));}),v->a().end());return val();});if(n=="union"||n=="intersection"||n=="difference")return native([v,n](A a){require_arity(a,1,1,n.c_str());auto b=a[0];auto r=val("set");for(auto&x:v->a())if(n=="union"||(contains(b,x)==(n=="intersection")))clvs_set_add(r,x);if(n=="union")for(auto&x:iterable(b))clvs_set_add(r,x);return r;});}
+}auto i=idx(a.empty()?integer(-1):a.at(0),v->a().size());auto x=v->a()[i];v->a().erase(v->a().begin()+i);return x;});if(n=="sort")return native([v](A a){require_arity(a,0,0,"sort");clvs_sequence_sort(v);return val();});if(n=="reverse")return native([v](A a){require_arity(a,0,0,"reverse");if(clvs_hash_enabled()&&v->type_id==LVSId::List)if(auto p=clvs_native_list(v)){p->native_values.reverse();return val();}reverse(v->a().begin(),v->a().end());return val();});if(n=="clear")return native([v](A a){require_arity(a,0,0,"clear");if(clvs_hash_enabled()&&v->type_id==LVSId::List)if(auto p=clvs_native_list(v)){p->native_values.clear();return val();}v->a().clear();return val();});if(n=="discard")return native([v](A a){require_arity(a,1,1,"discard");v->a().erase(remove_if(v->a().begin(),v->a().end(),[&](V x){return equal(x,a.at(0));}),v->a().end());return val();});if(n=="union"||n=="intersection"||n=="difference")return native([v,n](A a){require_arity(a,1,1,n.c_str());auto b=a[0];auto r=val("set");for(auto&x:v->a())if(n=="union"||(contains(b,x)==(n=="intersection")))clvs_set_add(r,x);if(n=="union")for(auto&x:iterable(b))clvs_set_add(r,x);return r;});}
 if(v->k()=="dct"){if(n=="add")return native([v](A a){require_arity(a,2,2,"dict.add");dictput(v,a[0],a[1]);return val();});if(n=="del")return native([v](A a){require_arity(a,1,1,"dict.del");if(a[0]->type_id==LVSId::SmallInt)if(auto p=clvs_packed_dict(v)){int64_t value;if(!p->erase_key(a[0]->small_value(),value))throw Error("KeyError");return integer_small(value);}for(auto it=v->dict().begin();it!=v->dict().end();++it)if(equal(it->first,a.at(0))){auto x=it->second;v->dict().erase(it);return x;}throw Error("KeyError");});if(n=="clear")return native([v](A a){require_arity(a,0,0,"dict.clear");if(auto p=clvs_packed_dict(v)){p->clear_packed();return val();}v->dict().clear();return val();});if(n=="keys"||n=="values"||n=="items")return native([v,n](A a){require_arity(a,0,0,n.c_str());if(auto p=clvs_packed_dict(v)){
         if(n!="items"){vector<int64_t> values;values.reserve(p->count());p->visit_ordered([&](int64_t k,int64_t x){values.push_back(n=="keys"?k:x);});return static_pointer_cast<Value>(gc_make<LVSCompactIntList>(std::move(values)));}
         A result;result.reserve(p->count());p->visit_ordered([&](int64_t k,int64_t x){result.push_back(arr({integer_small(k),integer_small(x)},"tuple"));});return arr(std::move(result));
@@ -906,15 +896,13 @@ V invoke_site(const lvm::CallSite& c,S s){
     }
     if(!clvs_external_native&&n=="sort"&&c.args.empty()&&!c.direct_attr&&obj->type_id==LVSId::List){
         task_control::poll();DepthGuard guard(call_depth,512,"Recursion limit exceeded");
-        if(clvs_hash_enabled())if(auto packed=clvs_native_list(obj)){packed->native_values.sort();return val();}
-        auto& items=obj->a();stable_sort(items.begin(),items.end(),lessv);return val();
+        clvs_sequence_sort(obj);return val();
     }
     if(!clvs_external_native&&!c.direct_attr&&obj->type_id==LVSId::List&&n=="pop"&&c.args.empty()){
         task_control::poll();DepthGuard guard(call_depth,512,"Recursion limit exceeded");
-        if(clvs_hash_enabled())if(auto p=clvs_native_list(obj)){return integer_small(p->native_values.pop_back());}
-        auto& items=obj->a();if(items.empty())throw Error("IndexError: index out of bounds");auto value=items.back();items.pop_back();return value;
+        return clvs_list_pop(obj);
     }
-    if(obj->k()=="lst"&&n=="append"&&c.args.size()==1&&!c.args[0].named){auto value=execute(c.args[0].code,s);auto checked=list_element(obj,value);if(clvs_hash_enabled()&&checked->type_id==LVSId::SmallInt)if(auto p=clvs_native_list(obj)){p->native_values.push_back(checked->small_value());return val();}obj->a().push_back(checked);return val();}
+    if(obj->type_id==LVSId::List&&n=="append"&&c.args.size()==1&&!c.args[0].named){clvs_list_append(obj,execute(c.args[0].code,s));return val();}
     if(obj->k()=="smanip_view"){
         if(!smanip_impl::supported(n))throw Error("smanip: unknown method "+n);
         return smanip_impl::apply(obj->parent(),n,arguments(c.args,s));
@@ -1000,13 +988,6 @@ V generic_binary(const lvm::Instruction& i,V a,V b){
     double f;if(scalar_float(i.scalar,a,b,f))return num(f);
     return op(i.t,std::move(a),std::move(b));
 }
-static bool generic_truth(const V& v){
-    switch(v->type_id){
-    case LVSId::Void:return false;case LVSId::Bool:return v->b();case LVSId::SmallInt:return v->small_value()!=0;
-    case LVSId::Float:return v->d()!=0.0;case LVSId::String:return !v->sread().empty();
-    default:return truth(v);
-    }
-}
 #include "lvm_local_runtime.inc"
 void generic_compound(const lvm::Instruction& i,Binding& dst,const V& rhs){
     if(dst.v->type_id==LVSId::Unset)throw Error("uninitialized variable "+i.t);
@@ -1071,9 +1052,9 @@ bool condition(const lvm::P& p,const S& s){
         auto a=read_operand(p,p->ins[0],s),b=read_operand(p,p->ins[1],s);
         ++lvm_instructions;if(c.line)line=c.line;bool result;
         if(scalar_compare(c.scalar,a,b,result))return result;
-        return generic_truth(generic_binary(c,std::move(a),std::move(b)));
+        return lvs_truth(generic_binary(c,std::move(a),std::move(b)));
     }
-    return generic_truth(execute(p,s));
+    return lvs_truth(execute(p,s));
 }
 void execute_statement(const lvm::P& p,const S& s){
     try{
@@ -1137,7 +1118,7 @@ struct RegisterValue {
     int64_t small()const{return boxed?boxed->small_value():n;}
     double real()const{return tag==LVSId::Float?(boxed?boxed->d():d):static_cast<double>(small());}
     bool test()const{
-        if(boxed)return generic_truth(boxed);
+        if(boxed)return lvs_truth(boxed);
         if(tag==LVSId::SmallInt)return n!=0;
         if(tag==LVSId::Float)return d!=0.0;
         if(tag==LVSId::Bool)return b;
@@ -1423,7 +1404,15 @@ RegisterValue register_binary(const lvm::Instruction& i,RegisterValue a,Register
     }
     return RegisterValue(generic_binary(i,std::move(a).value(),std::move(b).value()));
 }
-V register_execute(const lvm::P& p,const S& s,const V* locals,size_t count,bool discard=false){
+static RegisterValue register_unary(const string& op_name,RegisterValue value){
+    if(op_name=="NOT"||op_name=="!")return RegisterValue::boolean(!value.test());
+    if(op_name=="BNOT")return RegisterValue(integer(~asint(std::move(value).value())));
+    if(op_name=="+")return value;
+    if(value.tag==LVSId::Float)return RegisterValue::floating(-value.real());
+    return RegisterValue(op("-",integer_small(0),std::move(value).value()));
+}
+template<bool Scoped=false>
+V register_execute(const lvm::P& p,const S& s,const V* locals,size_t count,bool discard=false,ReusableBodyFrame* frame=nullptr){
     int at=0;try{
     using O=lvm::Op;
     boost::container::small_vector<RegisterValue,8> stack;
@@ -1436,17 +1425,11 @@ V register_execute(const lvm::P& p,const S& s,const V* locals,size_t count,bool 
         switch(i.op){
         case O::Const:stack.emplace_back(i.constant);break;
         case O::Load:stack.emplace_back(read_binding(p,i,s));break;
-        case O::LoadLocal:if(i.count>=count)throw Error("missing local frame");stack.emplace_back(locals[i.count]);break;
+        case O::LoadLocal:
+            if constexpr(Scoped)throw Error("invalid generic frame local opcode");
+            else{if(i.count>=count)throw Error("missing local frame");stack.emplace_back(locals[i.count]);}break;
         case O::Binary:{auto b=pop(),a=pop();stack.push_back(register_binary(i,std::move(a),std::move(b)));break;}
-        case O::Unary:{
-            auto a=pop();
-            if(i.t=="NOT"||i.t=="!")stack.push_back(RegisterValue::boolean(!a.test()));
-            else if(i.t=="BNOT")stack.emplace_back(integer(~asint(std::move(a).value())));
-            else if(i.t=="+")stack.push_back(std::move(a));
-            else if(a.tag==LVSId::Float)stack.push_back(RegisterValue::floating(-a.real()));
-            else stack.emplace_back(op("-",integer_small(0),std::move(a).value()));
-            break;
-        }
+        case O::Unary:stack.push_back(register_unary(i.t,pop()));break;
         case O::Truth:{auto a=pop();stack.push_back(RegisterValue::boolean(a.test()));break;}
         case O::Jump:pc=i.target;break;
         case O::JumpFalse:if(!stack.back().test())pc=i.target;break;
@@ -1460,7 +1443,12 @@ V register_execute(const lvm::P& p,const S& s,const V* locals,size_t count,bool 
         }
         case O::Store:{auto rhs=pop();store_register(i,resolve_binding(p,i,s),std::move(rhs));break;}
         case O::CompoundName:{auto rhs=pop();compound_register(i,resolve_binding(p,i,s),std::move(rhs));break;}
-        case O::Signal:return i.count?std::move(pop()).value():val();
+        case O::Declare:
+            if constexpr(Scoped){auto rhs=pop();frame_declare_register(*frame,i,std::move(rhs));break;}
+            else throw Error("invalid register bytecode");
+        case O::Signal:
+            if constexpr(Scoped)throw Jump{i.t,i.u,i.count?std::move(pop()).value():val()};
+            else return i.count?std::move(pop()).value():val();
         case O::Nop:break;
         default:throw Error("invalid register bytecode");
         }
@@ -1470,52 +1458,7 @@ V register_execute(const lvm::P& p,const S& s,const V* locals,size_t count,bool 
     }catch(const LocatedError&){throw;}catch(const Error& e){throw LocatedError(e.what(),at?at:line);}
 }
 [[gnu::noinline]] V frame_execute(const lvm::P& p,ReusableBodyFrame& frame){
-    const auto& s=frame.scope;bool discard=true;
-    int at=0;try{
-    using O=lvm::Op;
-    boost::container::small_vector<RegisterValue,8> stack;
-    auto pop=[&](){if(stack.empty())throw Error("LVM register stack underflow");auto v=std::move(stack.back());stack.pop_back();return v;};
-    ++lvm_register_execs;
-    size_t pc=0;
-    while(pc<p->ins.size()){
-        task_control::tick();
-        const auto& i=p->ins[pc++];++lvm_instructions;if(i.line){at=i.line;line=i.line;lumino_debug::statement(i.line,s);}
-        switch(i.op){
-        case O::Const:stack.emplace_back(i.constant);break;
-        case O::Load:stack.emplace_back(read_binding(p,i,s));break;
-        case O::LoadLocal:throw Error("invalid generic frame local opcode");
-        case O::Binary:{auto b=pop(),a=pop();stack.push_back(register_binary(i,std::move(a),std::move(b)));break;}
-        case O::Unary:{
-            auto a=pop();
-            if(i.t=="NOT"||i.t=="!")stack.push_back(RegisterValue::boolean(!a.test()));
-            else if(i.t=="BNOT")stack.emplace_back(integer(~asint(std::move(a).value())));
-            else if(i.t=="+")stack.push_back(std::move(a));
-            else if(a.tag==LVSId::Float)stack.push_back(RegisterValue::floating(-a.real()));
-            else stack.emplace_back(op("-",integer_small(0),std::move(a).value()));
-            break;
-        }
-        case O::Truth:{auto a=pop();stack.push_back(RegisterValue::boolean(a.test()));break;}
-        case O::Jump:pc=i.target;break;
-        case O::JumpFalse:if(!stack.back().test())pc=i.target;break;
-        case O::JumpTrue:if(stack.back().test())pc=i.target;break;
-        case O::Pop:pop();break;
-        case O::Format:{
-            if(i.count>stack.size())throw Error("LVM register stack underflow");
-            auto base=stack.size()-i.count;string out;
-            for(size_t j=base;j<stack.size();++j)stack[j].append_text(out);
-            stack.resize(base);stack.emplace_back(text(std::move(out)));break;
-        }
-        case O::Store:{auto rhs=pop();store_register(i,resolve_binding(p,i,s),std::move(rhs));break;}
-        case O::CompoundName:{auto rhs=pop();compound_register(i,resolve_binding(p,i,s),std::move(rhs));break;}
-        case O::Declare:{auto rhs=pop();frame_declare_register(frame,i,std::move(rhs));break;}
-        case O::Signal:throw Jump{i.t,i.u,i.count?std::move(pop()).value():val()};
-        case O::Nop:break;
-        default:throw Error("invalid register bytecode");
-        }
-    }
-    if(stack.empty())return discard?V{}:val();
-    return std::move(stack.back()).value();
-    }catch(const LocatedError&){throw;}catch(const Error& e){throw LocatedError(e.what(),at?at:line);}
+    return register_execute<true>(p,frame.scope,nullptr,0,true,&frame);
 }
 [[gnu::noinline]] string loop_frame(const lvm::P& body,ReusableBodyFrame& frame,const string& k){
     task_control::tick();
@@ -1576,7 +1519,7 @@ V register_call(const V& f,const V* args,size_t count){
         case O::Load:stack.emplace_back(read_binding(p,i,s));break;
         case O::LoadLocal:if(i.count>=checked.size())throw Error("missing local frame");stack.emplace_back(checked[i.count]);break;
         case O::Binary:{auto b=pop(),a=pop();stack.push_back(register_binary(i,std::move(a),std::move(b)));break;}
-        case O::Unary:{auto a=pop();if(i.t=="NOT"||i.t=="!")stack.push_back(RegisterValue::boolean(!a.test()));else if(i.t=="BNOT")stack.emplace_back(integer(~asint(std::move(a).value())));else if(i.t=="+")stack.push_back(std::move(a));else if(a.tag==LVSId::Float)stack.push_back(RegisterValue::floating(-a.real()));else stack.emplace_back(op("-",integer_small(0),std::move(a).value()));break;}
+        case O::Unary:stack.push_back(register_unary(i.t,pop()));break;
         case O::Format:{if(i.count>stack.size())throw Error("LVM register stack underflow");auto base=stack.size()-i.count;string out;for(size_t j=base;j<stack.size();++j)stack[j].append_text(out);stack.resize(base);stack.emplace_back(text(std::move(out)));break;}
         case O::Nop:break;
         default:throw Error("invalid inline return bytecode");
@@ -1594,7 +1537,7 @@ V register_call(const V& f,const V* args,size_t count){
     for(size_t j=0;j<c.count;++j)if(!scalar_operand(p->ins[j]))return false;
     // Peek at literal lexical bindings without calling resolvers or changing
     // evaluation/error order. If any resolver exists, leave the old path intact.
-    V f;for(auto q=s;q;q=q->parent()){
+    V f;for(auto q=s.get();q;q=q->parent_.get()){
         if(q->resolver)return false;
         if(!f){auto it=q->data.find(c.t);if(it!=q->data.end())f=it->second.v;}
     }
@@ -1703,8 +1646,8 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
         case O::Binary:{auto b=pop(),a=pop();stack.push_back(generic_binary(i,std::move(a),std::move(b)));break;}
         case O::Truth:{auto v=pop();stack.push_back(make_lumino_bool(truth(v)));break;}
         case O::Jump:pc=i.target;break;
-        case O::JumpFalse:if(!generic_truth(stack.back()))pc=i.target;break;
-        case O::JumpTrue:if(generic_truth(stack.back()))pc=i.target;break;
+        case O::JumpFalse:if(!lvs_truth(stack.back()))pc=i.target;break;
+        case O::JumpTrue:if(lvs_truth(stack.back()))pc=i.target;break;
         case O::Pop:pop();break;
         case O::Format:{
             if(i.count>stack.size())throw Error("LVM stack underflow");
@@ -1900,11 +1843,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
                         auto snapshot=iterable(src);
                         for(auto& value:snapshot){
                             task_control::tick();
-                            auto checked=list_element(dst,check(value,type));
-                            if(clvs_hash_enabled()&&checked->type_id==LVSId::SmallInt){
-                                if(auto packed=clvs_native_list(dst)){packed->native_values.push_back(checked->small_value());continue;}
-                            }
-                            dst->a().push_back(checked);
+                            clvs_list_append(dst,check(value,type));
                         }
                         ++vm_loops;break;
                     }

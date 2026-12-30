@@ -1,12 +1,12 @@
-name: Lumino collections without JIT
+name: Lumino VM and LVS simplification without JIT
 on:
   workflow_dispatch:
   push:
-    branches: [perf-2.6.4-collections-nojit]
+    branches: [perf-2.6.4-ponytail-nojit]
 permissions:
   contents: read
 concurrency:
-  group: collections-264-${{ github.ref }}
+  group: ponytail-264-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   Linux:
@@ -23,21 +23,22 @@ jobs:
           python3 tests/native/test_local_general_perf.py build/lumino
           python3 tests/native/test_lmc.py build/lumino
           python3 tests/native/test_internal_lmc.py build/lumino
-      - name: Compare exact stable runtime
+      - name: Compare exact pre-refactor runtime
         run: |
-          git fetch --depth 1 origin d4466bd0cd01ba20743389d10e080b7212b43914
-          git worktree add --detach baseline d4466bd0cd01ba20743389d10e080b7212b43914
+          git fetch --depth 1 origin ab7afa8d100cdadc29b2ab028604b4b3c0a1ad05
+          git worktree add --detach baseline ab7afa8d100cdadc29b2ab028604b4b3c0a1ad05
           cmake -S baseline -B baseline-build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build baseline-build --target lumino --parallel 1
           python3 tests/native/test_collection_vm.py build/lumino baseline-build/lumino
-          python3 tests/benchmarks/collections-264/compare.py baseline-build/lumino build/lumino collections-linux.json 5
+          python3 tests/native/test_ponytail_vm.py build/lumino baseline-build/lumino
+          python3 tests/benchmarks/collections-264/compare.py baseline-build/lumino build/lumino ponytail-linux.json 5
       - run: cmake --install build --prefix dist
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-2.6.4-collections-nojit-linux-x64
+          name: Lumino-2.6.4-ponytail-nojit-linux-x64
           path: |
             dist/
-            collections-linux.json
+            ponytail-linux.json
           if-no-files-found: error
   Windows:
     runs-on: windows-latest
@@ -66,20 +67,21 @@ jobs:
           python tests/native/test_local_general_perf.py build/lumino.exe
           python tests/native/test_lmc.py build/lumino.exe
           python tests/native/test_internal_lmc.py build/lumino.exe
-      - name: Compare exact stable runtime
+      - name: Compare exact pre-refactor runtime
         shell: msys2 {0}
         run: |
-          git fetch --depth 1 origin d4466bd0cd01ba20743389d10e080b7212b43914
-          git worktree add --detach baseline d4466bd0cd01ba20743389d10e080b7212b43914
+          git fetch --depth 1 origin ab7afa8d100cdadc29b2ab028604b4b3c0a1ad05
+          git worktree add --detach baseline ab7afa8d100cdadc29b2ab028604b4b3c0a1ad05
           cmake -S baseline -B baseline-build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build baseline-build --target lumino --parallel 1
           python tests/native/test_collection_vm.py build/lumino.exe baseline-build/lumino.exe
-          python tests/benchmarks/collections-264/compare.py baseline-build/lumino.exe build/lumino.exe collections-windows.json 5
+          python tests/native/test_ponytail_vm.py build/lumino.exe baseline-build/lumino.exe
+          python tests/benchmarks/collections-264/compare.py baseline-build/lumino.exe build/lumino.exe ponytail-windows.json 5
           cmake --install build --prefix dist
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumino-2.6.4-collections-nojit-windows-x64
+          name: Lumino-2.6.4-ponytail-nojit-windows-x64
           path: |
             dist/
-            collections-windows.json
+            ponytail-windows.json
           if-no-files-found: error

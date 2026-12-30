@@ -57,10 +57,7 @@ template<class T,LVSId ID> struct LVSObject:Value {
     LVSObject():Value(ID){}
     V clone() const override {return gc_make<T>(static_cast<const T&>(*this));}
 };
-struct LVSVoid:LVSObject<LVSVoid,LVSId::Void> {
-
-
-};
+struct LVSVoid:LVSObject<LVSVoid,LVSId::Void> {};
 struct LVSSmallInt:LVSObject<LVSSmallInt,LVSId::SmallInt> {
     int64_t value_=0;
 
@@ -499,8 +496,8 @@ struct LVSCompactTypedIntTuple:LVSFixedTypedTuple,CLVSNativeIntTupleStorage {
     A& a() override{materialize_fixed(*this);return LVSFixedTypedTuple::a();}
     V clone() const override{if(packed)return gc_make<LVSCompactTypedIntTuple>(native_values);return LVSFixedTypedTuple::clone();}
 };
-inline CLVSNativeIntListStorage* clvs_native_list(const V& v){if(auto p=dynamic_cast<LVSCompactIntList*>(v.get());p&&p->packed)return p;if(auto p=dynamic_cast<LVSCompactTypedIntList*>(v.get());p&&p->packed)return p;return nullptr;}
-inline CLVSNativeIntTupleStorage* clvs_native_tuple(const V& v){if(auto p=dynamic_cast<LVSCompactIntTuple*>(v.get());p&&p->packed)return p;if(auto p=dynamic_cast<LVSCompactTypedIntTuple*>(v.get());p&&p->packed)return p;return nullptr;}
+inline CLVSNativeIntListStorage* clvs_native_list(const V& v){if(!v||v->type_id!=LVSId::List)return nullptr;if(auto p=dynamic_cast<LVSCompactIntList*>(v.get());p&&p->packed)return p;if(auto p=dynamic_cast<LVSCompactTypedIntList*>(v.get());p&&p->packed)return p;return nullptr;}
+inline CLVSNativeIntTupleStorage* clvs_native_tuple(const V& v){if(!v||v->type_id!=LVSId::Tuple)return nullptr;if(auto p=dynamic_cast<LVSCompactIntTuple*>(v.get());p&&p->packed)return p;if(auto p=dynamic_cast<LVSCompactTypedIntTuple*>(v.get());p&&p->packed)return p;return nullptr;}
 inline CLVSSequenceView clvs_sequence(const V& v){
     if(v->type_id==LVSId::Tuple){
         if(auto p=dynamic_cast<LVSCompactIntTuple*>(v.get()))p->materialize_fixed(*p);
@@ -708,9 +705,13 @@ struct LVSCompactTypedIntSet:LVSTypedSet,CLVSPackedIntTable {
     V clone() const override{return gc_make<LVSCompactTypedIntSet>(*this);}
 };
 inline CLVSPackedIntTable* clvs_native_table(const V& v){
-    if(auto p=dynamic_cast<LVSCompactIntDict*>(v.get());p&&p->packed)return p;
-    if(auto p=dynamic_cast<LVSCompactIntSet*>(v.get());p&&p->packed)return p;
-    if(auto p=dynamic_cast<LVSCompactTypedIntSet*>(v.get());p&&p->packed)return p;
+    if(!v)return nullptr;
+    if(v->type_id==LVSId::Dict){
+        if(auto p=dynamic_cast<LVSCompactIntDict*>(v.get());p&&p->packed)return p;
+    }else if(v->type_id==LVSId::Set){
+        if(auto p=dynamic_cast<LVSCompactIntSet*>(v.get());p&&p->packed)return p;
+        if(auto p=dynamic_cast<LVSCompactTypedIntSet*>(v.get());p&&p->packed)return p;
+    }
     return nullptr;
 }
 inline CLVSFlatStorage* clvs_flat_storage(const V& v){

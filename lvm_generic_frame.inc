@@ -17,7 +17,7 @@ struct GenericFramePlan {
     struct Ins {K kind=K::Generic;const lvm::Instruction* source=nullptr;Ref ref;size_t arg=0;string tag;bool logical=true;};
     shared_ptr<lvm::Function> owner;
     vector<Ins> code;vector<Slot> slots;vector<map<string,size_t>> names;vector<Search> searches;vector<CountPlan> counts;
-    bool bad=false,collection=false,unique_pipeline=false;
+    bool bad=false,collection=false,loops=false,unique_pipeline=false;
     explicit GenericFramePlan(shared_ptr<lvm::Function> f):owner(std::move(f)){names.emplace_back();}
     static bool known(const string& type){
         string_view t=type;auto sep=t.find(':');if(sep!=string_view::npos)t=t.substr(sep+1);
@@ -34,6 +34,7 @@ struct GenericFramePlan {
     }
     size_t emit(K k,const lvm::Instruction* src=nullptr,bool logical=true){
         if(code.size()>=1024)bad=true;
+        if(k==K::EnterEach)loops=true;
         Ins i;i.kind=k;i.source=src;i.logical=logical;code.push_back(std::move(i));return code.size()-1;
     }
     void block(const lvm::P& p){
@@ -161,7 +162,7 @@ struct GenericFramePlan {
             if(p.fallback||has(p.types,"tmp")||has(p.types,"global")){bad=true;return;}
             add_slot(p.name,dtype(p.types),has(p.types,"const"));
         }
-        lower(owner->body);if(!collection)bad=true; // scalar-only paths already have specialized engines
+        lower(owner->body);
         // Compile a pure temporary set -> list copy pipeline only if the
         // intermediate has exactly one local use, and no other work or
         // callback can observe its identity. The runtime guards actual
@@ -187,18 +188,15 @@ struct GenericFramePlan {
         }
         if(obj->type_id==LVSId::List){
             if(n=="append"&&args.size()==1){
-                auto x=list_element(obj,args[0]);if(clvs_hash_enabled()&&x->type_id==LVSId::SmallInt)if(auto p=clvs_native_list(obj)){p->native_values.push_back(x->small_value());return val();}
-                obj->a().push_back(x);return val();
+                clvs_list_append(obj,std::move(args[0]));return val();
             }
             if(n=="sort"&&args.empty()){
                 task_control::poll();DepthGuard g(call_depth,512,"Recursion limit exceeded");
-                if(clvs_hash_enabled())if(auto p=clvs_native_list(obj)){p->native_values.sort();return val();}
-                auto& a=obj->a();stable_sort(a.begin(),a.end(),lessv);return val();
+                clvs_sequence_sort(obj);return val();
             }
             if(n=="pop"&&args.empty()){
                 task_control::poll();DepthGuard g(call_depth,512,"Recursion limit exceeded");
-                if(clvs_hash_enabled())if(auto p=clvs_native_list(obj)){return integer_small(p->native_values.pop_back());}
-                auto& a=obj->a();if(a.empty())throw Error("IndexError: index out of bounds");auto x=a.back();a.pop_back();return x;
+                return clvs_list_pop(obj);
             }
         }
         if(obj->k()=="smanip_view"){
@@ -319,9 +317,9 @@ struct GenericFramePlan {
             case K::Count:break;
             case K::EnterEach:++rt.lvm_generic_loops;break;
             case K::Jump:pc=i.arg;break;
-            case K::FalseKeep:if(!rt.generic_truth(stack.back()))pc=i.arg;break;
-            case K::TrueKeep:if(rt.generic_truth(stack.back()))pc=i.arg;break;
-            case K::FalsePop:if(!rt.generic_truth(pop()))pc=i.arg;break;
+            case K::FalseKeep:if(!lvs_truth(stack.back()))pc=i.arg;break;
+            case K::TrueKeep:if(lvs_truth(stack.back()))pc=i.arg;break;
+            case K::FalsePop:if(!lvs_truth(pop()))pc=i.arg;break;
             case K::Return:result=i.arg?pop():val();returned=true;pc=code.size();break;
             case K::DirectCall:{
                 auto target=read(i.ref);
@@ -385,13 +383,13 @@ struct GenericFramePlan {
                         rt.lvm_instructions+=3;
                         auto guard_left=read(q.index);auto guard_right=read_operand(q.bound);
                         auto cond=rt.generic_binary(*q.guard,std::move(guard_left),std::move(guard_right));
-                        if(!rt.generic_truth(cond))break;
+                        if(!lvs_truth(cond))break;
                         rt.lvm_instructions+=1+q.pred_count;
                         if(q.ifblock->line){at=q.ifblock->line;rt.line=at;}
                         if(q.pred_first->line){at=q.pred_first->line;rt.line=at;}
                         auto lhs=read_operand(q.left);auto rhs=read_operand(q.right);
                         if(q.arithmetic){lhs=rt.generic_binary(*q.arithmetic,std::move(lhs),std::move(rhs));rhs=read_operand(q.comparison);}
-                        if(rt.generic_truth(rt.generic_binary(*q.predicate,std::move(lhs),std::move(rhs)))){
+                        if(lvs_truth(rt.generic_binary(*q.predicate,std::move(lhs),std::move(rhs)))){
                             rt.lvm_instructions+=q.ret_count;
                             if(q.ret->line){at=q.ret->line;rt.line=at;}
                             result=q.ret_count==1?val():read_operand(q.return_value);returned=true;pc=code.size();break;
@@ -519,12 +517,12 @@ struct GenericFramePlan {
 // bindings are never stored across calls. Unsupported plans are cached too.
 map<const lvm::Function*,shared_ptr<GenericFramePlan>> generic_frame_cache;
 std::array<V,128> generic_ascii_chars{};
-[[gnu::noinline,gnu::cold]] bool try_generic_frame(const V& f,std::span<const V> args,V& out){
+[[gnu::noinline]] bool try_generic_frame(const V& f,std::span<const V> args,V& out){
     if(clvs_external_native||lumino_debug::active()||task_control::current)return false;
     const auto& def=f->bytecode();
     if(!def||def->cls||!def->module.empty()||args.size()!=def->params.size())return false;
-    for(const auto& arg:args)if(arg->k()=="named")return false;
-    for(auto q=f->scope();q;q=q->parent())if(q->resolver)return false;
+    for(const auto& arg:args)if(arg->type_id==LVSId::Named)return false;
+    for(auto q=f->scope().get();q;q=q->parent_.get())if(q->resolver)return false;
     shared_ptr<GenericFramePlan> plan;
     auto it=generic_frame_cache.find(def.get());
     if(it!=generic_frame_cache.end())plan=it->second;
@@ -533,10 +531,8 @@ std::array<V,128> generic_ascii_chars{};
         if(generic_frame_cache.size()>=32)generic_frame_cache.erase(generic_frame_cache.begin());
         generic_frame_cache.emplace(def.get(),plan);
     }
-    if(plan->bad)return false;
-    // In Optimized mode retain existing typed loop selection inside the
-    // ordinary function before the adaptive fallback. A collection-only
-    // frame without loops remains eligible.
-    if(vm_enabled&&std::any_of(plan->code.begin(),plan->code.end(),[](const auto& i){return i.kind==GenericFramePlan::K::EnterEach;}))return false;
+    // Scalar frames with local declarations are also eligible in Generic mode.
+    // Optimized mode keeps its former selection, including typed loops.
+    if(plan->bad||(vm_enabled&&(!plan->collection||plan->loops)))return false;
     out=plan->execute(*this,f,args);return true;
 }

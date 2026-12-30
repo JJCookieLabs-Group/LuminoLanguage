@@ -121,9 +121,7 @@ void local_append_each(const V& src,const V& dst,lvm_local::Type type){
     }
     auto snapshot=iterable(src);
     for(auto& value:snapshot){
-        auto checked=list_element(dst,check(value,lvm_local::spelling(type)));
-        if(clvs_hash_enabled()&&checked->type_id==LVSId::SmallInt)if(auto p=clvs_native_list(dst)){p->native_values.push_back(checked->small_value());continue;}
-        dst->a().push_back(checked);
+        clvs_list_append(dst,check(value,lvm_local::spelling(type)));
     }
 }
 size_t local_count_each(const V& src,const V& target,bool positive){
@@ -544,16 +542,14 @@ V execute_local(const V& f,std::span<const V> args){
             if(site.name=="len"&&site.args.empty()&&obj->type_id==LVSId::String){DepthGuard guard(call_depth,512,"Recursion limit exceeded");auto n=clvs_string_length(obj);if(n<=static_cast<size_t>(INT64_MAX))r[i.d].put_int(static_cast<int64_t>(n));else r[i.d].put(integer(n));break;}
             if(site.name=="sort"&&site.args.empty()&&obj->type_id==LVSId::List){
                 DepthGuard guard(call_depth,512,"Recursion limit exceeded");
-                if(clvs_hash_enabled())if(auto packed=clvs_native_list(obj)){packed->native_values.sort();r[i.d].put_void();break;}
-                auto& items=obj->a();stable_sort(items.begin(),items.end(),lessv);r[i.d].put_void();break;
+                clvs_sequence_sort(obj);r[i.d].put_void();break;
             }
             if(site.name=="pop"&&site.args.empty()&&obj->type_id==LVSId::List){
                 task_control::poll();DepthGuard guard(call_depth,512,"Recursion limit exceeded");
                 if(clvs_hash_enabled())if(auto p=clvs_native_list(obj)){
                     r[i.d].put_int(p->native_values.pop_back());break;
                 }
-                auto& items=obj->a();if(items.empty())throw Error("IndexError: index out of bounds");
-                auto value=items.back();items.pop_back();r[i.d].put(std::move(value));break;
+                r[i.d].put(clvs_boxed_pop(obj));break;
             }
             if(site.name=="append"&&site.args.size()==1&&obj->type_id==LVSId::List){
                 auto& arg=r[site.args[0]];
@@ -561,9 +557,7 @@ V execute_local(const V& f,std::span<const V> args){
                     auto typed=dynamic_cast<const LVSTypedList*>(obj.get());
                     if(!typed||typed->element_type=="int"||typed->element_type=="any"){p->native_values.push_back(arg.integer);r[i.d].put_void();break;}
                 }
-                auto checked=list_element(obj,arg.box());
-                if(clvs_hash_enabled()&&checked->type_id==LVSId::SmallInt)if(auto p=clvs_native_list(obj)){p->native_values.push_back(checked->small_value());r[i.d].put_void();break;}
-                obj->a().push_back(checked);r[i.d].put_void();break;
+                clvs_list_append(obj,arg.box());r[i.d].put_void();break;
             }
             if(site.name=="isqrt"&&!site.math_receiver.empty()&&site.args.size()==1){
                 const auto& a=r[site.args[0]];

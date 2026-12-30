@@ -55,7 +55,21 @@ struct Value;struct Scope;using Val=Value;using V=shared_ptr<Value>;using S=shar
 #include "worker_memory_control.hpp"
 #include "native_lvs_values.hpp"
 #include "clvs_string_index.hpp"
-cpp_int asint(V v){if(v->k()!="int")throw Error("expected int");return v->i();} double real(V v){if(v->type_id==LVSId::Float)return v->d();if(v->type_id==LVSId::SmallInt)return static_cast<double>(v->small_value());if(v->type_id==LVSId::BigInt)return v->i().convert_to<double>();throw Error("expected number");} long long small(V v){if(v->type_id==LVSId::SmallInt)return v->small_value();auto n=asint(v);if(n>LLONG_MAX||n<LLONG_MIN)throw Error("integer too large for index");return n.convert_to<long long>();} string stringval(V v){if(v->k()!="string")throw Error("expected string");return v->sread();} bool numeric(V v){return v->is_integer()||v->type_id==LVSId::Float;} bool truth(V v){if(v->k()=="void")return false;if(v->k()=="bool")return v->b();if(v->k()=="int")return v->i()!=0;if(v->k()=="float")return v->d()!=0;if(v->k()=="string")return !v->sread().empty();if(v->k()=="lst"||v->k()=="tuple"||v->k()=="set"||v->k()=="bytes")return clvs_collection_size(v)!=0;if(v->k()=="dct")return clvs_collection_size(v)!=0;return true;}
+cpp_int asint(V v){if(!v->is_integer())throw Error("expected int");return v->i();}
+double real(V v){if(v->type_id==LVSId::Float)return v->d();if(v->type_id==LVSId::SmallInt)return static_cast<double>(v->small_value());if(v->type_id==LVSId::BigInt)return v->i().convert_to<double>();throw Error("expected number");}
+long long small(V v){if(v->type_id==LVSId::SmallInt)return v->small_value();auto n=asint(v);if(n>LLONG_MAX||n<LLONG_MIN)throw Error("integer too large for index");return n.convert_to<long long>();}
+string stringval(V v){if(v->type_id!=LVSId::String)throw Error("expected string");return v->sread();}
+bool numeric(V v){return v->is_integer()||v->type_id==LVSId::Float;}
+inline bool lvs_truth(const V& v){
+    switch(v->type_id){
+    case LVSId::Void:return false;case LVSId::Bool:return v->b();
+    case LVSId::SmallInt:return v->small_value()!=0;case LVSId::BigInt:return v->i()!=0;
+    case LVSId::Float:return v->d()!=0.0;case LVSId::String:return !v->sread().empty();
+    case LVSId::List:case LVSId::Tuple:case LVSId::Set:case LVSId::Bytes:case LVSId::Dict:return clvs_collection_size(v)!=0;
+    default:return true;
+    }
+}
+bool truth(V v){return lvs_truth(v);}
 // Parse valid subnormal numbers without std::stod's ERANGE rejection.
 inline double parse_float(const string& s){
     char* end=nullptr;errno=0;double d=std::strtod(s.c_str(),&end);
@@ -96,12 +110,6 @@ inline double exact_division(const V& a,const V& b){
     if(exact_input(a)&&exact_input(b)){double x=real(a),y=real(b);if(y==0)throw Error("ZeroDivisionError: division by zero");return x/y;}
     if((a->is_integer()||b->is_integer())&&numeric(a)&&numeric(b)&&
        (a->is_integer()||std::isfinite(a->d()))&&(b->is_integer()||std::isfinite(b->d()))){
-        if(a->type_id==LVSId::SmallInt&&b->type_id==LVSId::SmallInt&&
-           a->small_value()>=-9007199254740992LL&&a->small_value()<=9007199254740992LL&&
-           b->small_value()>=-9007199254740992LL&&b->small_value()<=9007199254740992LL){
-            if(b->small_value()==0)throw Error("ZeroDivisionError: division by zero");
-            return real(a)/real(b);
-        }
         // Preserve the sign of a floating zero (cpp_int cannot represent -0).
         if(!a->is_integer()&&a->d()==0.0){
             if(b->is_integer()&&b->i()==0)throw Error("ZeroDivisionError: division by zero");
@@ -657,10 +665,31 @@ V check(V v,string t){
         return result;
     }if(t=="VOID")t="void";if(t=="str")t="string";if(v->k()=="unset"||t=="any")return v;if(t=="float"&&v->k()=="int")return num(real(v));if(t=="byte"&&v->k()=="int"&&v->i()>=0&&v->i()<=255)return v;if(t=="char"&&v->k()=="string"&&string_group_count(v->sread())==1)return v;if(v->k()=="instance"){for(auto c=v->parent();c;c=c->parent())if(c->sread()==t)return v;}if(t==v->k())return v;throw Error("expected "+t+", got "+v->k());}
 inline V list_element(V list,V value){
-    auto typed=dynamic_cast<const LVSTypedList*>(list.get());
-    if(typed)return check(value,typed->element_type);
-    auto typed_set=dynamic_cast<const LVSTypedSet*>(list.get());
-    return typed_set?check(value,typed_set->element_type):value;
+    if(!list)return value;
+    if(list->type_id==LVSId::List){
+        if(auto typed=dynamic_cast<const LVSTypedList*>(list.get()))return check(std::move(value),typed->element_type);
+    }else if(list->type_id==LVSId::Set){
+        if(auto typed=dynamic_cast<const LVSTypedSet*>(list.get()))return check(std::move(value),typed->element_type);
+    }
+    return value;
+}
+inline void clvs_list_append(const V& list,V value){
+    auto item=list_element(list,std::move(value));
+    if(clvs_hash_enabled()&&item->type_id==LVSId::SmallInt)
+        if(auto p=clvs_native_list(list)){p->native_values.push_back(item->small_value());return;}
+    list->a().push_back(std::move(item));
+}
+inline void clvs_sequence_sort(const V& v){
+    if(clvs_hash_enabled())if(auto p=clvs_native_list(v)){p->native_values.sort();return;}
+    auto& items=v->a();stable_sort(items.begin(),items.end(),lessv);
+}
+inline V clvs_boxed_pop(const V& v){
+    auto& items=v->a();if(items.empty())throw Error("IndexError: index out of bounds");
+    auto value=std::move(items.back());items.pop_back();return value;
+}
+inline V clvs_list_pop(const V& v){
+    if(clvs_hash_enabled())if(auto p=clvs_native_list(v))return integer_small(p->native_values.pop_back());
+    return clvs_boxed_pop(v);
 }
 void declare(S s,string n,string t,V v,bool constant=false,bool tmp=false){if(s->data.count(n))throw Error("already declared: "+n);s->data[n]={check(v,t),t,constant,tmp};}void put(S s,const string& n,V v){auto&b=s->binding(n);if(b.constant)throw Error("Cannot modify constant "+n);b.v=check(v,b.type);}struct Jump{string k,target;V v;};struct Exit{int code;};
 string readfile(fs::path p){ifstream f(p,ios::binary);if(!f)throw Error("cannot open "+p.string());string r((istreambuf_iterator<char>(f)),{});if(r.compare(0,3,"\xef\xbb\xbf")==0)r.erase(0,3);return r;}
