@@ -8,14 +8,24 @@
 #include <sys/stat.h>
 #endif
 namespace adaptive_cache {
-inline constexpr string_view epoch="lumino-2.6.5-alpha1-lmc2-cache1";
-inline fs::path directory(){
-    if(auto p=getenv("LUMINO_CACHE_DIR");p&&*p)return fs::absolute(lpm_paths::from_utf8(p))/"adaptive-265";
+inline constexpr string_view epoch="lumino-2.6.5-alpha2-lmc2-cache1";
+inline optional<fs::path> environment_path(const char* name){
 #ifdef _WIN32
-    if(auto p=getenv("LOCALAPPDATA");p&&*p)return lpm_paths::from_utf8(p)/"Lumino"/"Cache"/"adaptive-265";
+    wstring key(name,name+strlen(name));DWORD n=GetEnvironmentVariableW(key.c_str(),nullptr,0);
+    if(!n)return {};wstring value(n,L'\0');DWORD got=GetEnvironmentVariableW(key.c_str(),value.data(),n);
+    if(!got||got>=n)return {};value.resize(got);return fs::path(value);
 #else
-    if(auto p=getenv("XDG_CACHE_HOME");p&&*p)return lpm_paths::from_utf8(p)/"lumino"/"adaptive-265";
-    if(auto p=getenv("HOME");p&&*p)return lpm_paths::from_utf8(p)/".cache"/"lumino"/"adaptive-265";
+    if(auto p=getenv(name);p&&*p)return lpm_paths::from_utf8(p);
+    return {};
+#endif
+}
+inline fs::path directory(){
+    if(auto p=environment_path("LUMINO_CACHE_DIR"))return fs::absolute(*p)/"adaptive-265";
+#ifdef _WIN32
+    if(auto p=environment_path("LOCALAPPDATA"))return *p/"Lumino"/"Cache"/"adaptive-265";
+#else
+    if(auto p=environment_path("XDG_CACHE_HOME"))return *p/"lumino"/"adaptive-265";
+    if(auto p=environment_path("HOME"))return *p/".cache"/"lumino"/"adaptive-265";
 #endif
     throw Error("cache: no per-user cache directory");
 }

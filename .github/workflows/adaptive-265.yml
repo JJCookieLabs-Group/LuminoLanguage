@@ -7,7 +7,7 @@ permissions:
   contents: read
 concurrency:
   group: adaptive-265-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   linux:
     runs-on: ubuntu-latest
@@ -20,6 +20,9 @@ jobs:
       - name: Validate cache and existing LMC contracts
         run: |
           python3 tests/adaptive/test_cache_run.py build/lumino
+          python3 tests/adaptive/test_disk_run.py build/lumino
+          cc -O2 tests/adaptive/measure_rss.c -o build/measure_rss
+          python3 tests/adaptive/bench_disk_run.py build/lumino build/measure_rss
           for test in test_lmc test_internal_lmc test_code_extension test_code_extension_fast test_compact_list_ops_263 test_local_general_perf; do
             python3 tests/native/$test.py build/lumino
           done
@@ -56,6 +59,7 @@ jobs:
           cmake --build build --parallel 1
           ctest --test-dir build --output-on-failure
           python tests/adaptive/test_cache_run.py build/lumino.exe
+          python tests/adaptive/test_disk_run.py build/lumino.exe
           for test in test_lmc test_internal_lmc test_code_extension test_code_extension_fast test_compact_list_ops_263 test_local_general_perf; do
             python tests/native/$test.py build/lumino.exe
           done
