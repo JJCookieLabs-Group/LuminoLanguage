@@ -7,7 +7,8 @@ namespace lvm {struct Function;}
 using LVMFunction=shared_ptr<lvm::Function>;
 struct Value {
     const LVSId type_id;
-    explicit Value(LVSId id):type_id(id){}
+    explicit Value(LVSId id):type_id(id){adaptive_counts::add(adaptive_counts::values);}
+    Value(const Value& other):type_id(other.type_id){adaptive_counts::add(adaptive_counts::values);}
     virtual ~Value()=default;
     virtual V clone() const=0;
     const string& k() const {

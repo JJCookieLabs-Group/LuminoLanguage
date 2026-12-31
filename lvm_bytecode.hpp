@@ -56,7 +56,7 @@ struct Instruction {
 struct Code {vector<Instruction> ins;shared_ptr<NameTable> symbols;mutable int8_t reusable=-1,linear=-1,flow_shape=-1;};
 struct Param {string name;vector<string> types;P fallback;};
 struct Function {string name,module,ret="any";bool cls=false,fast_captures=false,fast_inline_return=false;vector<Param> params;P body,fast_body,virtual_body;vector<string> fast_types;shared_ptr<lumino_vm::InlineFunction> inline_int;shared_ptr<const lce::Code> compact_call;shared_ptr<const lvm_local::Code> local_code;};
-inline P program(){return make_shared<Code>();}
+inline P program(){auto p=make_shared<Code>();adaptive_counts::add(adaptive_counts::code_blocks);return p;}
 inline Instruction& emit(P p,Op op,string t=""){
     p->ins.emplace_back(op,std::move(t));auto& i=p->ins.back();
     if(p->symbols&&(op==Op::Load||op==Op::Store||op==Op::CompoundName))i.slot=p->symbols->intern(i.t);

@@ -48,8 +48,9 @@
 #include <unordered_set>
 using namespace std; using boost::multiprecision::cpp_int; namespace fs=std::filesystem;
 struct Error:runtime_error{using runtime_error::runtime_error;}; struct Incomplete:Error{using Error::Error;};
+#include "adaptive_profile_counts.hpp"
 struct Node; using N=shared_ptr<Node>; struct Node{string kind_,t,u; vector<N> children_; vector<string> names; int line=0;string& k(){return kind_;}vector<N>& a(){return children_;}};
-N node(string k,string t="",vector<N> a={}){auto n=make_shared<Node>();n->k()=k;n->t=t;n->a()=move(a);return n;}
+N node(string k,string t="",vector<N> a={}){auto n=make_shared<Node>();adaptive_counts::add(adaptive_counts::nodes);n->k()=k;n->t=t;n->a()=move(a);return n;}
 #include "native_lvs.hpp"
 struct Value;struct Scope;using Val=Value;using V=shared_ptr<Value>;using S=shared_ptr<Scope>;using A=vector<V>;
 #include "worker_memory_control.hpp"
@@ -575,7 +576,7 @@ if(a->k()=="complex"||b->k()=="complex"){auto x=a->k()=="complex"?a->z():complex
 if(o=="/")return num(exact_division(a,b));double x=real(a),y=real(b);if(o=="+")return num(x+y);if(o=="-")return num(x-y);if(o=="*")return num(x*y);if(o=="**")return num(pow(x,y));if(o=="/"||o=="/%"||o=="%"){if(y==0)throw Error("ZeroDivisionError: division by zero");if(o=="/")return num(x/y);if(o=="/%")return num(floor(x/y));return num(x-floor(x/y)*y);}throw Error("unknown operator "+o);}
 struct Binding{V v;string type;bool constant=false,tmp=false;};struct Scope:enable_shared_from_this<Scope>{S parent_;S& parent(){return parent_;}weak_ptr<Scope> root;map<string,Binding> data;function<void(string)> resolver;Scope(S p=nullptr):parent_(p){if(p)root=p->root;}S owner(string n){if(data.count(n))return shared_from_this();if(resolver){resolver(n);if(data.count(n))return shared_from_this();}if(parent_)return parent_->owner(n);throw Error("undefined name "+n);}Binding& binding(const string& n){auto i=data.find(n);if(i!=data.end())return i->second;if(resolver){resolver(n);i=data.find(n);if(i!=data.end())return i->second;}if(parent_)return parent_->binding(n);throw Error("undefined name "+n);}V get(const string& n){auto v=binding(n).v;if(v->type_id==LVSId::Unset)throw Error("uninitialized variable "+n);return v;}void cleanup(){for(auto it=data.begin();it!=data.end();)if(it->second.tmp)it=data.erase(it);else ++it;}};
 inline thread_local vector<weak_ptr<Scope>> lvs_gc_scopes;
-S scope(S p=nullptr){auto s=make_shared<Scope>(p);if(!p)s->root=s;if(lvs_gc_enabled){lvs_gc_scopes.emplace_back(s);++lvs_gc_debt;}return s;}
+S scope(S p=nullptr){auto s=make_shared<Scope>(p);adaptive_counts::add(adaptive_counts::scopes);if(!p)s->root=s;if(lvs_gc_enabled){lvs_gc_scopes.emplace_back(s);++lvs_gc_debt;}return s;}
 // A conservative cycle collector: count the actual known strong graph edges,
 // then mark all externally owned nodes. Native/opaque captures count as roots.
 template<class VE,class SE> void gc_value_edges(const V& v,VE value_edge,SE scope_edge){
