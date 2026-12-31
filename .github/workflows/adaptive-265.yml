@@ -5,11 +5,11 @@ on:
     branches: [experimental-2.6.5-adaptive]
 permissions:
   contents: read
-concurrency:
-  group: adaptive-265-${{ github.ref }}
-  cancel-in-progress: false
 jobs:
   linux:
+    concurrency:
+      group: adaptive-265-linux-${{ github.ref }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -25,10 +25,10 @@ jobs:
           python3 tests/adaptive/test_instant_run.py build/lumino
           python3 tests/adaptive/test_lazy_run.py build/lumino
           python3 tests/adaptive/test_low_memory.py build/lumino
+          python3 tests/adaptive/test_default_compact.py build/lumino
           cc -O2 tests/adaptive/measure_rss.c -o build/measure_rss
           python3 tests/adaptive/bench_disk_run.py build/lumino build/measure_rss --instant
           python3 tests/adaptive/bench_lazy_run.py build/lumino build/measure_rss
-          python3 tests/adaptive/bench_low_memory.py build/lumino build/measure_rss
           for test in test_lmc test_internal_lmc test_code_extension test_code_extension_fast test_compact_list_ops_263 test_local_general_perf; do
             python3 tests/native/$test.py build/lumino
           done
@@ -43,6 +43,7 @@ jobs:
           cmake --build profile-baseline-build --target lumino --parallel 1
           python3 tests/benchmarks/collections-264/compare.py profile-baseline-build/lumino build/lumino profile-overhead.json 7
           python3 tests/adaptive/gate_profile_overhead.py profile-overhead.json
+          python3 tests/adaptive/bench_low_memory.py build/lumino build/measure_rss profile-baseline-build/lumino
           python3 tests/adaptive/benchmark_general.py profile-baseline-build/lumino build/lumino --probe build/measure_rss --out adaptive-general.json --repeats 5
           python3 tests/adaptive/bench_default_memory.py profile-baseline-build/lumino build/lumino --probe build/measure_rss --out default-memory.json --repeats 5
       - run: cmake --install build --prefix dist
@@ -58,6 +59,9 @@ jobs:
             default-memory.csv
           include-hidden-files: true
   windows:
+    concurrency:
+      group: adaptive-265-windows-${{ github.ref }}
+      cancel-in-progress: false
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -86,6 +90,7 @@ jobs:
           python tests/adaptive/test_instant_run.py build/lumino.exe
           python tests/adaptive/test_lazy_run.py build/lumino.exe
           python tests/adaptive/test_low_memory.py build/lumino.exe
+          python tests/adaptive/test_default_compact.py build/lumino.exe
           for test in test_lmc test_internal_lmc test_code_extension test_code_extension_fast test_compact_list_ops_263 test_local_general_perf; do
             python tests/native/$test.py build/lumino.exe
           done
@@ -99,13 +104,12 @@ jobs:
           cmake --build profile-baseline-build --target lumino --parallel 1
           python tests/benchmarks/collections-264/compare.py profile-baseline-build/lumino.exe build/lumino.exe profile-overhead.json 7
           python tests/adaptive/gate_profile_overhead.py profile-overhead.json
+          python tests/adaptive/bench_low_memory.py build/lumino.exe - profile-baseline-build/lumino.exe
           python tests/adaptive/benchmark_general.py profile-baseline-build/lumino.exe build/lumino.exe --out adaptive-general.json --repeats 5
           python tests/adaptive/bench_default_memory.py profile-baseline-build/lumino.exe build/lumino.exe --out default-memory.json --repeats 5
       - name: Validate native APIs and LPM
         shell: pwsh
         run: |
-          python tests/adaptive/bench_low_memory.py dist/lumino.exe
-          if ($LASTEXITCODE -ne 0) { throw "low-memory benchmark failed" }
           python tests/test_systcm.py dist/lumino.exe dist/lpm.exe
           if ($LASTEXITCODE -ne 0) { throw "systcm tests failed" }
           python tests/test_systcm_low.py dist/lumino.exe
@@ -124,6 +128,9 @@ jobs:
             default-memory.csv
           include-hidden-files: true
   macos:
+    concurrency:
+      group: adaptive-265-macos-${{ github.ref }}
+      cancel-in-progress: false
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -137,7 +144,7 @@ jobs:
       - run: ctest --test-dir build --output-on-failure
       - name: Validate adaptive modes and macOS native APIs
         run: |
-          for test in cache_run disk_run profile instant_run lazy_run low_memory macos; do
+          for test in cache_run disk_run profile instant_run lazy_run low_memory default_compact macos; do
             python3 tests/adaptive/test_$test.py build/lumino
           done
           for test in test_lmc test_internal_lmc test_code_extension test_code_extension_fast test_compact_list_ops_263 test_local_general_perf; do

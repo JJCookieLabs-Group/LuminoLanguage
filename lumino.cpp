@@ -71,8 +71,11 @@ string syntax_location(const string& message,int line,size_t column,size_t lengt
 }
 string syntax_location(const string& message,const Tok& t){return syntax_location(message,t.line,t.column,t.k=="eof"?0:min(t.s.size(),t.s.find('\n')));}
 bool ident0(char c){return isalpha((unsigned char)c)||c=='_';} bool identc(char c){return ident0(c)||isdigit((unsigned char)c);}
-template<class Tokens=vector<Tok>> Tokens lex(const string&s,int origin_line=1,size_t origin_column=1){
-    Tokens a;size_t i=0,line_start=0;int l=origin_line;
+class CanonicalLexer {
+    const string& s;size_t i=0,line_start=0;int origin_line,l;size_t origin_column;
+public:
+    CanonicalLexer(const string& source,int line=1,size_t column=1):s(source),origin_line(line),l(line),origin_column(column){}
+    Tok next(){
     auto col=[&](size_t pos){return pos-line_start+(l==origin_line?origin_column:1);};
     auto advance=[&](){if(s[i++]=='\n'){++l;line_start=i;}};
     while(i<s.size()){
@@ -116,9 +119,14 @@ template<class Tokens=vector<Tok>> Tokens lex(const string&s,int origin_line=1,s
                 throw Error(at_start("unexpected character "+string(1,c)));
             }
         }
-        a.push_back({s.substr(j,i-j),k,start,start_col});
+        return {s.substr(j,i-j),k,start,start_col};
     }
-    a.push_back({"<EOF>","eof",l,col(i)});return a;
+    return {"<EOF>","eof",l,col(i)};
+    }
+};
+template<class Tokens=vector<Tok>> Tokens lex(const string&s,int origin_line=1,size_t origin_column=1){
+    CanonicalLexer cursor(s,origin_line,origin_column);Tokens a;
+    for(;;){auto t=cursor.next();bool end=t.k=="eof";a.push_back(std::move(t));if(end)return a;}
 }
 string unescape(const string&s){string r;for(size_t i=0;i<s.size();i++){if(s[i]!='\\'||i+1==s.size()){r+=s[i];continue;}char c=s[++i];switch(c){case 'n':r+='\n';break;case 't':r+='\t';break;case 'r':r+='\r';break;case 'f':r+='\f';break;case 'b':r+='\b';break;case '\\':case '\'':case '"':r+=c;break;default:r+='\\';r+=c;}}return r;}
 string quoted(Tok t){if(t.k!="str")throw Error(syntax_location("expected quoted name",t));return unescape(t.s.substr(1,t.s.size()-2));}
@@ -128,10 +136,12 @@ struct DepthGuard{size_t& depth;DepthGuard(size_t& d,size_t limit,const char* ms
 struct Parser{
     struct Streaming {};
     struct Chunked {};
+    struct MemoryStream {};
     struct StreamState {
-        optional<AdaptiveLexer> lex;deque<Tok> tokens;size_t base=0;unordered_map<size_t,size_t> matches;
+        optional<AdaptiveLexer> lex;optional<CanonicalLexer> canonical;deque<Tok> tokens;size_t base=0;unordered_map<size_t,size_t> matches;
         explicit StreamState(const fs::path& path):lex(in_place,path){}
         explicit StreamState(const string& source):tokens(::lex<deque<Tok>>(source)){}
+        StreamState(const string& source,MemoryStream):canonical(in_place,source){}
     };
     vector<Tok> ts;vector<size_t> matching;unique_ptr<StreamState> stream;
     size_t i=0;string current_function;bool inside_function=false;vector<string> loop_targets;Parser(string s,int origin_line=1,size_t origin_column=1):ts(lex(s,origin_line,origin_column)),matching(ts.size(),size_t(-1)){
@@ -140,13 +150,14 @@ struct Parser{
 }
     Parser(const fs::path& path,Streaming):stream(make_unique<StreamState>(path)){}
     Parser(string source,Chunked):stream(make_unique<StreamState>(source)){}
+    Parser(const string& source,MemoryStream):stream(make_unique<StreamState>(source,MemoryStream{})){}
     const Tok& token(size_t pos){
         if(!stream)return ts[min(pos,ts.size()-1)];
         auto& q=*stream;
         if(pos<q.base)throw Error("instant-run: token released too early");
         while(pos-q.base>=q.tokens.size()){
             if(!q.tokens.empty()&&q.tokens.back().k=="eof")return q.tokens.back();
-            q.tokens.push_back(q.lex->next());
+            q.tokens.push_back(q.canonical?q.canonical->next():q.lex->next());
         }
         return q.tokens[pos-q.base];
     }
@@ -351,6 +362,13 @@ size_t chain=0;while(true){if(++chain>512)err("Expression chain limit exceeded")
 static lvm::P compile_ordinary_source(string source){
     Parser parser=source.size()>=64*1024?Parser(std::move(source),Parser::Chunked{}):Parser(std::move(source));
     lvm::Compiler compiler;auto program=compiler.program();exception_ptr compile_error;
+    if(parser.stream){
+        // Reserving uninitialized instruction storage once avoids temporary
+        // coexistence of two large vectors while growing the eager program.
+        // Bound address-space reservation; tiny sources retain the old path.
+        const auto hint=min<size_t>(parser.stream->tokens.size(),262144);
+        try{program->ins.reserve(hint);}catch(const bad_alloc&){}
+    }
     DepthGuard guard(parse_depth,512,"Parser nesting limit exceeded");
     while(parser.p()!="<EOF>"){
         if(parser.accept(";")){parser.discard_consumed();continue;}
@@ -2224,12 +2242,36 @@ fs::path executable_path(const fs::path& arg){
 #endif
     return fs::absolute(arg);
 }
+// For large normal programs, compile the entire source into canonical compact
+// bytecode retained in RAM. The exact same lexer is used incrementally; no
+// program statement can execute until all source has compiled and validated.
+static string compile_compact_memory(const string& source,bool prefer_compact=false){
+    lmc::CompactWriter writer;Parser parser(source,Parser::MemoryStream{});lvm::Compiler compiler;size_t statements=0,definitions=0;
+    DepthGuard guard(parse_depth,512,"Parser nesting limit exceeded");
+    while(parser.p()!="<EOF>"){
+        if(parser.accept(";")){parser.discard_consumed();continue;}
+        int line=parser.token(parser.i).line;auto st=parser.stmt();
+        // Rehydrating thousands of already optimized function/class bodies
+        // merely duplicates compiler work. Prefer the normal eager object
+        // representation when a large program is dominated by definitions.
+        if(prefer_compact&&++statements&&(st->k()=="def"||st->k()=="class")){
+            if(++definitions>=64&&definitions>statements/2)return {};
+        }
+        auto emit=[&](const N& node){node->line=line;auto code=compiler.statement(node);lmc::validate(code);writer.append_top(std::move(code));};
+        if(st->k()=="stmt_group"){for(auto& part:st->a())emit(part);}else emit(st);
+        parser.discard_consumed();
+    }
+    return adaptive_disk::wrap(writer.finish_top());
+}
 // Parse the entire source before running disk bytecode, but discard each
 // statement AST and compiled instruction tree after serializing it.
 static string compile_disk_image(const fs::path& path){
+    auto source=readfile(path);
+    try{return compile_compact_memory(source);}catch(const exception&){}
+    // Exact original eager diagnostics for invalid or unsupported source.
     lmc::CompactWriter writer;
     {
-        Parser parser(readfile(path));lvm::Compiler compiler;
+        Parser parser(std::move(source));lvm::Compiler compiler;
         DepthGuard guard(parse_depth,512,"Parser nesting limit exceeded");
         while(parser.p()!="<EOF>"){
             if(parser.accept(";"))continue;
@@ -2349,7 +2391,7 @@ if(!a.empty()&&a[0]=="--debug"){
     catch(const exception& e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';code=1;}
     catch(...){cerr<<"LuminoError: debugger execution failed\n";code=1;}
     lumino_debug::emit("{\"event\":\"exited\",\"code\":"+to_string(code)+"}");return code;
-}if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.6.5-alpha9 — full LVM console\nCopyright (c) 2026 JJCookieLabs\nLicensed under the Apache License, Version 2.0 (Apache-2.0)\nhttps://www.apache.org/licenses/LICENSE-2.0\n\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a()){if(st->k()=="expr"){auto v=r.execute(lvm::Compiler().expression(st->a()[0]),r.root);if(v->k()!="void")cout<<show(v)<<'\n';}else r.execute(lvm::Compiler().statement(st),r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
+}if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.6.5-alpha11 — full LVM console\nCopyright (c) 2026 JJCookieLabs\nLicensed under the Apache License, Version 2.0 (Apache-2.0)\nhttps://www.apache.org/licenses/LICENSE-2.0\n\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a()){if(st->k()=="expr"){auto v=r.execute(lvm::Compiler().expression(st->a()[0]),r.root);if(v->k()!="void")cout<<show(v)<<'\n';}else r.execute(lvm::Compiler().statement(st),r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
     if(a.size()!=1)throw Error("--benchmark takes no arguments");
     Runtime r(fs::current_path(),base);
     auto ready=chrono::steady_clock::now();
@@ -2389,7 +2431,7 @@ Console.print("CPU time (s): ",rescon.cpu_time(),"\n")
     cout<<"Engine initialization since main (ms): "<<chrono::duration<double,milli>(ready-main_start).count()<<"\n";
     cout<<"Benchmark lex + parse (ms): "<<chrono::duration<double,milli>(parsed-ready).count()<<"\n";
     r.run(std::move(code),r.root);cout<<"VM loops executed: "<<r.vm_loops<<"\nGeneric LVM loops: "<<r.lvm_generic_loops<<"\nGeneric LVM instructions: "<<r.lvm_instructions<<"\n";return 0;
-}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.6.5-alpha9 (LVM + CLVS + LAVS + LVCS, native C++23)\n";return 0;}if(a[0]=="--lvm-opcodes"){cout<<"Generic LVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::LoadMembers);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTyped LVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrClear StrAppendInt StrAppendFloat StrAppendBool StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt MathUnary\n";return 0;}if(a[0]=="--lvm-disassemble"){
+}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.6.5-alpha11 (LVM + CLVS + LAVS + LVCS, native C++23)\n";return 0;}if(a[0]=="--lvm-opcodes"){cout<<"Generic LVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::LoadMembers);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTyped LVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrClear StrAppendInt StrAppendFloat StrAppendBool StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt MathUnary\n";return 0;}if(a[0]=="--lvm-disassemble"){
     if(a.size()!=2)throw Error("--lvm-disassemble requires FILE.lmno");
     auto path=lpm_paths::from_utf8(a[1]);auto p=path.extension()==".lmc"?lmc::load(path):lvm::Compiler().block(Parser(readfile(path)).seq());
     lvm::disassemble(p,cout);return 0;
@@ -2473,6 +2515,33 @@ if(compiled){
     start=chrono::steady_clock::now();Runtime r(path.parent_path(),base);
     if(profile)profile->runtime_init_ms=adaptive_profile::ms(chrono::steady_clock::now()-start);
     adaptive_profile::RuntimeTrace trace(profile.get(),r);r.execute_statement(p,r.root);gc_maybe();return 0;
+}
+// Default mode uses an eager, compact, in-memory bytecode image on large
+// source files. It does not create cache/temp files, and it does not execute
+// during compilation. Preserve the ordinary compiler for unsupported images
+// and exact error precedence on invalid source.
+if(!lazy_run&&!checkonly){
+    error_code ec;const auto bytes=fs::file_size(path,ec);
+    if(!ec&&bytes>=64*1024){
+        auto start=chrono::steady_clock::now();auto source=readfile(path);string image;
+        try{image=compile_compact_memory(source,true);}catch(const exception&){
+            // Some compact format limits can be stricter than source syntax.
+            // Compile using the full ordinary implementation before running.
+        }
+        if(!image.empty()){
+            string().swap(source);adaptive_disk::Stream stream(image);
+            if(profile){profile->compile_ms=adaptive_profile::ms(chrono::steady_clock::now()-start);profile->bytecode_bytes=image.size();profile->storage="compact-memory";}
+            start=chrono::steady_clock::now();Runtime r(path.parent_path(),base);if(profile)profile->runtime_init_ms=adaptive_profile::ms(chrono::steady_clock::now()-start);
+            adaptive_profile::RuntimeTrace trace(profile.get(),r);
+            while(auto statement=stream.next()){r.execute_statement(statement,r.root);gc_maybe();}return 0;
+        }
+        // Reuse the exact source snapshot, rather than reopening a possibly
+        // changed file, when the compact compiler could not handle it.
+        auto p=compile_ordinary_source(std::move(source));
+        if(profile){profile->compile_ms=adaptive_profile::ms(chrono::steady_clock::now()-start);profile->measure_bytecode(p);}
+        start=chrono::steady_clock::now();Runtime r(path.parent_path(),base);if(profile)profile->runtime_init_ms=adaptive_profile::ms(chrono::steady_clock::now()-start);
+        adaptive_profile::RuntimeTrace trace(profile.get(),r);r.execute_statement(p,r.root);gc_maybe();return 0;
+    }
 }
 if(profile){
     auto start=chrono::steady_clock::now();auto p=compile_ordinary_source(readfile(path));

@@ -78,7 +78,7 @@ Console.println("你好 🌟 café")
         # A producer deliberately withholds the rest of the source until the
         # first statement has executed. Full-buffer reading would deadlock.
         import threading
-        import selectors
+        import queue
         fifo=root/"streaming.lmno";os.mkfifo(fifo)
         permit=threading.Event()
         child=subprocess.Popen([str(engine),str(fifo),"--instant-run"],cwd=root,env=env,
@@ -88,16 +88,22 @@ Console.println("你好 🌟 café")
                 f.write('from #Console# use {println("first")};\n');f.flush()
                 if permit.wait(8):f.write('from #Console# use {println("second")};\n');f.flush()
         writer=threading.Thread(target=produce,daemon=True);writer.start()
+        # Read actual bytes, not a platform-specific readiness notification.
+        # Kqueue may deliver a spurious/empty event on a pipe on macOS.
+        first=queue.Queue(maxsize=1)
+        reader=threading.Thread(target=lambda:first.put(child.stdout.readline()),daemon=True);reader.start()
         try:
-            with selectors.DefaultSelector() as selector:
-                selector.register(child.stdout,selectors.EVENT_READ)
-                assert selector.select(5),"Instant Run waited for EOF instead of executing"
-            assert child.stdout.readline().strip()=="first"
+            try:line=first.get(timeout=5)
+            except queue.Empty:raise AssertionError("Instant Run waited for EOF instead of executing") from None
+            assert line.strip()=="first",repr(line)
+            reader.join(timeout=1)
             permit.set();out,err=child.communicate(timeout=10)
             assert child.returncode==0 and out.strip()=="second",(out,err)
         finally:
             permit.set()
-            if child.poll() is None:child.kill();child.communicate()
+            if child.poll() is None:child.kill()
+            reader.join(timeout=2)
+            if child.poll() is None:child.wait(timeout=5)
             writer.join(timeout=10)
         print("PASS FIFO first execution before the source producer closes")
     # Historical and current deterministic programs (same corpus as Disk Run).

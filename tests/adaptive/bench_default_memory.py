@@ -1,7 +1,7 @@
 """Paired default-mode peak-RSS benchmark, no adaptive execution flags."""
 from pathlib import Path
 import argparse, csv, json, os, statistics, subprocess, sys, tempfile, time
-p=argparse.ArgumentParser();p.add_argument('baseline');p.add_argument('candidate');p.add_argument('--probe');p.add_argument('--out',required=True);p.add_argument('--repeats',type=int,default=5);a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('baseline');p.add_argument('candidate');p.add_argument('--probe');p.add_argument('--out',required=True);p.add_argument('--repeats',type=int,default=5);p.add_argument('--minimum-large-reduction',type=float,default=.20);a=p.parse_args();assert 0<=a.minimum_large_reduction<1
 base=Path(a.baseline).resolve();engine=Path(a.candidate).resolve();probe=Path(a.probe).resolve() if a.probe else None
 if os.name=='nt':
     import ctypes as c
@@ -95,5 +95,5 @@ print('DEFAULT_MEMORY_ORACLE_OK',len(rows))
 # Prove a meaningful default-mode improvement on the large-source fixture.
 for vm in ('OVM','GVM','TVM'):
     peak=lambda name: statistics.median(r['peak_mib'] for r in rows if r['case']=='large-source' and r['vm']==vm and r['engine']==name)
-    assert peak('candidate') < peak('baseline')*.80,(vm,peak('baseline'),peak('candidate'))
+    assert peak('candidate') < peak('baseline')*(1-a.minimum_large_reduction),(vm,peak('baseline'),peak('candidate'))
 print('DEFAULT_MEMORY_REDUCTION_OK')

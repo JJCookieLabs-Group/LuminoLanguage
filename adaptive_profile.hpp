@@ -40,7 +40,7 @@ struct Session;
 inline atomic<Session*> current{nullptr};
 struct Session{
     Clock::time_point main_start;
-    string mode;
+    string mode,storage="expanded-memory";
     bool json=false;
     int exit_code=0;
     double startup_ms=0,compile_ms=0,runtime_init_ms=0,execution_ms=0,measurement_ms=0;
@@ -53,6 +53,7 @@ struct Session{
     mutex lock;
     map<string,Counter> functions;
     Session(Clock::time_point start,string m,bool j):main_start(start),mode(std::move(m)),json(j){
+        if(mode=="disk")storage="mapped-disk";else if(mode=="instant")storage="streamed-statements";else if(mode=="lazy"||mode=="lazy-cache")storage="deferred-functions";
         startup_ms=ms(Clock::now()-main_start);initial_rss=resident();start_io=io();
         adaptive_counts::start();current.store(this,memory_order_release);
     }
@@ -76,7 +77,7 @@ struct Session{
             auto val=[](optional<uint64_t> n){return n?to_string(*n):string("null");};
             ostringstream out;out<<fixed<<setprecision(6);
             if(json){
-                out<<"{\"mode\":"<<quote(mode)<<",\"low_memory\":"<<(adaptive_low_memory_enabled?"true":"false")<<",\"exit_code\":"<<exit_code
+                out<<"{\"mode\":"<<quote(mode)<<",\"bytecode_storage\":"<<quote(storage)<<",\"low_memory\":"<<(adaptive_low_memory_enabled?"true":"false")<<",\"exit_code\":"<<exit_code
                    <<",\"startup_ms\":"<<startup_ms<<",\"compile_or_load_ms\":"<<compile_ms
                    <<",\"runtime_init_ms\":"<<runtime_init_ms<<",\"execution_ms\":"<<execution_ms
                    <<",\"measurement_overhead_ms\":"<<measurement_ms<<",\"total_since_main_ms\":"<<total

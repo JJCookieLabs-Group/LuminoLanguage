@@ -1,16 +1,44 @@
 #pragma once
 #include <deque>
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+#include <array>
+#include <cerrno>
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 // Streaming lexer uses the same canonical lex() for token validation and
 // classification. Only one lexical atom is buffered at a time; the Parser
 // owns the tokens for its current statement and grammar lookahead.
 class AdaptiveLexer {
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+    // libc++ filebuf may use fread(), which attempts to fill its entire
+    // buffer even on a FIFO. read() returns the bytes currently available,
+    // so an interactive producer need not close before we can execute.
+    struct SourceInput {
+        int fd=-1;array<unsigned char,4096> bytes{};size_t pos=0,end=0;
+        explicit SourceInput(const fs::path& path):fd(::open(path.c_str(),O_RDONLY|O_CLOEXEC)){
+            if(fd<0)throw Error("cannot open "+lpm_paths::utf8(path));
+        }
+        ~SourceInput(){if(fd>=0)::close(fd);}
+        SourceInput(const SourceInput&)=delete;SourceInput& operator=(const SourceInput&)=delete;
+        int get(){
+            if(pos==end){ssize_t n;do{n=::read(fd,bytes.data(),bytes.size());}while(n<0&&errno==EINTR);
+                if(n<0)throw Error("instant-run: source read failed");if(n==0)return -1;pos=0;end=static_cast<size_t>(n);}
+            return bytes[pos++];
+        }
+    } input;
+#else
     ifstream input;
+#endif
     deque<unsigned char> pending;
     int line=1;size_t column=1;
     int peek(size_t n=0){
         while(pending.size()<=n){
             auto c=input.get();if(c==char_traits<char>::eof()){
-                if(input.bad())throw Error("instant-run: source read failed");return -1;
+#if defined(_WIN32) || defined(__EMSCRIPTEN__)
+                if(input.bad())throw Error("instant-run: source read failed");
+#endif
+                return -1;
             }pending.push_back(static_cast<unsigned char>(c));
         }
         return pending[n];
@@ -30,8 +58,13 @@ class AdaptiveLexer {
         if(peek()==delimiter)raw+=consume();
     }
 public:
-    explicit AdaptiveLexer(const fs::path& path):input(path,ios::binary){
+    explicit AdaptiveLexer(const fs::path& path)
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+        :input(path){
+#else
+        :input(path,ios::binary){
         if(!input)throw Error("cannot open "+lpm_paths::utf8(path));
+#endif
         // readfile() strips the UTF-8 BOM; do the same without shifting coordinates.
         if(peek()==0xef&&peek(1)==0xbb&&peek(2)==0xbf){pending.pop_front();pending.pop_front();pending.pop_front();}
     }
