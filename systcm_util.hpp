@@ -2,6 +2,9 @@
 #if defined(__EMSCRIPTEN__)
 #elif defined(_WIN32)
 #include <bcrypt.h>
+#if defined(LUMINO_RUNTIME_ONLY)
+#include "native_integrity.hpp"
+#endif
 #else
 #include <sys/random.h>
 #include <sys/file.h>
@@ -20,7 +23,14 @@ inline std::vector<unsigned char> secure(size_t n){
     native_only();if(n>max_random)throw Error("systcm: random request exceeds 1 MiB");
     std::vector<unsigned char> b(n);
 #if defined(_WIN32) && !defined(__EMSCRIPTEN__)
-    if(n&&BCryptGenRandom(nullptr,b.data(),static_cast<ULONG>(n),BCRYPT_USE_SYSTEM_PREFERRED_RNG)<0)throw Error("systcm: operating-system random generator failed");
+    if(n){
+#if defined(LUMINO_RUNTIME_ONLY)
+        static auto generate=native_integrity::bcrypt_symbol<decltype(&BCryptGenRandom)>("BCryptGenRandom");
+#else
+        auto generate=&BCryptGenRandom;
+#endif
+        if(generate(nullptr,b.data(),static_cast<ULONG>(n),BCRYPT_USE_SYSTEM_PREFERRED_RNG)<0)throw Error("systcm: operating-system random generator failed");
+    }
 #elif !defined(__EMSCRIPTEN__)
     size_t i=0;while(i<n){auto got=getrandom(b.data()+i,n-i,0);if(got<0){if(errno==EINTR)continue;throw Error("systcm: operating-system random generator failed");}if(!got)throw Error("systcm: empty random response");i+=static_cast<size_t>(got);}
 #endif

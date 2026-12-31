@@ -10,7 +10,9 @@
 #include <windows.h>
 #endif
 #include <boost/multiprecision/cpp_int.hpp>
+#if !defined(_WIN32) || !defined(LUMINO_RUNTIME_ONLY)
 #include <boost/asio.hpp>
+#endif
 #include <cstdlib>
 #include <cerrno>
 #include <charconv>
@@ -49,6 +51,7 @@
 using namespace std; using boost::multiprecision::cpp_int; namespace fs=std::filesystem;
 struct Error:runtime_error{using runtime_error::runtime_error;}; struct Incomplete:Error{using Error::Error;};
 #include "adaptive_profile_counts.hpp"
+inline bool adaptive_low_memory_enabled=false;
 struct Node; using N=shared_ptr<Node>; struct Node{string kind_,t,u; vector<N> children_; vector<string> names; int line=0;string& k(){return kind_;}vector<N>& a(){return children_;}};
 N node(string k,string t="",vector<N> a={}){auto n=make_shared<Node>();adaptive_counts::add(adaptive_counts::nodes);n->k()=k;n->t=t;n->a()=move(a);return n;}
 #include "native_lvs.hpp"
@@ -304,7 +307,7 @@ inline CLVSStringIndex& clvs_string_index(const V& v,CLVSStringIndex& local){
         if(e.owner.expired()){e.index.reset();e.owner.reset();}
         else if(e.bytes==str.size()&&e.data==str.data()&&e.owner.lock()==v)return e.index;
     }
-    auto& e=clvs_string_cache.entries[clvs_string_cache.next++%4];
+    auto& e=clvs_string_cache.entries[clvs_string_cache.next++%(adaptive_low_memory_enabled?1u:4u)];
     e.index.reset();e.owner=v;e.data=str.data();e.bytes=str.size();return e.index;
 }
 inline size_t clvs_string_length(const V& v){
@@ -617,6 +620,9 @@ inline void gc_clear_value(const V& v){
 inline size_t gc_collect(){
     if(!lvs_gc_enabled)return 0;
     struct Entry{V v;S s;size_t incoming=0;bool marked=false;};
+    auto prune=[](auto& registry){registry.erase(remove_if(registry.begin(),registry.end(),[](auto& w){return w.expired();}),registry.end());};
+    // Remove dead weak handles before sizing the scratch graph.
+    prune(lvs_gc_values);prune(lvs_gc_scopes);
     vector<Entry> live;live.reserve(lvs_gc_values.size()+lvs_gc_scopes.size());
     unordered_map<const void*,size_t> index;
     for(auto& w:lvs_gc_values)if(auto v=w.lock()){if(index.emplace(v.get(),live.size()).second)live.push_back({std::move(v),{}});}
@@ -635,9 +641,13 @@ inline size_t gc_collect(){
     size_t collected=0;
     for(auto& n:live)if(!n.marked){++collected;if(n.v)gc_clear_value(n.v);else{n.s->data.clear();n.s->parent().reset();n.s->resolver={};}}
     live.clear();
-    auto prune=[](auto& registry){registry.erase(remove_if(registry.begin(),registry.end(),[](auto& w){return w.expired();}),registry.end());};
     prune(lvs_gc_values);prune(lvs_gc_scopes);lvs_gc_debt=0;
-    lvs_gc_threshold=max<size_t>(2048,lvs_gc_values.size()+lvs_gc_scopes.size());
+    lvs_gc_threshold=max<size_t>(adaptive_low_memory_enabled?768:2048,lvs_gc_values.size()+lvs_gc_scopes.size());
+    if(adaptive_low_memory_enabled){
+        auto trim=[](auto& registry){if(registry.capacity()>registry.size()*2+1024)try{registry.shrink_to_fit();}catch(...){}};
+        trim(lvs_gc_values);trim(lvs_gc_scopes);
+        for(auto& e:clvs_string_cache.entries)if(e.owner.expired()){e.index.reset();e.owner.reset();e.data=nullptr;e.bytes=0;}
+    }
     return collected;
 }
 inline void gc_maybe(){if(lvs_gc_enabled&&lvs_gc_debt>=lvs_gc_threshold)gc_collect();}

@@ -528,7 +528,7 @@ std::array<V,128> generic_ascii_chars{};
     if(it!=generic_frame_cache.end())plan=it->second;
     else{
         plan=make_shared<GenericFramePlan>(def);plan->compile();
-        if(generic_frame_cache.size()>=32)generic_frame_cache.erase(generic_frame_cache.begin());
+        if(generic_frame_cache.size()>=(adaptive_low_memory_enabled?8u:32u))generic_frame_cache.erase(generic_frame_cache.begin());
         generic_frame_cache.emplace(def.get(),plan);
     }
     // Pooled calls are already past the primary fast/typed dispatch.

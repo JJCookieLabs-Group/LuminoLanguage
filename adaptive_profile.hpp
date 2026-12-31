@@ -71,7 +71,7 @@ struct Session{
             auto val=[](optional<uint64_t> n){return n?to_string(*n):string("null");};
             ostringstream out;out<<fixed<<setprecision(6);
             if(json){
-                out<<"{\"mode\":"<<quote(mode)<<",\"exit_code\":"<<exit_code
+                out<<"{\"mode\":"<<quote(mode)<<",\"low_memory\":"<<(adaptive_low_memory_enabled?"true":"false")<<",\"exit_code\":"<<exit_code
                    <<",\"startup_ms\":"<<startup_ms<<",\"compile_or_load_ms\":"<<compile_ms
                    <<",\"runtime_init_ms\":"<<runtime_init_ms<<",\"execution_ms\":"<<execution_ms
                    <<",\"measurement_overhead_ms\":"<<measurement_ms<<",\"total_since_main_ms\":"<<total
@@ -95,7 +95,7 @@ struct Session{
                 bool first=true;for(const auto& [name,c]:functions){if(!first)out<<',';first=false;out<<"{\"name\":"<<quote(name)<<",\"calls\":"<<c.calls<<",\"inclusive_ms\":"<<c.inclusive_ms<<'}';}
                 out<<"]}\n";
             }else{
-                out<<"[Lumino profile] "<<mode<<" | exit "<<exit_code<<"\n"
+                out<<"[Lumino profile] "<<mode<<(adaptive_low_memory_enabled?" (low memory)":"")<<" | exit "<<exit_code<<"\n"
                    <<"Startup after main (ms): "<<startup_ms<<"\nCompilation or bytecode load (ms): "<<compile_ms<<"\nRuntime initialization (ms): "<<runtime_init_ms<<"\nExecution (ms): "<<execution_ms<<"\nTotal since main (ms): "<<total<<"\n"
                    <<"Initial RSS (bytes): "<<val(initial_rss)<<"\nPeak RSS (bytes): "<<val(memory_peak)<<"\nLMC bytes: "<<val(bytecode_bytes)<<"\nCache hit: "<<(cache_hit?(*cache_hit?"yes":"no"):"n/a")<<"\n"
                    <<"Runtime object constructions: "<<adaptive_counts::values.load()<<" values, "<<adaptive_counts::scopes.load()<<" scopes, "<<adaptive_counts::nodes.load()<<" AST nodes, "<<adaptive_counts::code_blocks.load()<<" bytecode blocks\n"

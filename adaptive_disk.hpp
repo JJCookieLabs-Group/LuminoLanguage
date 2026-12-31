@@ -56,6 +56,7 @@ struct MappedFile{
         }
         auto p=mmap(nullptr,length,PROT_READ,MAP_PRIVATE,fd,0);if(p==MAP_FAILED)throw Error("disk-run: cannot map LMC");
         data=static_cast<const char*>(p);
+        (void)madvise(const_cast<char*>(data),length,MADV_SEQUENTIAL);
 #endif
     }
     string_view view()const{return {data,length};}
@@ -75,12 +76,26 @@ inline string_view checked_payload(string_view bytes){
 }
 struct Stream{
     lmc::CompactReader reader;
-    size_t remaining=0,offset=0;
+    size_t remaining=0,offset=0,body_start=0,release_cursor=0;
     lvm::Compiler plans;
     explicit Stream(string_view bytes):reader{checked_payload(bytes)}{
         reader.mapped=true;reader.pools();auto count=reader.bounded(lmc::max_items+1);if(!count)lmc::fail("missing mapped program");
-        remaining=reader.claim(count-1);plans.symbols=reader.symbols;
+        remaining=reader.claim(count-1);plans.symbols=reader.symbols;body_start=reader.pos;
         if(!remaining&&reader.pos!=reader.b.size())lmc::fail("trailing bytes");
+    }
+    void release_consumed_pages(const MappedFile& file){
+#ifndef _WIN32
+        long page=sysconf(_SC_PAGESIZE);if(page<=0)return;auto n=size_t(page);
+        // Borrowed constant/string pools live before body_start. Only
+        // discard whole file-backed instruction pages already decoded.
+        if(!release_cursor)release_cursor=((24+body_start+n-1)/n)*n;
+        auto end=((24+reader.pos)/n)*n;
+        if(end>release_cursor&&end-release_cursor>=64*1024){
+            (void)madvise(const_cast<char*>(file.data)+release_cursor,end-release_cursor,MADV_DONTNEED);release_cursor=end;
+        }
+#else
+        (void)file; // Windows owns the reclamation of clean mapped pages.
+#endif
     }
     lvm::P next(){
         if(!remaining)return {};

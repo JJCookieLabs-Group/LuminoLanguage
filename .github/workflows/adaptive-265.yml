@@ -24,9 +24,11 @@ jobs:
           python3 tests/adaptive/test_profile.py build/lumino
           python3 tests/adaptive/test_instant_run.py build/lumino
           python3 tests/adaptive/test_lazy_run.py build/lumino
+          python3 tests/adaptive/test_low_memory.py build/lumino
           cc -O2 tests/adaptive/measure_rss.c -o build/measure_rss
           python3 tests/adaptive/bench_disk_run.py build/lumino build/measure_rss --instant
           python3 tests/adaptive/bench_lazy_run.py build/lumino build/measure_rss
+          python3 tests/adaptive/bench_low_memory.py build/lumino build/measure_rss
           for test in test_lmc test_internal_lmc test_code_extension test_code_extension_fast test_compact_list_ops_263 test_local_general_perf; do
             python3 tests/native/$test.py build/lumino
           done
@@ -77,6 +79,7 @@ jobs:
           python tests/adaptive/test_profile.py build/lumino.exe
           python tests/adaptive/test_instant_run.py build/lumino.exe
           python tests/adaptive/test_lazy_run.py build/lumino.exe
+          python tests/adaptive/test_low_memory.py build/lumino.exe
           for test in test_lmc test_internal_lmc test_code_extension test_code_extension_fast test_compact_list_ops_263 test_local_general_perf; do
             python tests/native/$test.py build/lumino.exe
           done
@@ -93,6 +96,8 @@ jobs:
       - name: Validate native APIs and LPM
         shell: pwsh
         run: |
+          python tests/adaptive/bench_low_memory.py dist/lumino.exe
+          if ($LASTEXITCODE -ne 0) { throw "low-memory benchmark failed" }
           python tests/test_systcm.py dist/lumino.exe dist/lpm.exe
           if ($LASTEXITCODE -ne 0) { throw "systcm tests failed" }
           python tests/test_systcm_low.py dist/lumino.exe

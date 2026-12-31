@@ -501,7 +501,7 @@ uint64_t generic_flow_clock=0;
     plan->lexical.reset();plan->names.clear();
     // Bound cache memory and lifetime. Large plans execute once.
     if(plan->code.size()<=256){
-        if(generic_flow_cache.size()>=16&&found==generic_flow_cache.end()){
+        if(generic_flow_cache.size()>=(adaptive_low_memory_enabled?4u:16u)&&found==generic_flow_cache.end()){
             auto victim=generic_flow_cache.begin();for(auto it=generic_flow_cache.begin();it!=generic_flow_cache.end();++it)if(it->second.used<victim->second.used)victim=it;
             generic_flow_cache.erase(victim);
         }
