@@ -1,7 +1,7 @@
 #pragma once
 // Immutable process context, populated before any Runtime or worker starts.
 namespace code_extension {
-inline constexpr const char* runtime_version="2.6.4";
+inline constexpr const char* runtime_version="2.6.5";
 struct Context {
     vector<string> args;
     unordered_set<string_view> indexed_args;

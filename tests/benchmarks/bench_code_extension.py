@@ -22,7 +22,7 @@ cases=[
     ("entry", "string", "codeExtension.entry()", 'r!=""'),
     ("executable", "string", "codeExtension.executable()", 'r!=""'),
     ("cwd", "string", "codeExtension.cwd()", 'r!=""'),
-    ("version", "string", "codeExtension.version()", 'r=="2.6.4"'),
+    ("version", "string", "codeExtension.version()", 'r=="2.6.5"'),
     ("mode", "string", "codeExtension.mode()", 'r=="source"'),
     ("isCompiled", "bool", "codeExtension.isCompiled()", "NOT r"),
     ("direct_function", "int", "addOne(i)", "r==N"),

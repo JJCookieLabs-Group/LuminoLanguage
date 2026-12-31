@@ -1,0 +1,76 @@
+name: Lumino 2.6.5 experimental adaptive execution
+on:
+  workflow_dispatch:
+  push:
+    branches: [experimental-2.6.5-adaptive]
+permissions:
+  contents: read
+concurrency:
+  group: adaptive-265-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y libboost-dev libcurl4-openssl-dev libssl-dev ninja-build
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 1
+      - run: ctest --test-dir build --output-on-failure
+      - name: Validate cache and existing LMC contracts
+        run: |
+          python3 tests/adaptive/test_cache_run.py build/lumino
+          for test in test_lmc test_internal_lmc test_code_extension test_code_extension_fast test_compact_list_ops_263 test_local_general_perf; do
+            python3 tests/native/$test.py build/lumino
+          done
+      - run: python3 tests/test_systcm.py build/lumino build/lpm
+      - run: python3 tests/test_systcm_low.py build/lumino
+      - run: python3 tests/test_systcm_util.py build/lumino
+      - run: cmake --install build --prefix dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumino-2.6.5-alpha-experimental-linux-x64
+          path: dist/
+          include-hidden-files: true
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-boost
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-python
+            git
+      - name: Build and verify
+        shell: msys2 {0}
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 1
+          ctest --test-dir build --output-on-failure
+          python tests/adaptive/test_cache_run.py build/lumino.exe
+          for test in test_lmc test_internal_lmc test_code_extension test_code_extension_fast test_compact_list_ops_263 test_local_general_perf; do
+            python tests/native/$test.py build/lumino.exe
+          done
+          cmake --install build --prefix dist
+      - name: Validate native APIs and LPM
+        shell: pwsh
+        run: |
+          python tests/test_systcm.py dist/lumino.exe dist/lpm.exe
+          if ($LASTEXITCODE -ne 0) { throw "systcm tests failed" }
+          python tests/test_systcm_low.py dist/lumino.exe
+          if ($LASTEXITCODE -ne 0) { throw "systcm low tests failed" }
+          python tests/test_systcm_util.py dist/lumino.exe
+          if ($LASTEXITCODE -ne 0) { throw "systcm utility tests failed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumino-2.6.5-alpha-experimental-windows-x64
+          path: dist/
+          include-hidden-files: true
