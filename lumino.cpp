@@ -65,19 +65,19 @@ static double exact_fsum(const A& values){
 #endif
 // Lexer coordinates use one-based UTF-8 byte columns; the editor converts
 // bytes to its UTF-16 column representation. No runtime or SDK ABI changes.
-struct Tok{string s,k;int line;size_t column;};
+struct Tok{string s;string_view k;int line;size_t column;};
 string syntax_location(const string& message,int line,size_t column,size_t length){
     return "line "+to_string(line)+": "+message+" [byte-column "+to_string(column)+", byte-length "+to_string(length)+"]";
 }
 string syntax_location(const string& message,const Tok& t){return syntax_location(message,t.line,t.column,t.k=="eof"?0:min(t.s.size(),t.s.find('\n')));}
 bool ident0(char c){return isalpha((unsigned char)c)||c=='_';} bool identc(char c){return ident0(c)||isdigit((unsigned char)c);}
-vector<Tok> lex(const string&s,int origin_line=1,size_t origin_column=1){
-    vector<Tok> a;size_t i=0,line_start=0;int l=origin_line;
+template<class Tokens=vector<Tok>> Tokens lex(const string&s,int origin_line=1,size_t origin_column=1){
+    Tokens a;size_t i=0,line_start=0;int l=origin_line;
     auto col=[&](size_t pos){return pos-line_start+(l==origin_line?origin_column:1);};
     auto advance=[&](){if(s[i++]=='\n'){++l;line_start=i;}};
     while(i<s.size()){
         char c=s[i];if(isspace((unsigned char)c)){advance();continue;}
-        size_t j=i,start_col=col(j);int start=l;string k;
+        size_t j=i,start_col=col(j);int start=l;string_view k;
         auto at_start=[&](const string& m,size_t len=1){return syntax_location(m,start,start_col,len);};
         auto at_current=[&](const string& m,size_t len=1){return syntax_location(m,l,col(i),len);};
         if(c=='^'){
@@ -127,9 +127,11 @@ struct DepthGuard{size_t& depth;DepthGuard(size_t& d,size_t limit,const char* ms
 #include "adaptive_lexer.hpp"
 struct Parser{
     struct Streaming {};
+    struct Chunked {};
     struct StreamState {
-        AdaptiveLexer lex;deque<Tok> tokens;size_t base=0;unordered_map<size_t,size_t> matches;
-        explicit StreamState(const fs::path& path):lex(path){}
+        optional<AdaptiveLexer> lex;deque<Tok> tokens;size_t base=0;unordered_map<size_t,size_t> matches;
+        explicit StreamState(const fs::path& path):lex(in_place,path){}
+        explicit StreamState(const string& source):tokens(::lex<deque<Tok>>(source)){}
     };
     vector<Tok> ts;vector<size_t> matching;unique_ptr<StreamState> stream;
     size_t i=0;string current_function;bool inside_function=false;vector<string> loop_targets;Parser(string s,int origin_line=1,size_t origin_column=1):ts(lex(s,origin_line,origin_column)),matching(ts.size(),size_t(-1)){
@@ -137,13 +139,14 @@ struct Parser{
     for(size_t j=0;j<ts.size();++j)if(ts[j].k=="op"){if(ts[j].s=="(")opens.push_back(j);else if(ts[j].s==")"&&!opens.empty()){matching[opens.back()]=j;opens.pop_back();}}
 }
     Parser(const fs::path& path,Streaming):stream(make_unique<StreamState>(path)){}
+    Parser(string source,Chunked):stream(make_unique<StreamState>(source)){}
     const Tok& token(size_t pos){
         if(!stream)return ts[min(pos,ts.size()-1)];
         auto& q=*stream;
         if(pos<q.base)throw Error("instant-run: token released too early");
         while(pos-q.base>=q.tokens.size()){
             if(!q.tokens.empty()&&q.tokens.back().k=="eof")return q.tokens.back();
-            q.tokens.push_back(q.lex.next());
+            q.tokens.push_back(q.lex->next());
         }
         return q.tokens[pos-q.base];
     }
@@ -341,6 +344,29 @@ if(accept(")"))a=node("tuple");else{a=expr();if(accept(",")){auto v=node("tuple"
 }else if(q=="from"){auto r=take();if(r.k!="ref")err("expected #module#");auto module=r.s.substr(1,r.s.size()-2);if(module.empty()||!ident0(module.front()))err_at("invalid module identifier",r);need("use");need("{");a=node("module",module,{expr()});need("}");}else if(t.k=="str")a=str(t);else if(t.k=="num")a=node("num",q);else if(q=="TRUE"||q=="FALSE"||q=="VOID"||q=="NULL")a=node("literal",q);else if(t.k=="id")a=node("name",q);else err_at("invalid expression "+q,t);
 size_t chain=0;while(true){if(++chain>512)err("Expression chain limit exceeded");q=p();if(q=="."){take();if(token(i).k=="qmember"){auto t=take();auto name=unescape(t.s.substr(2,t.s.size()-4));if(name.empty())err("empty quoted member name");a=node("qattr",name,{a});}else a=node("attr",id(),{a});continue;}if(q=="("){if(a->k()=="name"&&a->t=="range")err("range() removed");take();bool function_args=(a->k()=="name"||a->k()=="attr")&&a->t=="function";auto v=args(")",function_args);if(function_args&&v.size()==2&&v[1]->k()=="lst")err("function arguments must be a tuple");v.insert(v.begin(),a);a=node("call","",move(v));continue;}if(q=="["){take();N b,c;if(p()!=":")b=expr();if(accept(":")){if(p()!="]")c=expr();a=node("slice","",{a,b,c});}else a=node("index","",{a,b});need("]");continue;}if(q=="NOT"&&p(1)=="in")q="NOT in";auto f=prec.find(q);if(f==prec.end()||f->second<minp)break;take();if(q=="NOT in")take();a=node("bin",q,{a,expr(f->second+(q=="**"?0:1))});}return a;}
 };
+// Normal mode remains eager: lex the complete source, compile a single
+// program and execute nothing until the whole file has been validated.
+// A large source uses reclaimable token chunks; ASTs are released after
+// each complete top-level statement rather than retained beside bytecode.
+static lvm::P compile_ordinary_source(string source){
+    Parser parser=source.size()>=64*1024?Parser(std::move(source),Parser::Chunked{}):Parser(std::move(source));
+    lvm::Compiler compiler;auto program=compiler.program();exception_ptr compile_error;
+    DepthGuard guard(parse_depth,512,"Parser nesting limit exceeded");
+    while(parser.p()!="<EOF>"){
+        if(parser.accept(";")){parser.discard_consumed();continue;}
+        int line=parser.token(parser.i).line;auto st=parser.stmt();
+        auto emit=[&](const N& node){
+            node->line=line;if(compile_error)return;
+            try{compiler.stmt(node,program);}catch(...){compile_error=current_exception();program.reset();}
+        };
+        if(st->k()=="stmt_group"){for(auto& part:st->a())emit(part);}else emit(st);
+        parser.discard_consumed();
+    }
+    // As in the original eager path, a later parser error takes precedence
+    // over an earlier compiler error. No source has been executed yet.
+    if(compile_error)rethrow_exception(compile_error);
+    return program;
+}
 #if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
 #pragma GCC pop_options
 #endif
@@ -770,7 +796,7 @@ void initialize(V v){
     try{
         if(standard(n))v->scope()=nativeModule(n)->scope();
         else if(v->native_path()){auto module=extension(v);v->scope()=scope();for(auto& e:module->functions)declare(v->scope(),e.first,"any",e.second);}
-        else{auto s=scope();builtins(s);auto p=lpm_paths::from_utf8(v->module_path());if(p.extension()==".lmc")execute_statement(lmc::load(p),s);else run(Parser(readfile(p)).seq(),s);v->scope()=s;}
+        else{auto s=scope();builtins(s);auto p=lpm_paths::from_utf8(v->module_path());if(p.extension()==".lmc")execute_statement(lmc::load(p),s);else{execute_statement(compile_ordinary_source(readfile(p)),s);gc_maybe();}v->scope()=s;}
         v->ready()=true;
     }catch(...){loading.erase(n);throw;}
     loading.erase(n);
@@ -2323,7 +2349,7 @@ if(!a.empty()&&a[0]=="--debug"){
     catch(const exception& e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';code=1;}
     catch(...){cerr<<"LuminoError: debugger execution failed\n";code=1;}
     lumino_debug::emit("{\"event\":\"exited\",\"code\":"+to_string(code)+"}");return code;
-}if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.6.5-alpha8 — full LVM console\nCopyright (c) 2026 JJCookieLabs\nLicensed under the Apache License, Version 2.0 (Apache-2.0)\nhttps://www.apache.org/licenses/LICENSE-2.0\n\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a()){if(st->k()=="expr"){auto v=r.execute(lvm::Compiler().expression(st->a()[0]),r.root);if(v->k()!="void")cout<<show(v)<<'\n';}else r.execute(lvm::Compiler().statement(st),r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
+}if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.6.5-alpha9 — full LVM console\nCopyright (c) 2026 JJCookieLabs\nLicensed under the Apache License, Version 2.0 (Apache-2.0)\nhttps://www.apache.org/licenses/LICENSE-2.0\n\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a()){if(st->k()=="expr"){auto v=r.execute(lvm::Compiler().expression(st->a()[0]),r.root);if(v->k()!="void")cout<<show(v)<<'\n';}else r.execute(lvm::Compiler().statement(st),r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
     if(a.size()!=1)throw Error("--benchmark takes no arguments");
     Runtime r(fs::current_path(),base);
     auto ready=chrono::steady_clock::now();
@@ -2363,7 +2389,7 @@ Console.print("CPU time (s): ",rescon.cpu_time(),"\n")
     cout<<"Engine initialization since main (ms): "<<chrono::duration<double,milli>(ready-main_start).count()<<"\n";
     cout<<"Benchmark lex + parse (ms): "<<chrono::duration<double,milli>(parsed-ready).count()<<"\n";
     r.run(std::move(code),r.root);cout<<"VM loops executed: "<<r.vm_loops<<"\nGeneric LVM loops: "<<r.lvm_generic_loops<<"\nGeneric LVM instructions: "<<r.lvm_instructions<<"\n";return 0;
-}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.6.5-alpha8 (LVM + CLVS + LAVS + LVCS, native C++23)\n";return 0;}if(a[0]=="--lvm-opcodes"){cout<<"Generic LVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::LoadMembers);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTyped LVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrClear StrAppendInt StrAppendFloat StrAppendBool StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt MathUnary\n";return 0;}if(a[0]=="--lvm-disassemble"){
+}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.6.5-alpha9 (LVM + CLVS + LAVS + LVCS, native C++23)\n";return 0;}if(a[0]=="--lvm-opcodes"){cout<<"Generic LVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::LoadMembers);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTyped LVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrClear StrAppendInt StrAppendFloat StrAppendBool StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt MathUnary\n";return 0;}if(a[0]=="--lvm-disassemble"){
     if(a.size()!=2)throw Error("--lvm-disassemble requires FILE.lmno");
     auto path=lpm_paths::from_utf8(a[1]);auto p=path.extension()==".lmc"?lmc::load(path):lvm::Compiler().block(Parser(readfile(path)).seq());
     lvm::disassemble(p,cout);return 0;
@@ -2435,7 +2461,7 @@ if(disk_run){
 }
 if(cache_run&&!lazy_run){
     auto start=chrono::steady_clock::now();auto source=readfile(path);
-    auto cached=adaptive_cache::get(source,[&]{return lvm::Compiler().block(Parser(std::move(source)).seq());});
+    auto cached=adaptive_cache::get(source,[&]{return compile_ordinary_source(std::move(source));});
     string().swap(source);if(profile){profile->compile_ms=adaptive_profile::ms(chrono::steady_clock::now()-start);profile->cache_hit=cached.hit;if(cached.bytes)profile->bytecode_bytes=cached.bytes;}
     start=chrono::steady_clock::now();Runtime r(path.parent_path(),base);
     if(profile)profile->runtime_init_ms=adaptive_profile::ms(chrono::steady_clock::now()-start);
@@ -2449,13 +2475,13 @@ if(compiled){
     adaptive_profile::RuntimeTrace trace(profile.get(),r);r.execute_statement(p,r.root);gc_maybe();return 0;
 }
 if(profile){
-    auto start=chrono::steady_clock::now();auto tree=Parser(readfile(path)).seq();
-    auto parsed=chrono::steady_clock::now();Runtime r(path.parent_path(),base);
-    auto ready=chrono::steady_clock::now();profile->runtime_init_ms=adaptive_profile::ms(ready-parsed);
-    auto p=lvm::Compiler().block(tree);tree.reset();profile->compile_ms=adaptive_profile::ms(parsed-start)+adaptive_profile::ms(chrono::steady_clock::now()-ready);
+    auto start=chrono::steady_clock::now();auto p=compile_ordinary_source(readfile(path));
+    profile->compile_ms=adaptive_profile::ms(chrono::steady_clock::now()-start);
+    start=chrono::steady_clock::now();Runtime r(path.parent_path(),base);
+    profile->runtime_init_ms=adaptive_profile::ms(chrono::steady_clock::now()-start);
     if(!lazy_run)profile->measure_bytecode(p);adaptive_profile::RuntimeTrace trace(profile.get(),r);r.execute_statement(p,r.root);gc_maybe();return 0;
 }
-auto tree=Parser(readfile(path)).seq();if(checkonly){lvm::Compiler().block(tree);cout<<"Syntax OK\n";return 0;}
-Runtime r(path.parent_path(),base);r.run(std::move(tree),r.root);return 0;}catch(Exit&e){if(profile)profile->exit_code=e.code;return e.code;}catch(Jump&j){cerr<<"LuminoError: invalid "<<j.k<<" target "<<j.target<<'\n';}catch(exception&e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';}if(profile)profile->exit_code=1;return 1;}
+auto p=compile_ordinary_source(readfile(path));if(checkonly){cout<<"Syntax OK\n";return 0;}
+Runtime r(path.parent_path(),base);r.execute_statement(p,r.root);gc_maybe();return 0;}catch(Exit&e){if(profile)profile->exit_code=e.code;return e.code;}catch(Jump&j){cerr<<"LuminoError: invalid "<<j.k<<" target "<<j.target<<'\n';}catch(exception&e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';}if(profile)profile->exit_code=1;return 1;}
 
 

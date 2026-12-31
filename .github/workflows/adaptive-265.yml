@@ -44,6 +44,7 @@ jobs:
           python3 tests/benchmarks/collections-264/compare.py profile-baseline-build/lumino build/lumino profile-overhead.json 7
           python3 tests/adaptive/gate_profile_overhead.py profile-overhead.json
           python3 tests/adaptive/benchmark_general.py profile-baseline-build/lumino build/lumino --probe build/measure_rss --out adaptive-general.json --repeats 5
+          python3 tests/adaptive/bench_default_memory.py profile-baseline-build/lumino build/lumino --probe build/measure_rss --out default-memory.json --repeats 5
       - run: cmake --install build --prefix dist
       - uses: actions/upload-artifact@v4
         with:
@@ -53,6 +54,8 @@ jobs:
             profile-overhead.json
             adaptive-general.json
             adaptive-general.csv
+            default-memory.json
+            default-memory.csv
           include-hidden-files: true
   windows:
     runs-on: windows-latest
@@ -97,6 +100,7 @@ jobs:
           python tests/benchmarks/collections-264/compare.py profile-baseline-build/lumino.exe build/lumino.exe profile-overhead.json 7
           python tests/adaptive/gate_profile_overhead.py profile-overhead.json
           python tests/adaptive/benchmark_general.py profile-baseline-build/lumino.exe build/lumino.exe --out adaptive-general.json --repeats 5
+          python tests/adaptive/bench_default_memory.py profile-baseline-build/lumino.exe build/lumino.exe --out default-memory.json --repeats 5
       - name: Validate native APIs and LPM
         shell: pwsh
         run: |
@@ -116,6 +120,8 @@ jobs:
             profile-overhead.json
             adaptive-general.json
             adaptive-general.csv
+            default-memory.json
+            default-memory.csv
           include-hidden-files: true
   macos:
     runs-on: macos-latest
