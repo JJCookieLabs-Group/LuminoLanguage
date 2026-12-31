@@ -61,7 +61,7 @@ with tempfile.TemporaryDirectory() as td:
         p=root/(name+'.lmno');p.write_text(prefix+src,encoding='utf-8')
         versions=[p]
         for fmt in ('1','2'):
-            output=root/(name+'-'+fmt+'.lmc');q=subprocess.run([str(exe),'--compile',str(p),'--format',fmt,'-o',str(output)],capture_output=True,timeout=30);assert q.returncode==0,(name,q.stderr);versions.append(output)
+            output=root/(name+'-'+fmt+'.lmc');q=subprocess.run([str(exe),'--compile',str(p),'--format',fmt,'-o',str(output)],env=dict(os.environ,LUMINO_LEGACY='0'),capture_output=True,timeout=30);assert q.returncode==0,(name,q.stderr);versions.append(output)
         for vm,local in [('0','0'),('1','0'),('1','1')]:
             env=dict(os.environ,LUMINO_LEGACY='0',LUMINO_VM=vm,LUMINO_LVM_LOCAL=local)
             def run(engine,path):
