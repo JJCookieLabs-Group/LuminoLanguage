@@ -25,7 +25,7 @@ inline MathUnary math_unary(const string& name){
 }
 using Reg=lumino_lvs::IntRegister;
 using StringReg=lumino_lvs::StringValue;
-enum class Op:unsigned char {Move,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,Eq,Ne,Jump,Halt,StrMove,StrConcat,StrTrim,StrLTrim,StrRTrim,StrUpper,StrLower,StrCapitalize,StrSwapcase,StrReplace,StrFind,StrRFind,FloatMove,FloatAdd,FloatSub,FloatMul,FloatDiv,IntToFloat,FloatLess,FloatLessEq,FloatGreater,FloatGreaterEq,FloatEq,FloatNe,BoolMove,BoolNot,BoolFalseJump,BoolTrueJump,Mod,FloorDiv,BitAnd,BitOr,BitXor,AddJump,ListGetInt,ListAppendInt,ListSetInt,DictGetInt,DictSetInt,MathUnary,StrEq,StrNe,DictGetNumeric,DictSetNumeric,SetAddInt,SetContainsInt,SetNotContainsInt,StrLen,StrGetChar,ListGetString,ListAppendString,ListSetString,DictGetAddHint,DictGetAddStringHint,StrEncode64,StrEncode64Url,StrEncodeHex,ListGetAddHint,AddLoopLess,Nop,DictContainsInt,DictNotContainsInt,DictContainsString,DictNotContainsString,ListContainsInt,ListNotContainsInt,FloatNeg,MixedCompare,RatioII,RatioIF,RatioFI,StrClear,StrAppendInt,StrAppendFloat,StrAppendBool,ReturnValue,SetContainsString,SetNotContainsString,StrContains,StrNotContains,ListLen,ListPopInt,MulAddHint,MulAddModHint,AddModHint};
+enum class Op:unsigned char {Move,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,Eq,Ne,Jump,Halt,StrMove,StrConcat,StrTrim,StrLTrim,StrRTrim,StrUpper,StrLower,StrCapitalize,StrSwapcase,StrReplace,StrFind,StrRFind,FloatMove,FloatAdd,FloatSub,FloatMul,FloatDiv,IntToFloat,FloatLess,FloatLessEq,FloatGreater,FloatGreaterEq,FloatEq,FloatNe,BoolMove,BoolNot,BoolFalseJump,BoolTrueJump,Mod,FloorDiv,BitAnd,BitOr,BitXor,AddJump,ListGetInt,ListAppendInt,ListSetInt,DictGetInt,DictSetInt,MathUnary,StrEq,StrNe,DictGetNumeric,DictSetNumeric,SetAddInt,SetContainsInt,SetNotContainsInt,StrLen,StrGetChar,ListGetString,ListAppendString,ListSetString,DictGetAddHint,DictGetAddStringHint,StrEncode64,StrEncode64Url,StrEncodeHex,ListGetAddHint,AddLoopLess,Nop,DictContainsInt,DictNotContainsInt,DictContainsString,DictNotContainsString,ListContainsInt,ListNotContainsInt,FloatNeg,MixedCompare,RatioII,RatioIF,RatioFI,StrClear,StrAppendInt,StrAppendFloat,StrAppendBool,ReturnValue,SetContainsString,SetNotContainsString,StrContains,StrNotContains,ListLen,ListPopInt,MulAddHint,MulAddModHint,AddModHint,PointerGetInt,PointerSetInt};
 struct Instruction {
     Op op;uint32_t d,a,b,c;
     Instruction(Op op_,size_t d_=0,size_t a_=0,size_t b_=0,size_t c_=0):op(op_),d(static_cast<uint32_t>(d_)),a(static_cast<uint32_t>(a_)),b(static_cast<uint32_t>(b_)),c(static_cast<uint32_t>(c_)){
@@ -78,6 +78,8 @@ struct Plan {
     vector<unsigned char> bool_dirty;
     map<string,size_t> bool_slots;
     vector<V> collections;
+    vector<V> integer_pointers; // opaque systcm capabilities, never raw native addresses
+
     vector<CLVSPackedIntTable*> packed_tables;
     vector<CLVSNativeIntListStorage*> packed_lists;
     vector<CLVSNativeIntTupleStorage*> packed_tuples;
@@ -188,6 +190,15 @@ struct Plan {
         }else return false;
         id=collections.size();collections.push_back(v);packed_tables.push_back(ph);packed_lists.push_back(pl);packed_tuples.push_back(pt);sequence_kinds.push_back(kind);collection_slots.emplace(name,id);return true;
     }
+    bool resolve_pointer(const string& name,size_t& id){
+        // Do not specialize captured inlined names or shadowed locals. Pointer
+        // objects cannot be rebound/freed by a call within a typed plan.
+        if(inline_slots||lexical_locals.count(name))return false;
+        auto b=lookup(name);if(!b)return false;auto ptr=systcm_types::pointer(b->v);
+        if(!ptr||ptr->type->floating)return false;
+        for(size_t j=0;j<integer_pointers.size();++j)if(integer_pointers[j]==b->v){id=j;return true;}
+        id=integer_pointers.size();integer_pointers.push_back(b->v);return true;
+    }
     bool require_sequence_kind(size_t c,unsigned char kind){if(sequence_kinds[c]&&sequence_kinds[c]!=kind)return false;sequence_kinds[c]=kind;return true;}
 #if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
 #pragma GCC pop_options
@@ -242,7 +253,7 @@ struct Plan {
             if(x=="string"&&y=="string"&&t=="+")return "string";
             if((x=="int"||x=="float")&&(y=="int"||y=="float"))return t=="/"||x=="float"||y=="float"?"float":"int";
         }
-        if(k=="index"&&n->a().size()==2){if(n->a()[0]->k()=="name"){size_t c;if(resolve_collection(n->a()[0]->t,c)&&collections[c]->type_id!=LVSId::Set)return sequence_kinds[c]==2?"string":"int";}if(expr_type(n->a()[0])=="string")return "string";}
+        if(k=="index"&&n->a().size()==2){if(n->a()[0]->k()=="name"){size_t c;if(resolve_collection(n->a()[0]->t,c)&&collections[c]->type_id!=LVSId::Set)return sequence_kinds[c]==2?"string":"int";if(resolve_pointer(n->a()[0]->t,c))return "int";}if(expr_type(n->a()[0])=="string")return "string";}
         if(k=="call"&&n->a().size()>=1){auto f=n->a()[0];if(resolve_math(n))return "float";if(f->k()=="attr"){if(f->t=="find"||f->t=="rfind"||f->t=="len")return "int";return "string";}}
         return "";
     }
@@ -460,7 +471,10 @@ struct Plan {
         cpp_int v;if(literal(n,v)){id=reg(std::move(v));return true;}
         if(n->k()=="call"&&!n->a().empty()&&n->a()[0]->k()=="name")return inline_call(n,id);
         if(n->k()=="index"&&n->a().size()==2&&n->a()[0]->k()=="name"){
-            size_t c,key;if(!resolve_collection(n->a()[0]->t,c))return false;
+            size_t c,key;if(!resolve_collection(n->a()[0]->t,c)){
+                if(!resolve_pointer(n->a()[0]->t,c)||!expression(n->a()[1],key))return false;
+                id=reg();code.push_back({Op::PointerGetInt,id,c,key});return true;
+            }
             if(collections[c]->type_id==LVSId::List||collections[c]->type_id==LVSId::Tuple){if(!require_sequence_kind(c,1)||!expression(n->a()[1],key))return false;id=reg();code.push_back({Op::ListGetInt,id,c,key});}
             else if(collections[c]->type_id==LVSId::Dict){if(expr_type(n->a()[1])=="int"){if(!expression(n->a()[1],key))return false;id=reg();code.push_back({Op::DictGetNumeric,id,c,key});}else{if(!string_expression(n->a()[1],key))return false;id=reg();code.push_back({Op::DictGetInt,id,c,key});}}else return false;
             return true;
@@ -647,7 +661,10 @@ struct Plan {
         }
         if(n->k()=="assign"&&n->t=="="&&n->a().size()==2&&n->a()[0]->k()=="index"){
             auto lhs=n->a()[0];if(lhs->a().size()!=2||lhs->a()[0]->k()!="name")return false;
-            size_t c,src,key;size_t first=code.size();if(!resolve_collection(lhs->a()[0]->t,c))return false;
+            size_t c,src,key;size_t first=code.size();if(!resolve_collection(lhs->a()[0]->t,c)){
+                if(!resolve_pointer(lhs->a()[0]->t,c)||!expression(n->a()[1],src)||!expression(lhs->a()[1],key))return false;
+                code.push_back({Op::PointerSetInt,c,key,src});return true;
+            }
             if(collections[c]->type_id==LVSId::List&&expr_type(n->a()[1])=="string"){
                 if(!require_sequence_kind(c,2)||!string_expression(n->a()[1],src)||!expression(lhs->a()[1],key))return false;code.push_back({Op::ListSetString,c,key,src});return true;
             }
@@ -678,7 +695,7 @@ struct Plan {
             auto& last=code.back();switch(last.op){
             case Op::Add:case Op::Sub:case Op::Mul:case Op::Mod:case Op::FloorDiv:
             case Op::BitAnd:case Op::BitOr:case Op::BitXor:case Op::ListGetInt:
-            case Op::ListLen:case Op::ListPopInt:case Op::DictGetNumeric:case Op::DictGetInt:case Op::StrLen:case Op::StrFind:case Op::StrRFind:
+            case Op::PointerGetInt:case Op::ListLen:case Op::ListPopInt:case Op::DictGetNumeric:case Op::DictGetInt:case Op::StrLen:case Op::StrFind:case Op::StrRFind:
                 last.d=static_cast<uint32_t>(dst);return true;
             default:break;}
         }
@@ -1179,7 +1196,7 @@ struct Plan {
         case Op::StrMove:case Op::StrConcat:case Op::StrClear:case Op::StrAppendInt:
         case Op::StrAppendFloat:case Op::StrAppendBool:case Op::StrLen:case Op::StrEq:case Op::StrNe:break;
         case Op::ListGetAddHint:case Op::ListGetInt:if(!(packed_lists[i.a]&&packed_lists[i.a]->packed)&&!(packed_tuples[i.a]&&packed_tuples[i.a]->packed))return false;break;
-        case Op::ListLen:break;
+        case Op::ListLen:case Op::PointerGetInt:case Op::PointerSetInt:break;
         case Op::ListPopInt:if(!packed_lists[i.a]||!packed_lists[i.a]->packed)return false;break;
         case Op::ListSetInt:case Op::ListAppendInt:if(!packed_lists[i.d]||!packed_lists[i.d]->packed)return false;break;
         case Op::DictGetAddHint:case Op::DictGetNumeric:case Op::DictContainsInt:case Op::DictNotContainsInt:case Op::SetContainsInt:case Op::SetNotContainsInt:if(!packed_tables[i.a]||!packed_tables[i.a]->packed)return false;break;
@@ -1296,6 +1313,10 @@ struct Plan {
                 if(pc<code.size()&&code[pc].op==Op::ListGetInt&&code[pc].a==i.a&&code[pc].b==i.b){write(code[pc].d,r);++pc;}
                 break;}
             case Op::ListGetInt:{auto l=packed_lists[i.a];auto t=packed_tuples[i.a];size_t n=l?l->native_values.size():t->native_length;if(!index(values[i.b],n,pos)){sync();pc=cur;return false;}write(i.d,l?l->native_values.get(pos):t->native_values.get(pos));break;}
+            case Op::PointerGetInt:{auto value=systcm_types::pointer(integer_pointers[i.a])->read(integer_small(values[i.b]));
+                if(value->type_id==LVSId::SmallInt){write(i.d,value->small_value());break;}
+                sync();unbox_int(regs[i.d],value);dirty[i.d]=1;return false;}
+            case Op::PointerSetInt:{systcm_types::pointer(integer_pointers[i.d])->write(integer_small(values[i.a]),integer_small(values[i.b]));break;}
             case Op::ListLen:{auto l=packed_lists[i.a];auto t=packed_tuples[i.a];
                     write(i.d,static_cast<int64_t>(l?l->native_values.size():t?t->native_length:clvs_collection_size(collections[i.a])));break;}
             case Op::ListPopInt:{auto l=packed_lists[i.a];if(l->native_values.empty()){sync();pc=cur;return false;}write(i.d,l->native_values.pop_back());break;}
@@ -1342,6 +1363,8 @@ struct Plan {
                 if(pl&&pl->packed){regs[ins.d].set(pl->native_values.get(list_index(regs[ins.b],pl->native_values.size())));dirty[ins.d]=1;break;}
                 if(pt&&pt->packed){regs[ins.d].set(pt->native_values.get(list_index(regs[ins.b],pt->native_length)));dirty[ins.d]=1;break;}
                 auto items=clvs_sequence(collections[ins.a]);unbox_int(regs[ins.d],items[list_index(regs[ins.b],items.size())]);dirty[ins.d]=1;break;}
+            case Op::PointerGetInt:{auto value=systcm_types::pointer(integer_pointers[ins.a])->read(box_int(regs[ins.b]));unbox_int(regs[ins.d],value);dirty[ins.d]=1;break;}
+            case Op::PointerSetInt:{systcm_types::pointer(integer_pointers[ins.d])->write(box_int(regs[ins.a]),box_int(regs[ins.b]));break;}
             case Op::ListLen:regs[ins.d].set(static_cast<int64_t>(clvs_collection_size(collections[ins.a])));dirty[ins.d]=1;break;
             case Op::ListPopInt:{auto pl=packed_lists[ins.a];
                 if(clvs_collection_size(collections[ins.a])==0)throw TypedPopError(static_cast<int>(ins.b));
@@ -1499,7 +1522,7 @@ struct ScalarPlanCache {
         return true;
     }
     static unique_ptr<ScalarPlanCache> capture(const R& recipe,unique_ptr<Plan>& p){
-        if(!p->collections.empty()||!p->strings.empty()||!p->math_functions.empty()||!scalar_tree(recipe)||p->regs.size()>128||p->code.size()>512)return {};
+        if(!p->collections.empty()||!p->integer_pointers.empty()||!p->strings.empty()||!p->math_functions.empty()||!scalar_tree(recipe)||p->regs.size()>128||p->code.size()>512)return {};
         auto c=make_unique<ScalarPlanCache>();c->recipe=recipe;
         auto extract=[&](const auto& names,const auto& bindings,unsigned bank){
             for(size_t j=0;j<bindings.size();++j)if(bindings[j]){
