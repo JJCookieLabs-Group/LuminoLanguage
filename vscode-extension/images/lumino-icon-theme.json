@@ -8,13 +8,17 @@
     },
     "_folder": {
       "iconPath": "./generic-folder.svg"
+    },
+    "_lasm": {
+      "iconPath": "./file-lasm.png"
     }
   },
   "file": "_file",
   "folder": "_folder",
   "folderExpanded": "_folder",
   "fileExtensions": {
-    "lmno": "_lmno"
+    "lmno": "_lmno",
+    "lasm": "_lasm"
   },
   "showLanguageModeIcons": true
 }

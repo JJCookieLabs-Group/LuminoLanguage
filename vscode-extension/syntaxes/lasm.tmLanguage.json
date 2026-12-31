@@ -1,0 +1,71 @@
+{
+  "name": "Lumino Assembly",
+  "scopeName": "source.lumino-assembly",
+  "patterns": [
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#string"
+    },
+    {
+      "name": "meta.instruction.lma",
+      "match": "^\\s*(?:([A-Za-z_][\\w.]*|\\d+)(:)\\s*)?(IMPORT_DEFAULT|COMPOUND_ATTR_NAME|CALL_NAMED_DIRECT|COMPOUND_NAME|LOAD_MEMBERS|JUMP_FALSE|CALL_NAMED|LOAD_LOCAL|JUMP_TRUE|GET_INDEX|SET_INDEX|WEB_BLOCK|GET_ATTR|SET_ATTR|IF_BLOCK|ARG_PACK|CLOSURE|DECLARE|SPECIAL|BINARY|FORMAT|SELECT|IMPORT|DEFINE|SIGNAL|SWITCH|CONST|UNARY|TRUTH|TUPLE|SLICE|STORE|MULTI|WHILE|LOAD|JUMP|LIST|DICT|CALL|ENUM|EACH|HALT|POP|FOR|TRY|NOP|SET)(?=\\s|;|$)",
+      "captures": {
+        "1": {
+          "name": "entity.name.label.lma"
+        },
+        "2": {
+          "name": "punctuation.separator.label.lma"
+        },
+        "3": {
+          "name": "keyword.other.opcode.lma"
+        }
+      }
+    },
+    {
+      "match": "^\\s*([A-Za-z_][\\w.]*|\\d+)(:)",
+      "captures": {
+        "1": {
+          "name": "entity.name.label.lma"
+        },
+        "2": {
+          "name": "punctuation.separator.label.lma"
+        }
+      }
+    },
+    {
+      "name": "constant.language.lma",
+      "match": "\\b(?:TRUE|FALSE|VOID|TOP)\\b"
+    },
+    {
+      "name": "constant.numeric.lma",
+      "match": "(?<![\\w.])[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?(?![\\w.])"
+    },
+    {
+      "name": "keyword.operator.lma",
+      "match": "==|!=|<=|>=|\\*\\*|//|<<|>>|[+*/%<>=!&|^~-]|\\b(?:AND|OR|NOT|XOR)\\b"
+    },
+    {
+      "name": "variable.parameter.lma",
+      "match": "\\b[A-Za-z_][\\w]*(?:\\.[A-Za-z_][\\w]*)*\\b"
+    }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.line.semicolon.lma",
+      "match": ";.*$"
+    },
+    "string": {
+      "name": "string.quoted.double.lma",
+      "begin": "\"",
+      "end": "\"|$",
+      "patterns": [
+        {
+          "name": "constant.character.escape.lma",
+          "match": "\\\\[nrt\\\\\"]"
+        }
+      ]
+    }
+  }
+}

@@ -27,6 +27,7 @@ jobs:
           python3 tests/adaptive/test_low_memory.py build/lumino
           python3 tests/adaptive/test_default_compact.py build/lumino
           cc -O2 tests/adaptive/measure_rss.c -o build/measure_rss
+          python3 tests/test_systcm_types_benchmark.py build/lumino typed-buffers.json 5 build/measure_rss
           python3 tests/adaptive/bench_disk_run.py build/lumino build/measure_rss --instant
           python3 tests/adaptive/bench_lazy_run.py build/lumino build/measure_rss
           for test in test_lmc test_internal_lmc test_code_extension test_code_extension_fast test_compact_list_ops_263 test_local_general_perf; do
@@ -34,6 +35,7 @@ jobs:
           done
       - run: python3 tests/test_systcm.py build/lumino build/lpm
       - run: python3 tests/test_systcm_low.py build/lumino
+      - run: python3 tests/test_systcm_types.py build/lumino
       - run: python3 tests/test_systcm_util.py build/lumino
       - name: Gate normal VM performance against stable 2.6.4 R7
         run: |
@@ -55,6 +57,7 @@ jobs:
             profile-overhead.json
             adaptive-general.json
             adaptive-general.csv
+            typed-buffers.json
             default-memory.json
             default-memory.csv
           include-hidden-files: true
@@ -114,6 +117,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "systcm tests failed" }
           python tests/test_systcm_low.py dist/lumino.exe
           if ($LASTEXITCODE -ne 0) { throw "systcm low tests failed" }
+          python tests/test_systcm_types.py dist/lumino.exe
+          if ($LASTEXITCODE -ne 0) { throw "systcm typed tests failed" }
+          python tests/test_systcm_types_benchmark.py dist/lumino.exe typed-buffers.json 5 -
+          if ($LASTEXITCODE -ne 0) { throw "systcm typed benchmark failed" }
           python tests/test_systcm_util.py dist/lumino.exe
           if ($LASTEXITCODE -ne 0) { throw "systcm utility tests failed" }
       - uses: actions/upload-artifact@v4
@@ -124,6 +131,7 @@ jobs:
             profile-overhead.json
             adaptive-general.json
             adaptive-general.csv
+            typed-buffers.json
             default-memory.json
             default-memory.csv
           include-hidden-files: true
@@ -152,8 +160,10 @@ jobs:
           done
           python3 tests/test_systcm.py build/lumino build/lpm
           python3 tests/test_systcm_low.py build/lumino
+          python3 tests/test_systcm_types.py build/lumino
           python3 tests/test_systcm_util.py build/lumino
           cc -O2 tests/adaptive/measure_rss.c -o build/measure_rss
+          python3 tests/test_systcm_types_benchmark.py build/lumino typed-buffers.json 5 build/measure_rss
           python3 tests/adaptive/bench_disk_run.py build/lumino build/measure_rss --instant
           python3 tests/adaptive/bench_lazy_run.py build/lumino build/measure_rss
           python3 tests/adaptive/bench_low_memory.py build/lumino build/measure_rss
@@ -166,3 +176,4 @@ jobs:
             dist/
             adaptive-general.json
             adaptive-general.csv
+            typed-buffers.json

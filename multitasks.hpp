@@ -167,7 +167,10 @@ struct SnapshotPlan {
 struct Snapshot {
     struct Module {string alias,name;bool ready;};
     struct Function {string alias;shared_ptr<lvm::Function> fn;};
+    struct NativeMember {string name,module;};
     vector<Module> modules;
+    vector<NativeMember> native_members;
+    vector<string> pending_defaults;
     vector<Function> functions;
     map<string,Binding> data;
     A args;

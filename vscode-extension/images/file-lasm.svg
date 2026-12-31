@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="paper" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#e6f4ff"/></linearGradient>
+    <linearGradient id="edge" x2="1" y2="1"><stop stop-color="#78d8ff"/><stop offset=".47" stop-color="#168edc"/><stop offset="1" stop-color="#07569c"/></linearGradient>
+    <linearGradient id="flame" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#ffce1a"/><stop offset="1" stop-color="#ff6500"/></linearGradient>
+  </defs>
+  <path d="M37 18 Q24 18 24 33V222Q24 237 39 237H216Q231 237 231 222V78L169 18Z" fill="#073f77" opacity=".28" transform="translate(2 5)"/>
+  <path d="M39 16Q27 16 27 30V222Q27 235 39 235H214Q227 235 227 222V76L167 16Z" fill="url(#paper)" stroke="url(#edge)" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M166 18V58Q166 77 184 77H225Z" fill="#9bdcff" stroke="#2588cb" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M126 45C156 76 129 97 111 115C92 132 93 144 108 161C72 147 74 111 95 92C110 77 128 66 126 45Z" fill="url(#flame)"/>
+  <path d="M151 94C183 123 161 154 126 173C137 150 114 144 126 126C133 116 145 105 151 94Z" fill="url(#flame)"/>
+  <rect x="30" y="185" width="194" height="47" rx="8" fill="#0968b5"/>
+  <text x="127" y="218" text-anchor="middle" fill="#fff" font-family="DejaVu Sans,sans-serif" font-weight="bold" font-size="35">.lasm</text>
+</svg>

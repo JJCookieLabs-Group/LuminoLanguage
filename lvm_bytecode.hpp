@@ -23,7 +23,7 @@ enum class Op : uint8_t {
     Const,Load,Unary,Binary,Truth,Jump,JumpFalse,JumpTrue,Pop,
     Format,List,Tuple,Dict,GetAttr,GetIndex,Slice,Call,Select,Closure,
     Store,SetIndex,SetAttr,Multi,Declare,Import,Define,Enum,
-    IfBlock,While,For,Each,Special,Signal,Switch,Try,WebBlock,CallNamed,CompoundName,CallNamedDirect,LoadLocal,CompoundAttrName,Nop,ArgPack,Set,LoadMembers
+    IfBlock,While,For,Each,Special,Signal,Switch,Try,WebBlock,CallNamed,CompoundName,CallNamedDirect,LoadLocal,CompoundAttrName,Nop,ArgPack,Set,LoadMembers,ImportDefault
 };
 struct Code; using P=shared_ptr<Code>;
 struct Function;
@@ -64,7 +64,7 @@ inline Instruction& emit(P p,Op op,string t=""){
     return i;
 }
 inline const char* opname(Op x){
-    static const char* names[]={"CONST","LOAD","UNARY","BINARY","TRUTH","JUMP","JUMP_FALSE","JUMP_TRUE","POP","FORMAT","LIST","TUPLE","DICT","GET_ATTR","GET_INDEX","SLICE","CALL","SELECT","CLOSURE","STORE","SET_INDEX","SET_ATTR","MULTI","DECLARE","IMPORT","DEFINE","ENUM","IF_BLOCK","WHILE","FOR","EACH","SPECIAL","SIGNAL","SWITCH","TRY","WEB_BLOCK","CALL_NAMED","COMPOUND_NAME","CALL_NAMED_DIRECT","LOAD_LOCAL","COMPOUND_ATTR_NAME","NOP","ARG_PACK","SET","LOAD_MEMBERS"};
+    static const char* names[]={"CONST","LOAD","UNARY","BINARY","TRUTH","JUMP","JUMP_FALSE","JUMP_TRUE","POP","FORMAT","LIST","TUPLE","DICT","GET_ATTR","GET_INDEX","SLICE","CALL","SELECT","CLOSURE","STORE","SET_INDEX","SET_ATTR","MULTI","DECLARE","IMPORT","DEFINE","ENUM","IF_BLOCK","WHILE","FOR","EACH","SPECIAL","SIGNAL","SWITCH","TRY","WEB_BLOCK","CALL_NAMED","COMPOUND_NAME","CALL_NAMED_DIRECT","LOAD_LOCAL","COMPOUND_ATTR_NAME","NOP","ARG_PACK","SET","LOAD_MEMBERS","IMPORT_DEFAULT"};
     return names[static_cast<unsigned>(x)];
 }
 #if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
@@ -318,7 +318,7 @@ struct Compiler {
                 }
                 expr(a[1],p);expr(a[2],p);emit(p,Op::CallNamed);return;
             }
-            if(!lumino_legacy_syntax()&&a[0]->k()=="name"&&all_of(a.begin()+1,a.end(),[&](const N& x){return direct_arg(x);})){
+            if(!lumino_legacy_syntax()&&a[0]->k()=="name"&&a[0]->t!="scan"&&all_of(a.begin()+1,a.end(),[&](const N& x){return direct_arg(x);})){
                 for(size_t j=1;j<a.size();++j)expr(a[j],p);
                 auto& ins=emit(p,Op::CallNamedDirect,a[0]->t);ins.count=a.size()-1;ins.u="direct";return;
             }
@@ -335,7 +335,7 @@ struct Compiler {
     }
     void stmt(N n,P p){
         auto k=n->k(),t=n->t;auto& a=n->a();size_t first=p->ins.size();
-        if(k=="import"){emit(p,Op::Import,t).u=n->u;}
+        if(k=="import"||k=="import_default"){emit(p,k=="import_default"?Op::ImportDefault:Op::Import,t).u=n->u;}
         else if(k=="load_members"){auto& i=emit(p,Op::LoadMembers,t);i.names=n->names;for(auto& x:a)i.sources.push_back(x->k()=="str"?string(1,char(31))+x->t:x->t);}
         else if(k=="decl"){if(a.empty())emit(p,Op::Const).constant=val("unset");else expr(a[0],p);auto& i=emit(p,Op::Declare,t);i.names=n->names;i.count=!a.empty();}
         else if(k=="assign"){
@@ -377,7 +377,7 @@ inline bool scope_free(const P& p){
     if(!p)return true;
     for(auto& i:p->ins){
         switch(i.op){
-        case Op::Declare:case Op::Import:case Op::LoadMembers:case Op::Define:case Op::Enum:case Op::Closure:
+        case Op::Declare:case Op::Import:case Op::ImportDefault:case Op::LoadMembers:case Op::Define:case Op::Enum:case Op::Closure:
         case Op::For:case Op::While:case Op::Each:case Op::Try:case Op::WebBlock:return false;
         default:break;
         }

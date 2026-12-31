@@ -3,20 +3,23 @@ const vscode=require('vscode');
 const path=require('node:path');
 const {LuminoDebugAdapter,runtimePath}=require('./debug-adapter');
 const {options:runTerminalOptions}=require('./standalone');
-const {aliases}=require('./language');
-const {modules}=require('./members.json');
+const {aliases,fixedTypes,defaultMembers,defaultImportPrefix}=require('./language');
+const {modules,docs}=require('./members.json');
 const keywords='addm as from use load var dynamique function class extends self super return if else for while in break continue pass try except finally default switch case raise assert exit enum lambda AND OR NOT TRUE FALSE VOID NULL tmp global const BAND BOR XOR BNOT LSHIFT RSHIFT'.split(' ');
 const types='int float string str bool lst dct list dict tuple set complex byte bytes char any'.split(' ');
 const names=['Console','math','multitasks','systcm'];
 function simpleCandidates(source,prefix){
+ if(defaultImportPrefix(prefix))return [{name:'#default#',kind:'Keyword'}];
  const alias=aliases(source),member=prefix.match(/\b([A-Za-z_]\w*)\.\w*$/);
  if(member){
   const mod=alias[member[1]]||member[1];
-  return names.includes(mod)?[...new Set(['init',...(modules[mod]||[])])].map(name=>({name,kind:'Function'})):[];
+  return names.includes(mod)?[...new Set(['init',...(modules[mod]||[])])].map(name=>({name,kind:mod==='systcm'&&fixedTypes.includes(name)?'TypeParameter':'Function',doc:docs[mod+'.'+name]})):[];
  }
  if(/\baddm\s+\/\/\s*(?:[A-Za-z_]\w*\s*,\s*)*\w*$/.test(prefix))
   return names.map(name=>({name,kind:'Module'}));
- return [...keywords.map(name=>({name,kind:'Keyword'})),...types.map(name=>({name,kind:'TypeParameter'})),...names.map(name=>({name,kind:'Module'}))];
+ if(/#\[\s*(?:[A-Za-z_]\w*\s*,\s*)*\w*$/.test(prefix))return Object.keys(alias).map(name=>({name,kind:'Module'}));
+ const bare=defaultMembers(source).filter(([name])=>!keywords.includes(name)&&!types.includes(name)&&!names.includes(name)&&!Object.hasOwn(alias,name));
+ return [...keywords.map(name=>({name,kind:'Keyword'})),...types.map(name=>({name,kind:'TypeParameter'})),...names.map(name=>({name,kind:'Module'})),...bare.map(([name,mod])=>({name,kind:mod==='systcm'&&fixedTypes.includes(name)?'TypeParameter':'Function',doc:docs[mod+'.'+name]}))];
 }
 class InlineAdapter {
  constructor(executable){
@@ -30,6 +33,21 @@ function activate(context){
  const selector={language:'lumino',scheme:'file'};
  const config=()=>vscode.workspace.getConfiguration('lumino');
  context.subscriptions.push(
+  vscode.commands.registerCommand('lumino.installWindowsFileIcons',async ()=>{
+   if(process.platform!=='win32'||vscode.env.remoteName){
+    vscode.window.showInformationMessage('Open a local Windows VS Code window to install desktop file icons.');return;
+   }
+   if(!vscode.workspace.isTrusted)return;
+   const answer=await vscode.window.showInformationMessage('Register Lumino .lmno and .lasm file icons for your Windows user? Existing default apps will be preserved.',{modal:true},'Install icons');
+   if(answer!=='Install icons')return;
+   try {
+    const {installIcons}=require('./windows-icons');
+    const result=await installIcons(context.extensionPath,process.execPath);
+    const done=result.done.length?'Registered '+result.done.join(', ')+'. ':'';
+    const limited=result.limited.length?'Windows may use the existing default-app icon for '+result.limited.join(', ')+'. No default app was changed. ':'';
+    vscode.window.showInformationMessage(done+limited+'Refresh Explorer if an old icon is still cached.');
+   } catch(error){vscode.window.showErrorMessage('Could not register Lumino file icons: '+error.message);}
+  }),
   vscode.commands.registerCommand('lumino.runFile',async ()=>{
    if(!vscode.workspace.isTrusted){vscode.window.showWarningMessage('Trust this workspace before running Lumino.');return;}
    const doc=vscode.window.activeTextEditor?.document;
@@ -46,8 +64,17 @@ function activate(context){
    }catch(error){vscode.window.showErrorMessage('Could not run Lumino: '+error.message);}
   }),
   vscode.languages.registerCompletionItemProvider(selector,{provideCompletionItems(doc,pos){
-   return simpleCandidates(doc.getText(),doc.lineAt(pos.line).text.slice(0,pos.character)).map(x=>new vscode.CompletionItem(x.name,vscode.CompletionItemKind[x.kind]));
-  }},'.','/'),
+   const prefix=doc.lineAt(pos.line).text.slice(0,pos.character);
+   return simpleCandidates(doc.getText(),prefix).map(x=>{
+    const item=new vscode.CompletionItem(x.name,vscode.CompletionItemKind[x.kind]);
+    if(x.doc)item.detail=x.doc;
+    if(x.name==='#default#'){
+     const partial=prefix.match(/#\w*$/)?.[0]||'';
+     item.range=new vscode.Range(pos.line,pos.character-partial.length,pos.line,pos.character);
+    }
+    return item;
+   });
+  }},'.','/','#'),
   vscode.debug.registerDebugConfigurationProvider('lumino',{
    resolveDebugConfiguration(folder,configuration){
     if(!vscode.workspace.isTrusted){vscode.window.showWarningMessage('Trust this workspace before debugging Lumino.');return undefined;}

@@ -7,8 +7,9 @@ constexpr size_t max_buffer=16*1024*1024;
 constexpr size_t max_total=64*1024*1024;
 constexpr size_t max_buffers=1024;
 constexpr size_t max_transfer=1024*1024;
-struct Pointer{long long id;size_t offset;};
+struct Pointer{long long id;size_t offset;bool typed=false;};
 inline size_t size_arg(V v,const char* label,size_t max=max_buffer){
+    if(v->type_id==LVSId::SmallInt){auto n=v->small_value();if(n<0||uint64_t(n)>max)throw Error(string("systcm: invalid ")+label);return size_t(n);}
     auto n=asint(v);if(n<0||n>max)throw Error(string("systcm: invalid ")+label);return n.convert_to<size_t>();
 }
 inline Pointer pointer(V v){
@@ -22,29 +23,35 @@ inline unsigned char byte(V v){return static_cast<unsigned char>(size_arg(v,"byt
 class Pool {
     std::mutex lock;
     std::map<long long,std::vector<unsigned char>> blocks;
+    std::set<long long> typed_blocks;
     long long next=1;size_t total=0;
     std::vector<unsigned char>& find(Pointer p,size_t n=0){
         auto it=blocks.find(p.id);if(it==blocks.end())throw Error("systcm: invalid or freed pointer");
+        if(typed_blocks.count(p.id)!=size_t(p.typed))throw Error("systcm: incompatible pointer handle");
         auto& b=it->second;if(p.offset>b.size()||n>b.size()-p.offset)throw Error("systcm: out of bounds");
         return b;
     }
     long long fresh(){if(next==LLONG_MAX)throw Error("systcm: handle exhaustion");return next++;}
 public:
-    V alloc(size_t n){
+    long long alloc_id(size_t n,bool typed=false){
         std::lock_guard g(lock);
         if(blocks.size()>=max_buffers||n>max_buffer||n>max_total-total)throw Error("systcm: native buffer budget exceeded");
-        auto id=fresh();blocks.emplace(id,std::vector<unsigned char>(n,0));total+=n;return integer(id);
+        multitasks_impl::memory_preflight(n);auto id=fresh();blocks.emplace(id,std::vector<unsigned char>(n,0));
+        try{if(typed)typed_blocks.insert(id);}catch(...){blocks.erase(id);throw;}total+=n;return id;
     }
-    V resize(Pointer p,size_t n){
+    V alloc(size_t n){return integer(alloc_id(n));}
+    long long resize_id(Pointer p,size_t n){
         std::lock_guard g(lock);if(p.offset)throw Error("systcm: realloc requires base pointer");
         auto& old=find(p);auto oldsize=old.size();
         if(n>max_buffer||n>max_total-(total-oldsize))throw Error("systcm: native buffer budget exceeded");
-        std::vector<unsigned char> data(n,0);std::copy_n(old.begin(),std::min(n,oldsize),data.begin());
-        auto id=fresh();blocks.emplace(id,std::move(data));blocks.erase(p.id);total=total-oldsize+n;return integer(id);
+        multitasks_impl::memory_preflight(n);std::vector<unsigned char> data(n,0);std::copy_n(old.begin(),std::min(n,oldsize),data.begin());
+        auto id=fresh();blocks.emplace(id,std::move(data));
+        try{if(p.typed)typed_blocks.insert(id);}catch(...){blocks.erase(id);throw;}blocks.erase(p.id);typed_blocks.erase(p.id);total=total-oldsize+n;return id;
     }
+    V resize(Pointer p,size_t n){return integer(resize_id(p,n));}
     void free(Pointer p){
         std::lock_guard g(lock);if(p.offset)throw Error("systcm: free requires base pointer");
-        auto n=find(p).size();blocks.erase(p.id);total-=n;
+        auto n=find(p).size();blocks.erase(p.id);typed_blocks.erase(p.id);total-=n;
     }
     size_t size(Pointer p){std::lock_guard g(lock);return find(p).size()-p.offset;}
     V add(Pointer p,V shift){
@@ -93,14 +100,23 @@ public:
     }
 };
 inline uint64_t intbits(V v,unsigned width){
+    if(v->type_id==LVSId::SmallInt){auto n=v->small_value();unsigned bits=width*8;
+        if(bits==64)return uint64_t(n);
+        uint64_t limit=uint64_t(1)<<bits;
+        if(n< -int64_t(limit/2)||(n>=0&&uint64_t(n)>=limit))throw Error("systcm: integer does not fit memory width");
+        return uint64_t(n)&(limit-1);
+    }
     cpp_int n=asint(v),limit=cpp_int(1)<<(width*8);
     if(n<-(limit/2)||n>=limit)throw Error("systcm: integer does not fit memory width");
     if(n<0)n+=limit;return n.convert_to<uint64_t>();
 }
 inline V signed_value(uint64_t n,unsigned width,bool sign){
-    cpp_int v=n;
-    if(sign&&(n&(uint64_t(1)<<(width*8-1))))v-=cpp_int(1)<<(width*8);
-    return integer(v);
+    if(sign&&(n&(uint64_t(1)<<(width*8-1)))){
+        if(width==8)return integer_small(std::bit_cast<int64_t>(n));
+        return integer_small(static_cast<int64_t>(n)-static_cast<int64_t>(uint64_t(1)<<(width*8)));
+    }
+    if(n<=uint64_t(INT64_MAX))return integer_small(static_cast<int64_t>(n));
+    return integer(cpp_int(n));
 }
 inline std::vector<unsigned char> bytes(V v){
     if(v->type_id!=LVSId::Bytes&&v->type_id!=LVSId::List&&v->type_id!=LVSId::Tuple)throw Error("systcm: expected bytes or integer sequence");
@@ -108,6 +124,45 @@ inline std::vector<unsigned char> bytes(V v){
     if(auto packed=clvs_native_bytes(v))return *packed;
     std::vector<unsigned char> data;data.reserve(clvs_collection_size(v));
     for(auto& x:clvs_sequence(v))data.push_back(byte(x));return data;
+}
+inline size_t typed_size(const systcm_types::Type& type,V count){return size_arg(count,"typed element count",max_buffer/type.bytes)*type.bytes;}
+inline Pointer typed_at(long long id,const systcm_types::Type& type,V index){
+    // Multiplication is bounded before converting to the host size type.
+    return {id,size_arg(index,"typed index",max_buffer/type.bytes)*type.bytes,true};
+}
+inline V typed_pointer(const shared_ptr<Pool>& mem,long long id,const systcm_types::Type* type){
+    try{
+    auto read=[mem,id,type](V index)->V{
+        auto bits=mem->load(typed_at(id,*type,index),type->bytes);
+        if(type->floating)return type->bytes==4?num(std::bit_cast<float>(static_cast<uint32_t>(bits))):num(std::bit_cast<double>(bits));
+        return signed_value(bits,type->bytes,type->sign);
+    };
+    auto write=[mem,id,type](V index,V value){
+        auto checked=systcm_types::convert(*type,value);uint64_t bits;
+        if(type->floating)bits=type->bytes==4?std::bit_cast<uint32_t>(static_cast<float>(checked->d())):std::bit_cast<uint64_t>(checked->d());
+        else bits=intbits(checked,type->bytes);
+        mem->store(typed_at(id,*type,index),type->bytes,bits);
+    };
+    return make_shared<systcm_types::PointerValue>(type,mem.get(),id,std::move(read),std::move(write));
+    }catch(...){mem->free({id,0,true});throw;}
+}
+inline systcm_types::PointerValue& owned_pointer(const shared_ptr<Pool>& mem,const V& v){
+    auto p=systcm_types::pointer(v);if(!p||p->owner!=mem.get())throw Error("systcm: expected owned typed pointer");return *p;
+}
+inline void add_typed_functions(map<string,V>& f,const shared_ptr<Pool>& mem){
+    using namespace systcm_types;
+    for(const auto& type:types)f[type.name]=make_shared<Descriptor>(&type);
+    f["ptr"]=native([](A a){count(a,1,"ptr");return make_shared<PointerDescriptor>(&descriptor(a[0]));});
+    f["sizeof"]=native([](A a){count(a,1,"sizeof");return integer(descriptor(a[0]).bytes);});
+    f["alignof"]=native([](A a){count(a,1,"alignof");return integer(descriptor(a[0]).bytes);});
+    f["min"]=native([](A a){count(a,1,"min");auto& t=descriptor(a[0]);return t.floating?num(t.bytes==4?double(numeric_limits<float>::lowest()):numeric_limits<double>::lowest()):integer(lower(t));});
+    f["max"]=native([](A a){count(a,1,"max");auto& t=descriptor(a[0]);return t.floating?num(t.bytes==4?double(numeric_limits<float>::max()):numeric_limits<double>::max()):integer(upper(t));});
+    f["cast"]=native([](A a){count(a,2,"cast");return convert(descriptor(a[0]),a[1]);});
+    f["wrap"]=native([](A a){count(a,2,"wrap");return convert(descriptor(a[0]),a[1],true);});
+    f["alloc"]=native([mem](A a){if(a.size()==1)return mem->alloc(size_arg(a[0],"size"));count(a,2,"alloc");auto& t=descriptor(a[0]);return typed_pointer(mem,mem->alloc_id(typed_size(t,a[1]),true),&t);});
+    f["reallocTyped"]=native([mem](A a){count(a,2,"reallocTyped");auto& p=owned_pointer(mem,a[0]);return typed_pointer(mem,mem->resize_id({p.handle,0,true},typed_size(*p.type,a[1])),p.type);});
+    f["free"]=native([mem](A a){count(a,1,"free");if(systcm_types::pointer(a[0])){auto& p=owned_pointer(mem,a[0]);mem->free({p.handle,0,true});}else mem->free(systcm_memory::pointer(a[0]));return val();});
+    f["memSize"]=native([mem](A a){count(a,1,"memSize");if(systcm_types::pointer(a[0])){auto& p=owned_pointer(mem,a[0]);return integer(mem->size({p.handle,0,true}));}return integer(mem->size(systcm_memory::pointer(a[0])));});
 }
 inline void add_functions(map<string,V>& f){
     auto mem=make_shared<Pool>();
@@ -141,5 +196,6 @@ inline void add_functions(map<string,V>& f){
     f["strlen"]=native([mem](A a){count(a,1,"strlen");return integer(mem->strlen(pointer(a[0])));});
     f["readCString"]=native([mem](A a){count(a,1,"readCString");return text(mem->read_cstr(pointer(a[0])));});
     f["writeCString"]=native([mem](A a){count(a,2,"writeCString");auto s=stringval(a[1]);if(s.size()>=max_buffer||s.find('\0')!=string::npos)throw Error("systcm: invalid C string");std::vector<unsigned char> b(s.begin(),s.end());b.push_back(0);mem->write(pointer(a[0]),b);return val();});
+    add_typed_functions(f,mem);
 }
 }

@@ -1,8 +1,8 @@
 {
   "name": "lumino-syntax",
   "displayName": "Lumino Language",
-  "description": "Lumino syntax highlighting, basic completion, Run and debugging with an installed Lumino 2.6.4 engine.",
-  "version": "2.6.4",
+  "description": "Lumino and Lumino Assembly syntax highlighting, basic completion, Run and debugging; supports proposed Lumino 2.6.5 syntax with a compatible independently installed runtime.",
+  "version": "2.6.5",
   "publisher": "jjcookielabs",
   "engines": {
     "vscode": "^1.85.0"
@@ -20,8 +20,23 @@
         ],
         "configuration": "./language-configuration.json",
         "icon": {
-          "light": "./images/logo.png",
-          "dark": "./images/logo.png"
+          "light": "./images/file-lmno.png",
+          "dark": "./images/file-lmno.png"
+        }
+      },
+      {
+        "id": "lumino-assembly",
+        "aliases": [
+          "Lumino Assembly",
+          "LASM"
+        ],
+        "extensions": [
+          ".lasm"
+        ],
+        "configuration": "./lasm-language-configuration.json",
+        "icon": {
+          "light": "./images/file-lasm.png",
+          "dark": "./images/file-lasm.png"
         }
       }
     ],
@@ -30,6 +45,11 @@
         "language": "lumino",
         "scopeName": "source.lumino",
         "path": "./syntaxes/lumino.tmLanguage.json"
+      },
+      {
+        "language": "lumino-assembly",
+        "scopeName": "source.lumino-assembly",
+        "path": "./syntaxes/lasm.tmLanguage.json"
       }
     ],
     "configuration": {
@@ -105,7 +125,7 @@
     "iconThemes": [
       {
         "id": "lumino-files",
-        "label": "Lumino Files (.lmno)",
+        "label": "Lumino Files (.lmno, .lasm)",
         "path": "./images/lumino-icon-theme.json"
       }
     ],
@@ -116,6 +136,12 @@
         "category": "Lumino",
         "icon": "$(play)",
         "enablement": "isWorkspaceTrusted && editorLangId == lumino && resourceScheme == file"
+      },
+      {
+        "command": "lumino.installWindowsFileIcons",
+        "title": "Install Windows File Icons",
+        "category": "Lumino",
+        "enablement": "isWindows && isWorkspaceTrusted"
       }
     ],
     "menus": {
@@ -138,14 +164,17 @@
     "onLanguage:lumino",
     "onDebugResolve:lumino",
     "onDebug:lumino",
-    "onCommand:lumino.runFile"
+    "onCommand:lumino.runFile",
+    "onCommand:lumino.installWindowsFileIcons"
   ],
   "keywords": [
     "lumino",
     "lmno",
     "language",
     "syntax",
-    "debugger"
+    "debugger",
+    "lasm",
+    "assembly"
   ],
   "repository": {
     "type": "git",

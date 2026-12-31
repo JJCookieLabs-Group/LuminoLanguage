@@ -70,7 +70,7 @@ struct Reader {
         if(depth>256)fail("nesting limit");if(!flag())return {};
         auto p=program();p->symbols=symbols;auto n=items();p->ins.reserve(min(n,size_t(4096)));
         for(size_t j=0;j<n;++j){
-            auto op=byte();if(op>unsigned(Op::LoadMembers)||op==unsigned(Op::LoadLocal))fail("invalid opcode");
+            auto op=byte();if(op>unsigned(Op::ImportDefault)||op==unsigned(Op::LoadLocal))fail("invalid opcode");
             auto t=str();auto& i=emit(p,Op(op),std::move(t));i.u=str();i.count=u32();i.target=u32();
             auto line=u32();if(line>INT_MAX||i.count>max_items)fail("invalid instruction field");i.line=int(line);
             if(i.op==Op::CompoundName||i.op==Op::CompoundAttrName)i.scalar=scalar_op(i.u);
@@ -140,6 +140,7 @@ inline void validate(const P& p,int initial=0,int result=0,unsigned depth=0){
             else{require(i.count==1);blocks(2);expr(i.blocks[0]);sub(i.blocks[1],1,0);}break;
         case O::Define:hasblocks=true;require(i.blocks.size()<=(i.fn->cls?1u:0u));for(auto& b:i.blocks)expr(b);break;
         case O::Import:case O::Enum:case O::Nop:break;
+        case O::ImportDefault:require(!i.t.empty()&&i.t==i.u&&(isalpha((unsigned char)i.t[0])||i.t[0]=='_')&&all_of(i.t.begin(),i.t.end(),[](unsigned char c){return isalnum(c)||c=='_';}));break;
         case O::LoadMembers:require(i.sources.empty()||i.sources.size()==i.names.size());break;
         case O::IfBlock:case O::Switch:hasblocks=true;require(!i.blocks.empty()&&i.blocks.size()%2==0);
             for(size_t j=0;j<i.blocks.size();j+=2){if(i.blocks[j])expr(i.blocks[j]);else require(j+2==i.blocks.size());sub(i.blocks[j+1]);}

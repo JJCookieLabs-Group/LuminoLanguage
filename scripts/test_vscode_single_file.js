@@ -25,21 +25,24 @@ if(process.platform!=='win32'){
  const r=cp.spawnSync(command.shellPath,command.shellArgs,{cwd:command.cwd,input:'\n',encoding:'utf8'});
  assert.equal(r.status,7);assert.match(r.stdout,/a & b ' 中文/);assert.match(r.stdout,/Exit code: 7/);
 }
-// The thin extension exposes only the Run command, not task providers.
+// The thin extension exposes Run and opt-in desktop file icons, not task providers.
 const meta=require('../vscode-extension/package.json');
 assert.equal(meta.preview,false);
 assert.deepEqual(Object.keys(meta.contributes.configuration.properties),['lumino.executablePath']);
 for(const obsolete of ['keybindings','snippets'])assert.equal(meta.contributes[obsolete],undefined);
-assert.equal(meta.contributes.commands.length,1);
+assert.equal(meta.contributes.commands.length,2);
+assert.equal(meta.contributes.commands[1].command,'lumino.installWindowsFileIcons');
 assert.equal(meta.contributes.commands[0].command,'lumino.runFile');
 assert.equal(meta.contributes.commands[0].icon,'$(play)');
 assert.equal(meta.contributes.menus['editor/title'][0].command,'lumino.runFile');
 assert.match(meta.contributes.menus['editor/title'][0].when,/isWorkspaceTrusted/);
 assert.deepEqual(meta.contributes.breakpoints,[{language:'lumino'}]);
-assert.deepEqual(meta.contributes.languages[0].icon,{light:'./images/logo.png',dark:'./images/logo.png'});
+assert.deepEqual(meta.contributes.languages[0].icon,{light:'./images/file-lmno.png',dark:'./images/file-lmno.png'});
 assert.equal(meta.contributes.iconThemes[0].id,'lumino-files');
 const fileIcons=JSON.parse(require('node:fs').readFileSync(path.join(__dirname,'../vscode-extension/images/lumino-icon-theme.json'),'utf8'));
-assert.deepEqual(fileIcons.fileExtensions,{lmno:'_lmno'});
+assert.deepEqual(meta.contributes.languages[1].extensions,['.lasm']);
+assert.deepEqual(meta.contributes.languages[1].icon,{light:'./images/file-lasm.png',dark:'./images/file-lasm.png'});
+assert.deepEqual(fileIcons.fileExtensions,{lmno:'_lmno',lasm:'_lasm'});
 assert.equal(fileIcons.languageIds,undefined);
 assert.equal(fileIcons.showLanguageModeIcons,true);
 const debug=meta.contributes.debuggers[0];
@@ -59,7 +62,7 @@ console.log('Thin VS Code language/debugger manifest and repository-only standal
  const v={workspace:{isTrusted:true,getConfiguration:()=>({get:()=>configured})},
   window:{activeTextEditor:{document:doc},showWarningMessage:m=>messages.push(m),showErrorMessage:m=>messages.push(m),
    createTerminal:o=>{terminals.push(o);return{show:()=>shows++};}},
-  commands:{registerCommand:(id,h)=>{assert.equal(id,'lumino.runFile');handler=h;return{};}},
+  commands:{registerCommand:(id,h)=>{assert(['lumino.runFile','lumino.installWindowsFileIcons'].includes(id));if(id==='lumino.runFile')handler=h;return{};}},
   languages:{registerCompletionItemProvider:()=>({})},
   debug:{registerDebugConfigurationProvider:()=>({}),registerDebugAdapterDescriptorFactory:()=>({})}};
  const load=Module._load;

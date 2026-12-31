@@ -85,7 +85,7 @@ struct Lifter {
             case O::CompoundAttrName:{auto a=pop();stmt(mk("assign",i.u+"=",{mk("attr",i.names[0],{mk("name",i.t)}),a}));break;}
             case O::SetIndex:{auto idx=pop(),obj=pop(),rhs=pop();stmt(mk("assign","=",{mk("index","",{obj,idx}),rhs}));break;}
             case O::SetAttr:{auto obj=pop(),rhs=pop();stmt(mk("assign","=",{mk("attr",i.t,{obj}),rhs}));break;}
-            case O::Import:{auto n=mk("import",i.t);n->u=i.u;stmt(n);break;}
+            case O::Import:case O::ImportDefault:{auto n=mk(i.op==O::ImportDefault?"import_default":"import",i.t);n->u=i.u;stmt(n);break;}
             case O::Enum:{auto n=mk("enum",i.t);n->names=i.names;stmt(n);break;}
             case O::Define:stmt(function(i.fn,i.blocks));break;
             case O::IfBlock:{vector<N> a;for(size_t j=0;j<i.blocks.size();j+=2){a.push_back(i.blocks[j]?expression(i.blocks[j]):nullptr);a.push_back(block(i.blocks[j+1]));}stmt(mk("if","",std::move(a)));break;}

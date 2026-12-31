@@ -124,7 +124,7 @@ struct CompactReader {
     }
     void instruction(const P& p,unsigned depth){
         using W=CompactWriter;
-            auto op=byte();if(op>unsigned(Op::LoadMembers)||op==unsigned(Op::LoadLocal))fail("invalid opcode");
+            auto op=byte();if(op>unsigned(Op::ImportDefault)||op==unsigned(Op::LoadLocal))fail("invalid opcode");
             auto mask=bounded(2047);auto t=mask&W::T?str():string();auto& i=emit(p,Op(op),std::move(t));
             if(mask&W::U)i.u=str();if(mask&W::Count)i.count=bounded(max_items);if(mask&W::Target)i.target=bounded(max_items);if(mask&W::Line)i.line=int(bounded(INT_MAX));
             if(i.op==Op::CompoundName||i.op==Op::CompoundAttrName)i.scalar=scalar_op(i.u);

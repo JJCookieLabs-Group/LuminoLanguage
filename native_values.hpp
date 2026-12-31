@@ -91,6 +91,7 @@ inline string float_text(double d){
     if(r.ec!=std::errc{})throw Error("float formatting failed");
     string s(buffer,r.ptr);if(isfinite(d)&&s.find_first_of(".eE")==string::npos)s+=".0";return s;
 }
+#include "systcm_types.hpp"
 // Correctly round an integer ratio directly to binary64, including subnormals.
 inline double integer_ratio(cpp_int x,cpp_int y){
     if(y==0)throw Error("ZeroDivisionError: division by zero");
@@ -552,6 +553,7 @@ void dictput(V v,V k,V x){
 inline void clvs_dict_put_small(const V& v,int64_t key,V x){if(x->type_id==LVSId::SmallInt)if(auto p=clvs_packed_dict(v)){p->put(key,x->small_value());return;}auto pos=clvs_dict_find_small(v,key);auto& entries=clvs_dict_entries(v);if(pos!=clvs_missing){entries[pos].second=std::move(x);return;}auto k=integer_small(key);auto p=dynamic_cast<LVSIndexedDict*>(v.get());pos=entries.size();entries.push_back({k,std::move(x)});clvs_append_index(p?&p->index:nullptr,pos,k);}
 inline void clvs_dict_put_string(const V& v,const string& key,V x){auto pos=clvs_dict_find_string(v,key);auto& entries=clvs_dict_entries(v);if(pos!=clvs_missing){entries[pos].second=std::move(x);return;}auto k=text(key);auto p=dynamic_cast<LVSIndexedDict*>(v.get());pos=entries.size();entries.push_back({k,std::move(x)});clvs_append_index(p?&p->index:nullptr,pos,k);}
 V indexv(V v,V k){
+    if(auto p=systcm_types::pointer(v))return p->read(k);
     if(auto p=clvs_native_bytes(v))return integer_small((*p)[idx(k,p->size())]);
     if(!clvs_external_native)if(auto p=clvs_frozen_flat(v)){
         if(v->type_id==LVSId::List)return p->atoms[idx(k,p->atoms.size())].thaw();
@@ -664,6 +666,12 @@ inline bool lvs_accepts_simple(const V& v,const string& type){
 }
 V check(V v,string t){
     if(lvs_accepts_simple(v,t))return v;
+    if(auto type=systcm_types::parse(t)){
+        // Existing user-defined classes with a bare fixed-width name keep their identity.
+        if(v->type_id==LVSId::Instance)for(auto c=v->parent();c;c=c->parent())if(c->sread()==t)return v;
+        return systcm_types::convert(*type,v);
+    }
+    if(auto type=systcm_types::pointer_type(t)){if(systcm_types::matches_pointer(v,type))return v;throw Error("expected "+t+", got incompatible pointer");}
     auto sep=t.find(':');
     if(sep!=string::npos){
         string kind=t.substr(0,sep),element=t.substr(sep+1);

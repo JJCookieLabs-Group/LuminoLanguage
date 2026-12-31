@@ -1,5 +1,5 @@
 {
-  "name": "Lumino 2.6",
+  "name": "Lumino 2.6.5",
   "scopeName": "source.lumino",
   "patterns": [
     {
@@ -70,6 +70,10 @@
       ]
     },
     {
+      "name": "keyword.control.import.default.lum",
+      "match": "#default#"
+    },
+    {
       "name": "entity.name.namespace.lum",
       "match": "//\\s*[A-Za-z_]\\w*(?:\\s*:\\s*[A-Za-z_]\\w*)?(?:\\s*,\\s*[A-Za-z_]\\w*(?:\\s*:\\s*[A-Za-z_]\\w*)?)*\\s*//|#[A-Za-z_]\\w*#|#\\[\\s*[A-Za-z_]\\w*(?:\\s*,\\s*[A-Za-z_]\\w*)*\\s*\\]#"
     },
@@ -85,6 +89,20 @@
         },
         "2": {
           "name": "entity.name.function.lum"
+        }
+      }
+    },
+    {
+      "match": "\\b(systcm)(\\.)(int8|uint8|int16|uint16|int32|uint32|int64|uint64|float32|float64|ptr)\\b",
+      "captures": {
+        "1": {
+          "name": "support.module.lum"
+        },
+        "2": {
+          "name": "punctuation.accessor.lum"
+        },
+        "3": {
+          "name": "storage.type.lum"
         }
       }
     },
@@ -110,7 +128,7 @@
     },
     {
       "name": "storage.type.lum",
-      "match": "\\b(int|float|string|str|bool|lst|dct|void|any|tmp|global|const|byte|bytes|char|tuple|set|complex)\\b"
+      "match": "\\b(int|float|string|str|bool|lst|dct|void|any|tmp|global|const|byte|bytes|char|tuple|set|complex|int8|uint8|int16|uint16|int32|uint32|int64|uint64|float32|float64|ptr)\\b"
     },
     {
       "name": "constant.numeric.lum",
