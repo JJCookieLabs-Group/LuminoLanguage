@@ -55,7 +55,8 @@ struct Instruction {
 };
 struct Code {vector<Instruction> ins;shared_ptr<NameTable> symbols;mutable int8_t reusable=-1,linear=-1,flow_shape=-1;};
 struct Param {string name;vector<string> types;P fallback;};
-struct Function {string name,module,ret="any";bool cls=false,fast_captures=false,fast_inline_return=false;vector<Param> params;P body,fast_body,virtual_body;vector<string> fast_types;shared_ptr<lumino_vm::InlineFunction> inline_int;shared_ptr<const lce::Code> compact_call;shared_ptr<const lvm_local::Code> local_code;};
+inline bool lazy_mode=false;
+struct Function {N deferred;string name,module,ret="any";bool cls=false,fast_captures=false,fast_inline_return=false;vector<Param> params;P body,fast_body,virtual_body;vector<string> fast_types;shared_ptr<lumino_vm::InlineFunction> inline_int;shared_ptr<const lce::Code> compact_call;shared_ptr<const lvm_local::Code> local_code;};
 inline P program(){auto p=make_shared<Code>();adaptive_counts::add(adaptive_counts::code_blocks);return p;}
 inline Instruction& emit(P p,Op op,string t=""){
     p->ins.emplace_back(op,std::move(t));auto& i=p->ins.back();
@@ -267,10 +268,18 @@ struct Compiler {
             result->condition=lumino_vm::recipe(condition);result->alternate=lumino_vm::recipe(alternate->a()[0]);}
         f->inline_int=std::move(result);
     }
-    shared_ptr<Function> function_def(N n){
+    shared_ptr<Function> function_def(N n,bool force=false){
         auto f=make_shared<Function>();f->name=n->t;f->module=n->u;f->cls=n->k()=="class";
-        if(!f->cls){f->ret=n->names.at(0);for(auto& a:n->a()[0]->a())f->params.push_back({a->t,a->names,a->a().empty()?nullptr:expression(a->a()[0])});}
+        const bool defer=lazy_mode&&!force&&!f->cls;
+        if(!f->cls){f->ret=n->names.at(0);for(auto& a:n->a()[0]->a())f->params.push_back({a->t,a->names,defer||a->a().empty()?nullptr:expression(a->a()[0])});}
+        if(defer){f->deferred=std::move(n);adaptive_counts::add(adaptive_counts::deferred_functions);return f;}
         f->body=block(n->a()[1]);fast_function(f);virtual_function(f);inline_function(f,n);f->compact_call=lce::Compiler().compile(n);if(!lumino_legacy_syntax()){if(!f->compact_call&&!f->fast_body&&!f->virtual_body)f->local_code=lvm_local::Compiler().compile(n);else if(f->inline_int){auto local=lvm_local::Compiler().compile(n,true);if(local&&local->scalar_leaf)f->local_code=std::move(local);}}return f;
+    }
+    shared_ptr<Function> lambda_def(N n,bool force=false){
+        auto f=make_shared<Function>();f->name="<lambda>";
+        for(auto& x:n->names)f->params.push_back({x,{"any"},nullptr});
+        if(lazy_mode&&!force){f->deferred=std::move(n);adaptive_counts::add(adaptive_counts::deferred_functions);return f;}
+        f->body=expression(n->a()[0]);emit(f->body,Op::Signal,"return").count=1;fast_function(f);return f;
     }
     bool direct_arg(const N& n){
         if(!n)return false;const auto& k=n->k();
@@ -289,9 +298,7 @@ struct Compiler {
         if(k=="argpack"){expr(a[0],p);emit(p,Op::ArgPack);return;}
         if(k=="format"||k=="lst"||k=="tuple"||k=="dct"||k=="set"){for(auto& x:a)expr(x,p);emit(p,k=="format"?Op::Format:k=="lst"?Op::List:k=="tuple"?Op::Tuple:k=="set"?Op::Set:Op::Dict).count=a.size();return;}
         if(k=="lambda"){
-            auto f=make_shared<Function>();f->name="<lambda>";f->body=expression(a[0]);
-            for(auto& x:n->names)f->params.push_back({x,{"any"},nullptr});
-            emit(f->body,Op::Signal,"return").count=1;fast_function(f);emit(p,Op::Closure).fn=f;return;
+            emit(p,Op::Closure).fn=lambda_def(n);return;
         }
         if(k=="un"){expr(a[0],p);emit(p,Op::Unary,t);return;}
         if(k=="bin"){

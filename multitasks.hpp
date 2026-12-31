@@ -117,7 +117,7 @@ struct SnapshotPlan {
     }
     void fn(const shared_ptr<lvm::Function>& f){
         if(full||!f||!functions.insert(f.get()).second)return;
-        if(f->cls){full=true;return;}
+        if(f->cls||f->deferred){full=true;return;}
         if(!f->module.empty())name(f->module);
         for(const auto& p:f->params)code(p.fallback);
         code(f->body);code(f->fast_body);code(f->virtual_body);

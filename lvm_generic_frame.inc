@@ -520,7 +520,7 @@ std::array<V,128> generic_ascii_chars{};
 [[gnu::noinline]] bool try_generic_frame(const V& f,std::span<const V> args,V& out){
     if(clvs_external_native||lumino_debug::active()||task_control::current)return false;
     const auto& def=f->bytecode();
-    if(!def||def->cls||!def->module.empty()||args.size()!=def->params.size())return false;
+    if(!def||def->deferred||def->cls||!def->module.empty()||args.size()!=def->params.size())return false;
     for(const auto& arg:args)if(arg->type_id==LVSId::Named)return false;
     for(auto q=f->scope().get();q;q=q->parent_.get())if(q->resolver)return false;
     shared_ptr<GenericFramePlan> plan;

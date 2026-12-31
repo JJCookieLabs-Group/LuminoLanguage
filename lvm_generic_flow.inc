@@ -94,7 +94,7 @@ struct GenericFlow {
         }
         if(!target||target->type_id!=LVSId::Function){bad=true;return;}
         auto def=target->bytecode();
-        if(!def||def->cls||!def->module.empty()||i.count!=def->params.size()||!kind(def->ret,inline_result)){bad=true;return;}
+        if(!def||def->deferred||def->cls||!def->module.empty()||i.count!=def->params.size()||!kind(def->ret,inline_result)){bad=true;return;}
         auto saved=std::move(names);names.clear();names.emplace_back();inlining=true;
         inline_returns.clear();
         vector<size_t> params;

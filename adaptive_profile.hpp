@@ -44,6 +44,7 @@ struct Session{
     IO start_io;
     uint64_t generic_instructions=0,generic_loops=0,optimized_loops=0,fast_calls=0,local_ops=0,register_ops=0;
     uint64_t streamed_statements=0,peak_statement_instructions=0;
+    atomic<uint64_t> lazy_compile_ns{0},lazy_materialize_ns{0};
     mutex lock;
     map<string,Counter> functions;
     Session(Clock::time_point start,string m,bool j):main_start(start),mode(std::move(m)),json(j){
@@ -87,6 +88,8 @@ struct Session{
                    <<",\"object_constructions\":{\"values\":"<<adaptive_counts::values.load()<<",\"scopes\":"<<adaptive_counts::scopes.load()<<",\"ast_nodes\":"<<adaptive_counts::nodes.load()<<",\"bytecode_blocks\":"<<adaptive_counts::code_blocks.load()<<"}"
                    <<",\"generic_instructions\":"<<generic_instructions<<",\"generic_loop_dispatches\":"<<generic_loops<<",\"optimized_loop_dispatches\":"<<optimized_loops
                    <<",\"optimized_fast_call_events\":"<<fast_calls<<",\"optimized_local_operations\":"<<local_ops<<",\"register_operations\":"<<register_ops
+                   <<",\"deferred_functions\":"<<adaptive_counts::deferred_functions.load()<<",\"materialized_functions\":"<<adaptive_counts::materialized_functions.load()<<",\"compiled_deferred_functions\":"<<adaptive_counts::compiled_functions.load()<<",\"lazy_cache_hits\":"<<adaptive_counts::lazy_cache_hits.load()<<",\"lazy_cache_misses\":"<<adaptive_counts::lazy_cache_misses.load()
+                   <<",\"lazy_compilation_cumulative_ms\":"<<double(lazy_compile_ns.load())/1000000.0<<",\"lazy_materialization_cumulative_ms\":"<<double(lazy_materialize_ns.load())/1000000.0
                    <<",\"streamed_statements\":"<<streamed_statements<<",\"peak_top_level_statement_instructions\":"<<peak_statement_instructions
                    <<",\"observed_function_calls\":"<<calls<<",\"function_timing_scope\":\"observed dispatches; fused/inlined calls and LVCS tail transfers are not individually timed\",\"functions\":[";
                 bool first=true;for(const auto& [name,c]:functions){if(!first)out<<',';first=false;out<<"{\"name\":"<<quote(name)<<",\"calls\":"<<c.calls<<",\"inclusive_ms\":"<<c.inclusive_ms<<'}';}
@@ -98,6 +101,7 @@ struct Session{
                    <<"Runtime object constructions: "<<adaptive_counts::values.load()<<" values, "<<adaptive_counts::scopes.load()<<" scopes, "<<adaptive_counts::nodes.load()<<" AST nodes, "<<adaptive_counts::code_blocks.load()<<" bytecode blocks\n"
                    <<"Generic instructions: "<<generic_instructions<<"\nOptimized local operations: "<<local_ops<<"\nGeneric/optimized loop dispatches: "<<generic_loops<<"/"<<optimized_loops<<"\nObserved calls: "<<calls<<" (optimized fast-path events: "<<fast_calls<<")\n";
                 for(const auto& [name,c]:functions)out<<"  "<<name<<" | "<<c.calls<<" | "<<c.inclusive_ms<<" ms inclusive\n";
+                if(adaptive_counts::deferred_functions.load())out<<"Lazy functions: "<<adaptive_counts::deferred_functions.load()<<" deferred, "<<adaptive_counts::materialized_functions.load()<<" materialized, "<<adaptive_counts::compiled_functions.load()<<" compiled, "<<adaptive_counts::lazy_cache_hits.load()<<" cache hits; lazy compilation cumulative "<<double(lazy_compile_ns.load())/1000000.0<<" ms\n";
                 if(streamed_statements)out<<"Streamed statements: "<<streamed_statements<<" | largest top-level block: "<<peak_statement_instructions<<" instructions\n";
                 out<<"Timing includes instrumentation; fused/inlined calls and virtual tail transfers are not individually timed.\n";
             }
