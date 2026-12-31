@@ -21,10 +21,12 @@ with tempfile.TemporaryDirectory(prefix="lm-disk-bench-") as td:
         assert p.returncode==0 and p.stdout.strip()==b"50000",(p.returncode,p.stdout,p.stderr)
         peak=int(p.stderr.decode().strip())/1024 if launcher else None
         return ms,peak
-    run([]);run(["--disk-run"])
-    normal=[];disk=[]
+    modes=[("normal",[]),("disk",["--disk-run"])]
+    if "--instant" in sys.argv[3:]:modes.append(("instant",["--instant-run"]))
+    for _,flag in modes:run(flag)
+    samples={label:[] for label,_ in modes}
     for _ in range(7):
-        normal.append(run([]));disk.append(run(["--disk-run"]))
-    for label,results in (("normal",normal),("disk",disk)):
+        for label,flag in modes:samples[label].append(run(flag))
+    for label,results in samples.items():
         print(label,"median_ms",round(statistics.median(r[0] for r in results),3),"median_peak_mib",round(statistics.median(r[1] for r in results),3) if launcher else None)
     print("source_bytes",src.stat().st_size,"statements",50002)

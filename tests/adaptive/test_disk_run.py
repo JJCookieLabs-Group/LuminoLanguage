@@ -94,6 +94,8 @@ Console.println(codeExtension.mode(),":",codeExtension.arg(0))
            "generic_phase6_frame_search","generic_phase6_pipeline","generic_phase6_remainder",
            "generic_phase6_search","generic_phase7_class","generic_phase7_class_args","generic_phase7_rank")
     count=0
+    for mode in ("0","1"):
+        parity(repo/"tests/native/multitasks.lmno",extra={"LUMINO_LEGACY":"0","LUMINO_VM":mode});count+=1
     for name in names:
         src=repo/"tests/native"/(name+".lmno")
         for extra in ({"LUMINO_VM":"0","LUMINO_LVM_LOCAL":"0"},{"LUMINO_VM":"1","LUMINO_LVM_LOCAL":"1"}):
