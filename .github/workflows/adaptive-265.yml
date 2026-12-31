@@ -35,14 +35,15 @@ jobs:
       - run: python3 tests/test_systcm.py build/lumino build/lpm
       - run: python3 tests/test_systcm_low.py build/lumino
       - run: python3 tests/test_systcm_util.py build/lumino
-      - name: Gate normal VM performance against alpha2
+      - name: Gate normal VM performance against stable 2.6.4 R7
         run: |
-          git fetch --depth 1 origin 5fcab19afd334a95a0b1b72ee72b842aece75e92
-          git worktree add --detach profile-baseline 5fcab19afd334a95a0b1b72ee72b842aece75e92
+          git fetch --depth 1 origin a2448219afca6e547667e74491f639065bd0f178
+          git worktree add --detach profile-baseline a2448219afca6e547667e74491f639065bd0f178
           cmake -S profile-baseline -B profile-baseline-build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build profile-baseline-build --target lumino --parallel 1
           python3 tests/benchmarks/collections-264/compare.py profile-baseline-build/lumino build/lumino profile-overhead.json 7
           python3 tests/adaptive/gate_profile_overhead.py profile-overhead.json
+          python3 tests/adaptive/benchmark_general.py profile-baseline-build/lumino build/lumino --probe build/measure_rss --out adaptive-general.json --repeats 5
       - run: cmake --install build --prefix dist
       - uses: actions/upload-artifact@v4
         with:
@@ -50,6 +51,8 @@ jobs:
           path: |
             dist/
             profile-overhead.json
+            adaptive-general.json
+            adaptive-general.csv
           include-hidden-files: true
   windows:
     runs-on: windows-latest
@@ -84,15 +87,16 @@ jobs:
             python tests/native/$test.py build/lumino.exe
           done
           cmake --install build --prefix dist
-      - name: Gate normal VM performance against alpha2
+      - name: Gate normal VM performance against stable 2.6.4 R7
         shell: msys2 {0}
         run: |
-          git fetch --depth 1 origin 5fcab19afd334a95a0b1b72ee72b842aece75e92
-          git worktree add --detach profile-baseline 5fcab19afd334a95a0b1b72ee72b842aece75e92
+          git fetch --depth 1 origin a2448219afca6e547667e74491f639065bd0f178
+          git worktree add --detach profile-baseline a2448219afca6e547667e74491f639065bd0f178
           cmake -S profile-baseline -B profile-baseline-build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build profile-baseline-build --target lumino --parallel 1
           python tests/benchmarks/collections-264/compare.py profile-baseline-build/lumino.exe build/lumino.exe profile-overhead.json 7
           python tests/adaptive/gate_profile_overhead.py profile-overhead.json
+          python tests/adaptive/benchmark_general.py profile-baseline-build/lumino.exe build/lumino.exe --out adaptive-general.json --repeats 5
       - name: Validate native APIs and LPM
         shell: pwsh
         run: |
@@ -110,4 +114,42 @@ jobs:
           path: |
             dist/
             profile-overhead.json
+            adaptive-general.json
+            adaptive-general.csv
           include-hidden-files: true
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          brew install boost curl openssl@3 ninja pkg-config
+          echo "PKG_CONFIG_PATH=$(brew --prefix curl)/lib/pkgconfig:$(brew --prefix openssl@3)/lib/pkgconfig" >> "$GITHUB_ENV"
+      - run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DCMAKE_PREFIX_PATH="$(brew --prefix boost);$(brew --prefix openssl@3)"
+          cmake --build build --parallel 1
+      - run: ctest --test-dir build --output-on-failure
+      - name: Validate adaptive modes and macOS native APIs
+        run: |
+          for test in cache_run disk_run profile instant_run lazy_run low_memory macos; do
+            python3 tests/adaptive/test_$test.py build/lumino
+          done
+          for test in test_lmc test_internal_lmc test_code_extension test_code_extension_fast test_compact_list_ops_263 test_local_general_perf; do
+            python3 tests/native/$test.py build/lumino
+          done
+          python3 tests/test_systcm.py build/lumino build/lpm
+          python3 tests/test_systcm_low.py build/lumino
+          python3 tests/test_systcm_util.py build/lumino
+          cc -O2 tests/adaptive/measure_rss.c -o build/measure_rss
+          python3 tests/adaptive/bench_disk_run.py build/lumino build/measure_rss --instant
+          python3 tests/adaptive/bench_lazy_run.py build/lumino build/measure_rss
+          python3 tests/adaptive/bench_low_memory.py build/lumino build/measure_rss
+          python3 tests/adaptive/benchmark_general.py - build/lumino --probe build/measure_rss --out adaptive-general.json --repeats 5
+      - run: cmake --install build --prefix dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumino-2.6.5-alpha-experimental-macos
+          path: |
+            dist/
+            adaptive-general.json
+            adaptive-general.csv

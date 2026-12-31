@@ -1,5 +1,8 @@
 #pragma once
 #include <mutex>
+#ifdef __APPLE__
+#include <libproc.h>
+#endif
 namespace adaptive_profile {
 using Clock=chrono::steady_clock;
 inline double ms(Clock::duration d){return chrono::duration<double,milli>(d).count();}
@@ -20,6 +23,8 @@ inline IO io(){
     ifstream f("/proc/self/io");string name;uint64_t value;IO d;
     while(f>>name>>value){if(name=="read_bytes:")d.read=value;else if(name=="write_bytes:")d.write=value;}
     return d;
+#elif defined(__APPLE__)
+    rusage_info_v2 r{};if(proc_pid_rusage(getpid(),RUSAGE_INFO_V2,reinterpret_cast<rusage_info_t*>(&r))==0)return {r.ri_diskio_bytesread,r.ri_diskio_byteswritten};
 #endif
     return {};
 }
@@ -82,6 +87,8 @@ struct Session{
                    <<",\"io_metric\":\"process I/O transfer counters (not disk-only)\""
 #elif defined(__linux__)
                    <<",\"io_metric\":\"Linux process storage I/O counters\""
+#elif defined(__APPLE__)
+                   <<",\"io_metric\":\"macOS process storage I/O counters\""
 #else
                    <<",\"io_metric\":\"unavailable\""
 #endif

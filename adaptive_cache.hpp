@@ -8,7 +8,7 @@
 #include <sys/stat.h>
 #endif
 namespace adaptive_cache {
-inline constexpr string_view epoch="lumino-2.6.5-alpha6-lmc2-cache1";
+inline constexpr string_view epoch="lumino-2.6.5-alpha7-lmc2-cache1";
 inline optional<fs::path> environment_path(const char* name){
 #ifdef _WIN32
     wstring key(name,name+strlen(name));DWORD n=GetEnvironmentVariableW(key.c_str(),nullptr,0);
@@ -25,7 +25,11 @@ inline fs::path directory(){
     if(auto p=environment_path("LOCALAPPDATA"))return *p/"Lumino"/"Cache"/"adaptive-265";
 #else
     if(auto p=environment_path("XDG_CACHE_HOME"))return *p/"lumino"/"adaptive-265";
+    #if defined(__APPLE__)
+    if(auto p=environment_path("HOME"))return *p/"Library"/"Caches"/"Lumino"/"adaptive-265";
+#else
     if(auto p=environment_path("HOME"))return *p/".cache"/"lumino"/"adaptive-265";
+#endif
 #endif
     throw Error("cache: no per-user cache directory");
 }

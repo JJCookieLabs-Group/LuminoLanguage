@@ -6,7 +6,11 @@
 #include "native_integrity.hpp"
 #endif
 #else
+#if defined(__APPLE__)
+#include <stdlib.h>
+#else
 #include <sys/random.h>
+#endif
 #include <sys/file.h>
 #include <sys/stat.h>
 #endif
@@ -31,6 +35,8 @@ inline std::vector<unsigned char> secure(size_t n){
 #endif
         if(generate(nullptr,b.data(),static_cast<ULONG>(n),BCRYPT_USE_SYSTEM_PREFERRED_RNG)<0)throw Error("systcm: operating-system random generator failed");
     }
+#elif defined(__APPLE__)
+    if(n)arc4random_buf(b.data(),n);
 #elif !defined(__EMSCRIPTEN__)
     size_t i=0;while(i<n){auto got=getrandom(b.data()+i,n-i,0);if(got<0){if(errno==EINTR)continue;throw Error("systcm: operating-system random generator failed");}if(!got)throw Error("systcm: empty random response");i+=static_cast<size_t>(got);}
 #endif

@@ -11,6 +11,8 @@ inline map<string,V> os_functions(){
     auto add=[&](string n,size_t count,function<V(A)> fn){f[n]=native([n,count,fn](A args){if(args.size()!=count)throw Error("OS."+n+" expects "+to_string(count)+" arguments");return fn(args);});};
 #ifdef _WIN32
     const string platform="Windows",sep="\\",pathsep=";";
+#elif defined(__APPLE__)
+    const string platform="macOS",sep="/",pathsep=":";
 #else
     const string platform="Linux",sep="/",pathsep=":";
 #endif
@@ -21,7 +23,7 @@ inline map<string,V> os_functions(){
     add("architecture",0,[](A){
 #if defined(__x86_64__) || defined(_M_X64)
         return text("x86_64");
-#elif defined(__aarch64__) || defined(_M_ARM64)
+#elif defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)
         return text("arm64");
 #else
         return text("unknown");
