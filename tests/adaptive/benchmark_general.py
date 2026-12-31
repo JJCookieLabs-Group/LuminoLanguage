@@ -147,8 +147,21 @@ Console.println(total)
             if name.endswith("-cold"):e=dict(e,LUMINO_CACHE_DIR=str(root/"worker-cache"/name/str(i)))
             out,wall,rss=launch(exe,workers,flags,e);assert int(out.strip())==8*200001+sum(range(8)),(name,out)
             worker_results.append(dict(engine="OVM",mode=name,wall_ms=wall,peak_mib=rss))
+    # Object construction/method calls and Unicode indexing/iteration.
+    classes=root/"classes-unicode.lmno"
+    classes.write_text('addm //Console//\nConsole.init()\nclass Counter:{\n    var value:(int)=0\n    function inc(n:(int);return:(VOID)):{self.value+=n}\n    function get(;return:(int)):{return self.value}\n}\nvar total:(int)=0\nfor(var i:(int)=0,i<4000,i++):{\n    dynamique obj=Counter()\n    obj.inc(i)\n    total+=obj.get()\n}\nassert(total==7998000)\nvar text:(string)="é中🌟a"\nvar count:(int)=0\nfor(var i:(int)=0,i<4000,i++):{\n    assert(text.len()==4 AND text[1]==\'中\' AND text[2]==\'🌟\')\n    for(c:(char) in text):{if(c!=\'a\'):{count++}}\n}\nConsole.println(total,":",count)\n',encoding="utf-8")
+    class_results=[]
+    for name,flags in modes:
+        exe=base if name=="2.6.4-stable" else candidate
+        e=dict(env,LUMINO_CACHE_DIR=str(root/"classes-cache"/name))
+        if name.endswith("-warm"):launch(exe,classes,flags,e)
+        for i in range(5):
+            if name.endswith("-cold"):e=dict(e,LUMINO_CACHE_DIR=str(root/"classes-cache"/name/str(i)))
+            out,wall,rss=launch(exe,classes,flags,e);assert out.strip()=="7998000:12000",(name,out)
+            class_results.append(dict(engine="OVM",mode=name,wall_ms=wall,peak_mib=rss))
+
 report=dict(platform=sys.platform,architecture=os.uname().machine if hasattr(os,"uname") else os.environ.get("PROCESSOR_ARCHITECTURE"),
-            repetitions=a.repeats,baseline=str(base) if base else None,measurements=results,profiles=profiles,startup=startup,source_package=package,multitasks=worker_results)
+            repetitions=a.repeats,baseline=str(base) if base else None,measurements=results,profiles=profiles,startup=startup,source_package=package,multitasks=worker_results,classes_unicode=class_results)
 dest=Path(a.out);dest.write_text(json.dumps(report,indent=2),encoding="utf-8")
 with dest.with_suffix(".csv").open("w",newline="",encoding="utf-8") as f:
     fields=["engine","mode","seed","wall_ms","internal_ms","peak_mib","cache_bytes"]
