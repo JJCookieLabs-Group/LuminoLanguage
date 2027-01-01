@@ -3,13 +3,13 @@ const vscode=require('vscode');
 const path=require('node:path');
 const {LuminoDebugAdapter,runtimePath}=require('./debug-adapter');
 const {options:runTerminalOptions}=require('./standalone');
-const {aliases,fixedTypes,defaultMembers,defaultImportPrefix}=require('./language');
+const {aliases,fixedTypes,defaultMembers,defaultImportPrefix,dotImports,dotMembers}=require('./language');
 const {modules,docs}=require('./members.json');
 const keywords='addm as from use load var dynamique function class extends self super return if else for while in break continue pass try except finally default switch case raise assert exit enum lambda AND OR NOT TRUE FALSE VOID NULL tmp global const BAND BOR XOR BNOT LSHIFT RSHIFT'.split(' ');
 const types='int float string str bool lst dct list dict tuple set complex byte bytes char any'.split(' ');
 const names=['Console','math','multitasks','systcm'];
 function simpleCandidates(source,prefix){
- if(defaultImportPrefix(prefix))return [{name:'#default#',kind:'Keyword'}];
+ if(defaultImportPrefix(prefix))return [{name:'.',kind:'Keyword'},{name:'#default#',kind:'Keyword'}];
  const alias=aliases(source),member=prefix.match(/\b([A-Za-z_]\w*)\.\w*$/);
  if(member){
   const mod=alias[member[1]]||member[1];
@@ -18,6 +18,7 @@ function simpleCandidates(source,prefix){
  if(/\baddm\s+\/\/\s*(?:[A-Za-z_]\w*\s*,\s*)*\w*$/.test(prefix))
   return names.map(name=>({name,kind:'Module'}));
  if(/#\[\s*(?:[A-Za-z_]\w*\s*,\s*)*\w*$/.test(prefix))return Object.keys(alias).map(name=>({name,kind:'Module'}));
+ if(/(?:^|[\s(=,+*\-/:;{])\.\w*$/.test(prefix)&&dotImports(source).length)return [{name:'init',kind:'Function'},...dotMembers(source).map(([name,mod])=>({name,kind:mod==='systcm'&&fixedTypes.includes(name)?'TypeParameter':'Function',doc:docs[mod+'.'+name]}))];
  const bare=defaultMembers(source).filter(([name])=>!keywords.includes(name)&&!types.includes(name)&&!names.includes(name)&&!Object.hasOwn(alias,name));
  return [...keywords.map(name=>({name,kind:'Keyword'})),...types.map(name=>({name,kind:'TypeParameter'})),...names.map(name=>({name,kind:'Module'})),...bare.map(([name,mod])=>({name,kind:mod==='systcm'&&fixedTypes.includes(name)?'TypeParameter':'Function',doc:docs[mod+'.'+name]}))];
 }
@@ -51,8 +52,8 @@ function activate(context){
   vscode.commands.registerCommand('lumino.runFile',async ()=>{
    if(!vscode.workspace.isTrusted){vscode.window.showWarningMessage('Trust this workspace before running Lumino.');return;}
    const doc=vscode.window.activeTextEditor?.document;
-   if(!doc||doc.languageId!=='lumino'||doc.uri.scheme!=='file'||path.extname(doc.uri.fsPath).toLowerCase()!=='.lmno'){
-    vscode.window.showErrorMessage('Open a saved .lmno file to run Lumino.');return;
+   if(!doc||!['lumino','lumino-assembly'].includes(doc.languageId)||doc.uri.scheme!=='file'||!['.lmno','.lasm'].includes(path.extname(doc.uri.fsPath).toLowerCase())){
+    vscode.window.showErrorMessage('Open a saved .lmno or .lasm file to run Lumino.');return;
    }
    try{
     if(doc.isDirty&&!await doc.save())return;
@@ -68,8 +69,8 @@ function activate(context){
    return simpleCandidates(doc.getText(),prefix).map(x=>{
     const item=new vscode.CompletionItem(x.name,vscode.CompletionItemKind[x.kind]);
     if(x.doc)item.detail=x.doc;
-    if(x.name==='#default#'){
-     const partial=prefix.match(/#\w*$/)?.[0]||'';
+    if(x.name==='#default#'||x.name==='.'){
+     const partial=prefix.match(/#\w*$|\.$/)?.[0]||'';
      item.range=new vscode.Range(pos.line,pos.character-partial.length,pos.line,pos.character);
     }
     return item;

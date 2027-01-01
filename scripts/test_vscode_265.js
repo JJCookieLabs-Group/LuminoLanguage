@@ -49,10 +49,18 @@ check(!has('addm //OS,filemgr// as #default#','', 'mkdir'),'duplicate known expo
 for(const partial of ['', '#', '#d', '#defa']){
  const pre='addm //Console,systcm// as '+partial;
  const result=provider.provideCompletionItems({getText:()=>pre,lineAt:()=>({text:pre})},{line:0,character:pre.length});
- check(result.length===1&&result[0].label==='#default#','contextual import completion');
- const r=result[0].range;
- check(pre.slice(0,r.start.character)+result[0].label+pre.slice(r.end.character)==='addm //Console,systcm// as #default#','correct #default# replacement');
+ const old=result.find(x=>x.label==='#default#');
+ check(!!old&&result.some(x=>x.label==='.'),'contextual import completion');
+ const r=old.range;
+ check(pre.slice(0,r.start.character)+old.label+pre.slice(r.end.character)==='addm //Console,systcm// as #default#','correct #default# replacement');
 }
+const dotImport='addm //Console,math// as .';
+check(has(dotImport,'.','init','Function'),'dot init');
+check(has(dotImport,'.','println','Function'),'dot println');
+check(has(dotImport,'.','sqrt','Function'),'dot sqrt');
+check(!has(dotImport,'','sqrt'),'no bare dot export');
+check(has(dotImport,'math.','sqrt','Function'),'qualified remains');
+check(!has('^'+dotImport+'^','.','sqrt'),'comment not dot import');
 check(triggers.includes('#'),'hash completion trigger');
 check(!has('','var x=','#default#'),'only offered after addm as');
 check(!has('','systcm.','println'),'no bogus qualified member');

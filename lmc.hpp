@@ -140,7 +140,7 @@ inline void validate(const P& p,int initial=0,int result=0,unsigned depth=0){
             else{require(i.count==1);blocks(2);expr(i.blocks[0]);sub(i.blocks[1],1,0);}break;
         case O::Define:hasblocks=true;require(i.blocks.size()<=(i.fn->cls?1u:0u));for(auto& b:i.blocks)expr(b);break;
         case O::Import:case O::Enum:case O::Nop:break;
-        case O::ImportDefault:require(!i.t.empty()&&i.t==i.u&&(isalpha((unsigned char)i.t[0])||i.t[0]=='_')&&all_of(i.t.begin(),i.t.end(),[](unsigned char c){return isalnum(c)||c=='_';}));break;
+        case O::ImportDefault:require(!i.t.empty()&&(i.t==i.u||i.u=="."+i.t)&&(isalpha((unsigned char)i.t[0])||i.t[0]=='_')&&all_of(i.t.begin(),i.t.end(),[](unsigned char c){return isalnum(c)||c=='_';}));break;
         case O::LoadMembers:require(i.sources.empty()||i.sources.size()==i.names.size());break;
         case O::IfBlock:case O::Switch:hasblocks=true;require(!i.blocks.empty()&&i.blocks.size()%2==0);
             for(size_t j=0;j<i.blocks.size();j+=2){if(i.blocks[j])expr(i.blocks[j]);else require(j+2==i.blocks.size());sub(i.blocks[j+1]);}

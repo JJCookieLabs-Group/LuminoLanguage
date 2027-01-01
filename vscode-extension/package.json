@@ -135,7 +135,7 @@
         "title": "Run Lumino File",
         "category": "Lumino",
         "icon": "$(play)",
-        "enablement": "isWorkspaceTrusted && editorLangId == lumino && resourceScheme == file"
+        "enablement": "isWorkspaceTrusted && (editorLangId == lumino || editorLangId == lumino-assembly) && resourceScheme == file"
       },
       {
         "command": "lumino.installWindowsFileIcons",
@@ -148,7 +148,7 @@
       "editor/title": [
         {
           "command": "lumino.runFile",
-          "when": "resourceLangId == lumino && resourceScheme == file && isWorkspaceTrusted",
+          "when": "(resourceLangId == lumino || resourceLangId == lumino-assembly) && resourceScheme == file && isWorkspaceTrusted",
           "group": "navigation@1"
         }
       ]
@@ -165,7 +165,8 @@
     "onDebugResolve:lumino",
     "onDebug:lumino",
     "onCommand:lumino.runFile",
-    "onCommand:lumino.installWindowsFileIcons"
+    "onCommand:lumino.installWindowsFileIcons",
+    "onLanguage:lumino-assembly"
   ],
   "keywords": [
     "lumino",

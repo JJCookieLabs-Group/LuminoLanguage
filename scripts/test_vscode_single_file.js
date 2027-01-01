@@ -77,6 +77,10 @@ console.log('Thin VS Code language/debugger manifest and repository-only standal
   v.workspace.isTrusted=true;doc.isDirty=true;doc.save=async()=>false;await handler();assert.equal(shows,2);
   doc.isDirty=false;doc.uri.scheme='untitled';await handler();assert.equal(shows,2);assert.match(messages.pop(),/saved/);
   doc.uri.scheme='file';doc.languageId='plaintext';await handler();assert.equal(shows,2);assert.match(messages.pop(),/saved/);
+  const lasm=path.join(tmp,"a & b 中文.lasm");fs.writeFileSync(lasm,'CONST 42\nCALL println 1\nHALT\n');
+  doc.uri.fsPath=lasm;doc.languageId='lumino-assembly';await handler();
+  assert.equal(shows,3);assert.deepEqual(terminals[2],S.options('Run '+path.basename(lasm),configured,[lasm],tmp));
+
   // Real shell execution, with Unicode and metacharacters, stdin, exit status.
   const probe=path.join(tmp,'probe.js');
   fs.writeFileSync(probe,'const fs=require("fs");if(!fs.existsSync(process.argv[2]))process.exit(8);const b=Buffer.alloc(1);if(fs.readSync(0,b,0,1,null)!==1||b[0]!==88)process.exit(9);console.log("RUN_PROBE_OK");process.exit(7)');

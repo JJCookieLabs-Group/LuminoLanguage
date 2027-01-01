@@ -71,11 +71,11 @@
     },
     {
       "name": "keyword.control.import.default.lum",
-      "match": "#default#"
+      "match": "#default#|(?<=\\bas\\s)\\.(?!\\w)"
     },
     {
       "name": "entity.name.namespace.lum",
-      "match": "//\\s*[A-Za-z_]\\w*(?:\\s*:\\s*[A-Za-z_]\\w*)?(?:\\s*,\\s*[A-Za-z_]\\w*(?:\\s*:\\s*[A-Za-z_]\\w*)?)*\\s*//|#[A-Za-z_]\\w*#|#\\[\\s*[A-Za-z_]\\w*(?:\\s*,\\s*[A-Za-z_]\\w*)*\\s*\\]#"
+      "match": "//\\s*[A-Za-z_]\\w*(?:\\s*:\\s*[A-Za-z_]\\w*)?(?:\\s*,\\s*[A-Za-z_]\\w*(?:\\s*:\\s*[A-Za-z_]\\w*)?)*\\s*//|#[A-Za-z_]\\w*#|#\\[\\s*(?:[A-Za-z_]\\w*|\\.)(?:\\s*,\\s*(?:[A-Za-z_]\\w*|\\.))*\\s*\\]#"
     },
     {
       "name": "storage.type.declaration.lum",

@@ -83,7 +83,7 @@ public:
         else if((c=='/'&&peek(1)=='/')||(c=='#'&&peek(1)=='[')){
             bool group=c=='#';get();get();int a=group?']':'/',b=group?'#':'/';
             while(peek()>=0&&(peek()!=a||peek(1)!=b)){
-                if(!is_ident(peek())&&!isspace(static_cast<unsigned char>(peek()))&&peek()!=','&&(group||peek()!=':'))
+                if(!is_ident(peek())&&!isspace(static_cast<unsigned char>(peek()))&&peek()!=','&&(group?peek()!='.':peek()!=':'))
                     throw Error(syntax_location("invalid module list character",line,column,1));
                 get();
             }

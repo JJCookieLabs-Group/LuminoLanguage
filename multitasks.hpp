@@ -170,7 +170,8 @@ struct Snapshot {
     struct NativeMember {string name,module;};
     vector<Module> modules;
     vector<NativeMember> native_members;
-    vector<string> pending_defaults;
+    vector<string> pending_defaults,dot_modules;
+    bool dot_ready=false;
     vector<Function> functions;
     map<string,Binding> data;
     A args;

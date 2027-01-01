@@ -28,13 +28,13 @@ def validate(out):
         assert not any(x.attrib.get('Id')=='Microsoft.VisualStudio.Code.PreRelease' and x.attrib.get('Value','').lower()=='true' for x in ET.fromstring(z.read('extension.vsixmanifest')).iter())
         assert re.fullmatch(r'\d+\.\d+\.\d+',meta['version'])
         assert meta.get('main')=='./extension.js' and meta.get('preview') is False
-        assert set(meta['activationEvents'])=={'onLanguage:lumino','onDebugResolve:lumino','onDebug:lumino','onCommand:lumino.runFile','onCommand:lumino.installWindowsFileIcons'}
+        assert set(meta['activationEvents'])=={'onLanguage:lumino','onLanguage:lumino-assembly','onDebugResolve:lumino','onDebug:lumino','onCommand:lumino.runFile','onCommand:lumino.installWindowsFileIcons'}
         assert 'luminoRuntimeVersion' not in meta
         c=meta['contributes']
         assert set(c)=={'languages','grammars','configuration','breakpoints','debuggers','iconThemes','commands','menus'}
-        assert c['commands']==[{'command':'lumino.runFile','title':'Run Lumino File','category':'Lumino','icon':'$(play)','enablement':'isWorkspaceTrusted && editorLangId == lumino && resourceScheme == file'},
+        assert c['commands']==[{'command':'lumino.runFile','title':'Run Lumino File','category':'Lumino','icon':'$(play)','enablement':'isWorkspaceTrusted && (editorLangId == lumino || editorLangId == lumino-assembly) && resourceScheme == file'},
                               {'command':'lumino.installWindowsFileIcons','title':'Install Windows File Icons','category':'Lumino','enablement':'isWindows && isWorkspaceTrusted'}]
-        assert c['menus']['editor/title']==[{'command':'lumino.runFile','when':'resourceLangId == lumino && resourceScheme == file && isWorkspaceTrusted','group':'navigation@1'}]
+        assert c['menus']['editor/title']==[{'command':'lumino.runFile','when':'(resourceLangId == lumino || resourceLangId == lumino-assembly) && resourceScheme == file && isWorkspaceTrusted','group':'navigation@1'}]
         assert len(c['languages'])==2
         assert c['languages'][0]['extensions']==['.lmno']
         assert c['languages'][1]['extensions']==['.lasm']

@@ -111,6 +111,21 @@ cprint(pi, "\n")
 
 `addm //Console,math// as #default#` keeps the original module names. Symbols become available in the lexical scope after each module is initialized (for example `#[Console,math]#.init()`); an already initialized module exports immediately. Native public identifier exports and source-module public functions, classes, enums, constants and initialized variables are bound without their namespace. Imported symbols are not re-exported by wildcard imports. Public pkgExtension methods with unique ordinary identifier names are callable directly after wildcard import; methods with spaces, Unicode or reserved spellings still use the qualified method or a quoted selective import with an alias. Private names, implicit builtin constructors, imported module namespaces and the synthetic `init()` lifecycle member are excluded. Name collisions with existing lexical bindings, another module, or the retained namespace raise an ImportError before any member of that module is bound. For example, `addm //time// as #default#` conflicts with the retained `time` namespace; use a qualified or selective import instead. Re-importing the same unchanged exports is idempotent.
 
+### Dot namespace (2.6.5 experimental)
+
+```lumino
+addm //Console,math// as .
+.init()
+.println(.sqrt(81))
+```
+
+`as .` imports the named modules into a separate lexical default namespace, retains the ordinary module names, and does not inject bare names. `.init()` initializes all registered default modules in import order. `#[time,.]#.init()` mixes ordinary and default initialization. Adding another default module requires calling `.init()` again; duplicate public names between modules raise an ImportError, even if they have not been called. Private and re-exported names are excluded as for `#default#`. Local functions and variables may share names with dot members. Qualified calls and the previous `#default#` syntax continue to work. In a source using dot syntax, a dot at the beginning of a new line starts a new expression; keep an ordinary member chain on one line. Use a semicolon between adjacent expressions on the same line.
+
+### Lumino Assembly (.lasm)
+
+`lumino program.lasm` assembles and executes in memory. Canonical code runs through LVM as validated LMC2; experimental legacy backward-jump and local assembly operations use the separate LASM stack engine when they cannot be lowered, with no retry after execution starts. `lumino --compile program.lasm -o program.lmc` produces only canonical LMC2, so unsupported legacy opcodes are a compile error. `lumino check program.lasm` validates the input.
+
+
 This is eager rather than lazy: `from #module# use {...}` remains the lazy single-expression mechanism, and `addm` still binds the module itself. Syntax-specific module operations (such as `lumlan.defin`, `lumlan.cscan`, and string methods on `smanip`) continue to use their existing syntax.
 
 ### File and OS examples
