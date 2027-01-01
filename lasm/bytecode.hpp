@@ -4,18 +4,70 @@
 #include <cstring>
 #include <iomanip>
 #include <optional>
+#include <string_view>
+
+using Bytes = std::vector<unsigned char>;
+// Canonical LMC2 signed magnitude, matching the runtime's 32768-byte BigInt bound.
+inline constexpr size_t BIG_LITERAL_MAX_BYTES=32768;
+struct BigLiteral {
+    bool negative=false;
+    Bytes magnitude;
+};
+inline std::optional<BigLiteral> wide_decimal(std::string_view digits) {
+    bool negative=!digits.empty()&&digits.front()=='-';
+    if(!digits.empty()&&(digits.front()=='+'||digits.front()=='-'))digits.remove_prefix(1);
+    if(digits.empty()||!std::all_of(digits.begin(),digits.end(),[](char c){return c>='0'&&c<='9';}))return {};
+    auto first=digits.find_first_not_of('0');
+    if(first==std::string_view::npos)return {};
+    digits.remove_prefix(first);
+    const std::string_view limit=negative?"9223372036854775808":"9223372036854775807";
+    if(digits.size()<limit.size()||(digits.size()==limit.size()&&digits<=limit))return {};
+    // 262144 bits can contain at most 78914 decimal digits.
+    if(digits.size()>78914)throw std::runtime_error("LASM integer literal exceeds LMC2 BigInt limit");
+    std::vector<uint32_t> words;
+    for(size_t pos=0;pos<digits.size();){
+        uint32_t chunk=0,multiplier=1;
+        size_t end=std::min(pos+9,digits.size());
+        for(;pos<end;++pos){chunk=chunk*10+uint32_t(digits[pos]-'0');multiplier*=10;}
+        uint64_t carry=chunk;
+        for(auto& word:words){auto n=uint64_t(word)*multiplier+carry;word=uint32_t(n);carry=n>>32;}
+        if(carry)words.push_back(uint32_t(carry));
+        if(words.size()>BIG_LITERAL_MAX_BYTES/4)throw std::runtime_error("LASM integer literal exceeds LMC2 BigInt limit");
+    }
+    BigLiteral result{negative,{}};
+    result.magnitude.reserve(words.size()*4);
+    for(auto word:words)for(unsigned b=0;b<4;++b)result.magnitude.push_back(uint8_t(word>>(8*b)));
+    while(!result.magnitude.empty()&&result.magnitude.back()==0)result.magnitude.pop_back();
+    return result;
+}
+inline std::string decimal_text(const BigLiteral& value) {
+    std::vector<uint32_t> words((value.magnitude.size()+3)/4);
+    for(size_t i=0;i<value.magnitude.size();++i)words[i/4]|=uint32_t(value.magnitude[i])<<(8*(i%4));
+    std::vector<uint32_t> chunks;
+    while(!words.empty()){
+        uint64_t remainder=0;
+        for(size_t i=words.size();i>0;--i){auto n=(remainder<<32)|words[i-1];words[i-1]=uint32_t(n/1000000000);remainder=n%1000000000;}
+        chunks.push_back(uint32_t(remainder));
+        while(!words.empty()&&words.back()==0)words.pop_back();
+    }
+    if(chunks.empty())return "0";
+    std::ostringstream out;
+    if(value.negative)out<<'-';
+    out<<chunks.back();
+    for(size_t i=chunks.size()-1;i>0;--i)out<<std::setfill('0')<<std::setw(9)<<chunks[i-1];
+    return out.str();
+}
 
 // Format LMCX v1, not official LMC2. All sizes and addresses use little endian.
 struct Instruction {
     Opcode op;
     Value value;
-    std::optional<uint64_t> wide_literal; // native LMC2 uint64 literals beyond int64
+    std::optional<BigLiteral> wide_literal; // native LMC2 signed integers beyond int64
     std::string text;
     uint32_t count=0,target=0;
     std::vector<std::string> names;
     std::vector<std::pair<Value,uint32_t>> cases;
 };
-using Bytes = std::vector<unsigned char>;
 using Program = std::vector<Instruction>;
 inline constexpr uint32_t LIMIT=1000000;
 
@@ -62,7 +114,8 @@ inline Bytes encode(const Program& program){
     if(program.size()>LIMIT)throw std::runtime_error("Too many instructions");
     Writer w;for(unsigned char c:std::string("LMCX"))w.byte(c);w.byte(1);w.u32(static_cast<uint32_t>(program.size()));
     for(const auto& i:program){
-        if(i.op==Opcode::ImportDefault||i.wide_literal||(i.op==Opcode::Declare&&!i.names.empty()))
+        if(i.wide_literal)throw std::runtime_error("LASM BigInt requires canonical LMC2; legacy LMCX supports signed 64-bit literals only");
+        if(i.op==Opcode::ImportDefault||(i.op==Opcode::Declare&&!i.names.empty()))
             throw std::runtime_error("2.6.5 native instructions require --compile (LMC2), then Lumino 2.6.5");
         w.byte(static_cast<uint8_t>(i.op));
         switch(info(i.op).form){

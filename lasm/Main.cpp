@@ -106,14 +106,11 @@ Program parser(istream& source) {
             case Form::None:expect(1);break;
             case Form::Constant:{
                 expect(2);
-                // Keep the original signed-int literal behavior. Carry unsigned 64-bit
-                // values above INT64_MAX losslessly in native LMC2, not legacy LMCX.
-                auto digits=t[1];if(!digits.empty()&&digits.front()=='+')digits.erase(0,1);
-                if(!digits.empty()&&all_of(digits.begin(),digits.end(),[](char c){return c>='0'&&c<='9';})){
-                    auto n=stoull(digits);
-                    if(n>uint64_t(INT64_MAX)){i.wide_literal=n;break;}
-                }
-                i.value=literal(t[1]);break;}
+                // Keep signed int64 constants compact; larger signed decimal constants
+                // use the same magnitude encoding as native Lumino LMC2.
+                i.wide_literal=wide_decimal(t[1]);
+                if(!i.wide_literal)i.value=literal(t[1]);
+                break;}
             case Form::Text:
                 if(op==Opcode::Store&&t.size()==3&&t[1]=="TOP")i.text=t[2];
                 else if(op==Opcode::ImportDefault&&t.size()==3&&t[2]=="."){i.text=t[1];i.names={"."};}

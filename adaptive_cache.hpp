@@ -8,7 +8,7 @@
 #include <sys/stat.h>
 #endif
 namespace adaptive_cache {
-inline constexpr string_view epoch="lumino-2.6.5-alpha14-lmc2-cache1";
+inline constexpr string_view epoch="lumino-2.6.5-alpha15-lmc2-cache1";
 inline optional<fs::path> environment_path(const char* name){
 #ifdef _WIN32
     wstring key(name,name+strlen(name));DWORD n=GetEnvironmentVariableW(key.c_str(),nullptr,0);

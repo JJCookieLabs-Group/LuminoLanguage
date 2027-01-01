@@ -18,7 +18,7 @@ struct Ins {
     uint32_t count=0,target=0,line=0;
     bool constant=false,site=false;
     Value value;
-    std::optional<uint64_t> wide_literal;
+    std::optional<BigLiteral> wide_literal;
     vector<string> names,sources;
     vector<Code> blocks;
     unsigned kind=1;
@@ -55,10 +55,10 @@ struct Encoder {
     size_t constant(const Ins& i){
         Out c;const auto& v=i.value;
         if(i.wide_literal){
-            // Canonical BigInt tag, positive sign, little-endian magnitude.
-            auto n=*i.wide_literal;check(n>0,"invalid wide literal");
-            Bytes bytes;while(n){bytes.push_back(uint8_t(n));n>>=8;}
-            c.byte(6);c.byte(0);c.var(bytes.size());c.raw(bytes);
+            // Canonical BigInt tag, sign and little-endian magnitude.
+            const auto& n=*i.wide_literal;const auto& bytes=n.magnitude;
+            check(!bytes.empty()&&bytes.back()!=0&&bytes.size()<=BIG_LITERAL_MAX_BYTES,"invalid bigint magnitude");
+            c.byte(6);c.byte(n.negative);c.var(bytes.size());c.raw(bytes);
         }else switch(v.data.index()){
             case 0:c.byte(1);break;
             case 1:{c.byte(5);auto x=v.integer();c.var((uint64_t(x)<<1)^(0u-uint64_t(x<0)));break;}
@@ -95,7 +95,7 @@ struct Encoder {
         Out file;file.raw(string("LMC\0LVM\n",8));file.u32(2);file.u32(0);file.u32(uint32_t(payload.code.size()));file.u32(crc(payload.code));file.raw(payload.code);return file.code;
     }
 };
-struct PoolConstant {Value value;std::optional<uint64_t> wide;};
+struct PoolConstant {Value value;std::optional<BigLiteral> wide;};
 struct Decoder {
     In r;
     vector<string> strings{""};
@@ -111,11 +111,11 @@ struct Decoder {
             case 3:return {Value(false),{}};
             case 4:return {Value(true),{}};
             case 5:{auto n=r.var();return {Value((n&1)?-int64_t(n>>1)-1:int64_t(n>>1)),{}};}
-            case 6:{auto sign=r.byte();auto len=r.bound(32768);
-                check(sign==0&&len>0&&len<=8,"BigInt outside supported unsigned 64-bit range");
-                uint64_t n=0;uint8_t last=0;
-                for(size_t j=0;j<len;j++){last=r.byte();n|=uint64_t(last)<<(8*j);}
-                check(last!=0,"invalid bigint magnitude");return {Value(),n};}
+            case 6:{auto sign=r.byte();auto len=r.bound(BIG_LITERAL_MAX_BYTES);
+                check(sign<=1&&len>0&&len<=r.remaining(),"invalid bigint magnitude");
+                BigLiteral n{sign!=0,{}};n.magnitude.reserve(len);
+                for(size_t j=0;j<len;j++)n.magnitude.push_back(r.byte());
+                check(n.magnitude.back()!=0,"invalid bigint magnitude");return {Value(),std::move(n)};}
             case 7:{auto bits=r.u64();double d;std::memcpy(&d,&bits,8);return {Value(d),{}};}
             case 8:return {Value(text()),{}};
             default:throw std::runtime_error("LMC2: unsupported constant (BigInt/UNSET)");
@@ -298,7 +298,7 @@ inline void check_executable(const Code& p){
 inline int execute(const Code& p){validate(p);check_executable(p);try{Machine m;m.run(p);return 0;}catch(Exit e){return e.code;}}
 inline void disassemble(const Code& p,string indent=""){
     for(size_t j=0;j<p.size();++j){auto& i=p[j];std::cout<<indent<<j<<" "<<info(i.op).name;
-        if(i.constant){std::cout<<" ";if(i.wide_literal)std::cout<<*i.wide_literal;else std::cout<<(i.value.data.index()==4?("\""+i.value.text()+"\""):i.value.str());}
+        if(i.constant){std::cout<<" ";if(i.wide_literal)std::cout<<decimal_text(*i.wide_literal);else std::cout<<(i.value.data.index()==4?("\""+i.value.text()+"\""):i.value.str());}
         if(!i.t.empty())std::cout<<" "<<i.t;
         if(!i.u.empty())std::cout<<" "<<i.u;
         if(i.op==Opcode::Declare)for(auto& name:i.names)std::cout<<" "<<name;

@@ -123,7 +123,7 @@ addm //Console,math// as .
 
 ### Lumino Assembly (.lasm)
 
-`lumino program.lasm` assembles and executes in memory. Canonical code runs through LVM as validated LMC2; experimental legacy backward-jump and local assembly operations use the separate LASM stack engine when they cannot be lowered, with no retry after execution starts. `lumino --compile program.lasm -o program.lmc` produces only canonical LMC2, so unsupported legacy opcodes are a compile error. `lumino check program.lasm` validates the input.
+`lumino program.lasm` assembles and executes in memory. Canonical code runs through LVM as validated LMC2; experimental legacy backward-jump and local assembly operations use the separate LASM stack engine when they cannot be lowered, with no retry after execution starts. `lumino --compile program.lasm -o program.lmc` produces only canonical LMC2, so unsupported legacy opcodes are a compile error. `lumino check program.lasm` validates the input. Canonical decimal `CONST` supports signed BigInt up to the LMC2 magnitude limit of 32768 bytes; the separate legacy LMCX stack engine intentionally rejects literals outside signed int64, instead of truncating them.
 
 
 This is eager rather than lazy: `from #module# use {...}` remains the lazy single-expression mechanism, and `addm` still binds the module itself. Syntax-specific module operations (such as `lumlan.defin`, `lumlan.cscan`, and string methods on `smanip`) continue to use their existing syntax.

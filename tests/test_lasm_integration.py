@@ -1,5 +1,6 @@
 """CLI LASM execution: native canonical LMC2 and explicitly limited LMCX fallback."""
-import os, subprocess, sys, tempfile, pathlib, struct, zlib
+import os, subprocess, sys, tempfile, pathlib, struct, zlib, random
+if hasattr(sys, "set_int_max_str_digits"): sys.set_int_max_str_digits(0)
 exe=pathlib.Path(sys.argv[1]).resolve()
 checks=0
 def run(args, expected=None, error=None, mode=('1','1')):
@@ -60,6 +61,49 @@ HALT
             run([src],expected,mode=mode)
             run(['run',src],expected,mode=mode)
             run([compiled],expected,mode=mode)
+    # Signed literals beyond int64, exact boundary values, and arithmetic whose result
+    # crosses 64 bits; compare actual native LVM output against Python's integer oracle.
+    rng=random.Random(265015)
+    ints=[0,1,-1,2**63-1,-2**63,2**63,-2**63-1,2**64-1,2**64,-2**64,2**1024,-(2**1024)]
+    pairs=[(rng.getrandbits(rng.choice((64,65,128,512,1024)))*rng.choice((-1,1)),
+            rng.getrandbits(rng.choice((64,65,128,512,1024)))*rng.choice((-1,1))) for _ in range(150)]
+    lines=['IMPORT_DEFAULT Console .','CALL .init 0']
+    wanted=[]
+    for number in ints:
+        lines.extend([f'CONST {number}','CALL .println 1']);wanted.append(str(number))
+    for raw,number in [('+0009223372036854775808',2**63),('-0009223372036854775809',-2**63-1),('-000',0),('+000',0)]:
+        lines.extend(['CONST '+raw,'CALL .println 1']);wanted.append(str(number))
+    for a,b in pairs:
+        lines.extend([f'CONST {a}',f'CONST {b}','BINARY +','CALL .println 1']);wanted.append(str(a+b))
+    lines.append('HALT')
+    bigint=p/'bigint.lasm'
+    bigint.write_text('\n'.join(lines)+'\n')
+    expected='\n'.join(wanted)+'\n'
+    run(['check',bigint],'LASM verified\n')
+    run(['--compile',bigint])
+    run(['--verify',bigint.with_suffix('.lmc')])
+    for mode in [('0','0'),('1','0'),('1','1')]:
+        run([bigint],expected,mode=mode)
+        run([bigint.with_suffix('.lmc')],expected,mode=mode)
+    # The full documented native LMC2 magnitude bound is accepted, but a value one bit
+    # outside it is rejected before emitting bytecode. No silent truncation.
+    greatest=(1<<(32768*8))-1
+    bound=p/'bound.lasm'
+    bound.write_text(f'CONST {greatest}\nCALL println 1\nCONST {-greatest}\nCALL println 1\nHALT\n')
+    run(['--compile',bound])
+    run(['--verify',bound.with_suffix('.lmc')])
+    for mode in [('0','0'),('1','0'),('1','1')]:
+        run([bound],f'{greatest}\n{-greatest}\n',mode=mode)
+        run([bound.with_suffix('.lmc')],f'{greatest}\n{-greatest}\n',mode=mode)
+    too_wide=p/'too-wide.lasm'
+    for number in [1<<(32768*8),-(1<<(32768*8))]:
+        too_wide.write_text(f'CONST {number}\nCALL println 1\nHALT\n')
+        run([too_wide],error='LASM integer literal exceeds LMC2 BigInt limit')
+        run(['--compile',too_wide],error='LASM integer literal exceeds LMC2 BigInt limit')
+    # The old LMCX stack engine does not accept a BigInt mixed with legacy-only operations.
+    mixed=p/'legacy-bigint.lasm'
+    mixed.write_text('CONST 18446744073709551616\nPOP\nloop:\nCONST FALSE\nJUMP_TRUE loop\nPOP\nHALT\n')
+    run([mixed],error='LASM BigInt requires canonical LMC2')
     loop=p/'loop.lasm'
     loop.write_text('CONST 3\nSTORE I\nPOP\nloop:\n LOAD I\n CALL println 1\n CONST 1\n COMPOUND_NAME I -\n LOAD I\n JUMP_TRUE loop\n POP\n HALT\n')
     run([loop],'3\n2\n1\n')
