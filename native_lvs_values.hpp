@@ -51,8 +51,13 @@ template<class T> shared_ptr<T> gc_track_value(shared_ptr<T> v){
     default:break;
     }}return v;
 }
+template<class T,class... Args> shared_ptr<T> profiled_make_value(Args&&... args){
+    auto result=make_shared<T>(std::forward<Args>(args)...);
+    adaptive_counts::allocation(static_cast<unsigned>(result->type_id),sizeof(T));
+    return result;
+}
 template<class T,class... Args> shared_ptr<T> gc_make(Args&&... args){
-    return gc_track_value(make_shared<T>(std::forward<Args>(args)...));
+    return gc_track_value(profiled_make_value<T>(std::forward<Args>(args)...));
 }
 template<class T,LVSId ID> struct LVSObject:Value {
     LVSObject():Value(ID){}
@@ -110,8 +115,8 @@ public:
     }
     V clone() const override{
         // SSO-sized strings are cheaper to copy than to allocate a backing.
-        if(!frozen_&&s_.size()<256)return make_shared<LVSString>(s_);
-        return make_shared<LVSString>(snapshot_payload());
+        if(!frozen_&&s_.size()<256)return profiled_make_value<LVSString>(s_);
+        return profiled_make_value<LVSString>(snapshot_payload());
     }
     string label() const override {return sread();}
 };
@@ -591,8 +596,8 @@ struct LVSCompactBytes final:LVSBytes {
         return a_;
     }
     V clone() const override {
-        if(packed){multitasks_impl::memory_preflight(data.size());return make_shared<LVSCompactBytes>(data);}
-        auto result=make_shared<LVSBytes>();result->a_=a_;return result;
+        if(packed){multitasks_impl::memory_preflight(data.size());return profiled_make_value<LVSCompactBytes>(data);}
+        auto result=profiled_make_value<LVSBytes>();result->a_=a_;return result;
     }
 };
 inline const vector<unsigned char>* clvs_native_bytes(const V& v){
@@ -602,7 +607,7 @@ inline const vector<unsigned char>* clvs_native_bytes(const V& v){
 }
 inline V packed_bytes(vector<unsigned char> data){
     multitasks_impl::memory_preflight(data.size());
-    return make_shared<LVSCompactBytes>(std::move(data));
+    return profiled_make_value<LVSCompactBytes>(std::move(data));
 }
 
 struct LVSDict:LVSObject<LVSDict,LVSId::Dict> {
@@ -891,42 +896,42 @@ struct LVSWebElement:LVSObject<LVSWebElement,LVSId::WebElement> {
     string label() const override {return s_;}
 };
 inline V val(string k="void"){
-    if(k=="void")return make_shared<LVSVoid>();
-    if(k=="int")return make_shared<LVSSmallInt>();
-    if(k=="float")return make_shared<LVSFloat>();
-    if(k=="string")return make_shared<LVSString>();
-    if(k=="bool")return make_shared<LVSBool>();
+    if(k=="void")return profiled_make_value<LVSVoid>();
+    if(k=="int")return profiled_make_value<LVSSmallInt>();
+    if(k=="float")return profiled_make_value<LVSFloat>();
+    if(k=="string")return profiled_make_value<LVSString>();
+    if(k=="bool")return profiled_make_value<LVSBool>();
     if(k=="lst")return gc_make<LVSList>();
     if(k=="tuple")return gc_make<LVSFixedTuple>();
     if(k=="set")return gc_make<LVSCompactIntSet>();
-    if(k=="bytes")return make_shared<LVSBytes>();
+    if(k=="bytes")return profiled_make_value<LVSBytes>();
     if(k=="dct")return gc_make<LVSCompactIntDict>();
-    if(k=="complex")return make_shared<LVSComplex>();
-    if(k=="native")return make_shared<LVSNative>();
+    if(k=="complex")return profiled_make_value<LVSComplex>();
+    if(k=="native")return profiled_make_value<LVSNative>();
     if(k=="function")return gc_make<LVSFunction>();
     if(k=="class")return gc_make<LVSClass>();
     if(k=="instance")return gc_make<LVSInstance>();
     if(k=="module")return gc_make<LVSModule>();
     if(k=="enum")return gc_make<LVSEnum>();
-    if(k=="enumval")return make_shared<LVSEnumValue>();
-    if(k=="unset")return make_shared<LVSUnset>();
+    if(k=="enumval")return profiled_make_value<LVSEnumValue>();
+    if(k=="unset")return profiled_make_value<LVSUnset>();
     if(k=="named")return gc_make<LVSNamed>();
     if(k=="smanip_view")return gc_make<LVSStringView>();
     if(k=="web_callback")return gc_make<LVSWebCallback>();
     if(k=="web_element")return gc_make<LVSWebElement>();
     throw Error("unknown LVS type "+k);
 }
-inline V integer_small(int64_t i){auto v=make_shared<LVSSmallInt>();v->value_=i;return v;}
+inline V integer_small(int64_t i){auto v=profiled_make_value<LVSSmallInt>();v->value_=i;return v;}
 inline V integer(cpp_int i){
     if(i>=INT64_MIN&&i<=INT64_MAX)return integer_small(i.convert_to<int64_t>());
-    auto v=make_shared<LVSBigInt>();v->value_=std::move(i);return v;
+    auto v=profiled_make_value<LVSBigInt>();v->value_=std::move(i);return v;
 }
-inline V num(double d){auto v=make_shared<LVSFloat>();v->d_=d;return v;}
-inline V make_lumino_bool(bool b){auto v=make_shared<LVSBool>();v->b_=b;return v;}
-inline V text(string s){multitasks_impl::memory_preflight(s.size());return make_shared<LVSString>(std::move(s));}
+inline V num(double d){auto v=profiled_make_value<LVSFloat>();v->d_=d;return v;}
+inline V make_lumino_bool(bool b){auto v=profiled_make_value<LVSBool>();v->b_=b;return v;}
+inline V text(string s){multitasks_impl::memory_preflight(s.size());return profiled_make_value<LVSString>(std::move(s));}
 inline V arr(A a={},string k="lst"){if(k=="tuple")return gc_make<LVSFixedTuple>(std::move(a));auto v=val(k);v->a()=std::move(a);return v;}
-inline V native(LVSNativeFn f){auto v=make_shared<LVSNative>();v->fn_=std::move(f);return v;}
-inline V enum_value(string s,uint64_t i){auto v=make_shared<LVSEnumValue>();v->s_=std::move(s);v->value_=i;return v;}
+inline V native(LVSNativeFn f){auto v=profiled_make_value<LVSNative>();v->fn_=std::move(f);return v;}
+inline V enum_value(string s,uint64_t i){auto v=profiled_make_value<LVSEnumValue>();v->s_=std::move(s);v->value_=i;return v;}
 
 
 inline V CLVSFlatAtom::thaw() const{
@@ -939,7 +944,7 @@ inline V CLVSFlatAtom::thaw() const{
     case LVSId::Bool:return make_lumino_bool(get<bool>(payload));
     case LVSId::Complex:{auto v=val("complex");v->z()=get<complex<double>>(payload);return v;}
     case LVSId::String:
-        if(auto p=get_if<shared_ptr<const string>>(&payload))return make_shared<LVSString>(*p);
+        if(auto p=get_if<shared_ptr<const string>>(&payload))return profiled_make_value<LVSString>(*p);
         return text(get<string>(payload));
     default:throw Error("invalid frozen scalar");
     }

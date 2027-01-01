@@ -23,18 +23,28 @@
 #include "adaptive_disk.hpp"
 #include "adaptive_profile.hpp"
 #include "adaptive_lazy.hpp"
+#include "diagnostics_stack.hpp"
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #endif
 
 struct LocatedError : Error {
     int source_line;
-    LocatedError(const char* message,int at):Error(message),source_line(at){}
+    vector<diagnostics_stack::Entry> observed_stack;
+    LocatedError(const char* message,int at):Error(message),source_line(at),observed_stack(diagnostics_stack::snapshot()){}
 };
 static string runtime_error_text(const std::exception& e){
     string message=e.what();
-    if(auto located=dynamic_cast<const LocatedError*>(&e);located&&located->source_line>0)
-        message+="\n  at line "+to_string(located->source_line);
+    if(auto located=dynamic_cast<const LocatedError*>(&e);located){
+        if(located->source_line>0)message+="\n  at line "+to_string(located->source_line);
+        if(!located->observed_stack.empty()){
+            message+="\n  Stack trace (observed calls, innermost first):";
+            for(const auto& frame:located->observed_stack){
+                message+="\n    "+frame.name;
+                if(frame.call_line>0)message+=" (called at line "+to_string(frame.call_line)+")";
+            }
+        }
+    }
     return message;
 }
 static void require_arity(const A& args,size_t low,size_t high,const char* name){
@@ -607,6 +617,8 @@ S virtual_scope(V f,const A& args){
     V r=val();try{execute(def->body,s);}catch(Jump& j){if(j.k!="return"){s->cleanup();throw Error("loop target not inside this function");}r=j.v;}catch(...){s->cleanup();throw;}s->cleanup();return check(r,def->ret);
 }
 V call(V f,A a){
+    diagnostics_stack::Frame observed(diagnostics_stack::enabled&&f&&(f->type_id==LVSId::Function||f->type_id==LVSId::Class)&&f->bytecode()?string_view(f->bytecode()->name):string_view("<native>"),line);
+    try{
     task_control::poll();
     DepthGuard guard(call_depth,512,"Recursion limit exceeded");
     if(f->type_id==LVSId::Native){adaptive_profile::Trace trace("<native>");return f->fn()(std::move(a));}
@@ -652,6 +664,7 @@ V call(V f,A a){
     if(a.size()>ps.size())throw Error("too many arguments");
     for(size_t i=0;i<ps.size();i++){const auto& p=ps[i];if(i>=a.size()&&!p.fallback)throw Error("missing argument "+p.name);declare(s,p.name,dtype(p.types),i<a.size()?a[i]:execute(p.fallback,s),has(p.types,"const"),has(p.types,"tmp"));}
     V r=val();try{execute(def->body,s);}catch(Jump& j){if(j.k!="return"){s->cleanup();throw Error("loop target not inside this function");}r=j.v;}catch(...){s->cleanup();throw;}s->cleanup();return check(r,def->ret);
+    }catch(const LocatedError&){throw;}catch(const Error& e){if(diagnostics_stack::enabled)throw LocatedError(e.what(),line);throw;}
 }
 V member(V v,string n){if(v->k()=="smanip_view")return smanip_impl::bind(v->parent(),n);if(v->k()=="string"&&n=="smanip"){auto it=modules.find("smanip");if(it==modules.end()||!it->second->ready())throw Error("smanip: use addm //smanip// and smanip.init() first");auto view=val("smanip_view");view->parent()=v;return view;}if(v->k()=="string"&&smanip_impl::legacy(n))return smanip_impl::bind(v,n);if(v->k()=="web_element"){if(n=="children")return arr(v->a());return v->scope()->get(n);}if(v->k()=="module"){if(n=="init")return native([this,v](A a){if(!a.empty())throw Error("init takes no arguments");initialize(v);return val();});if(!v->ready())throw Error("module "+v->s()+" not initialized");if(v->s()=="OS"&&n=="environ")return v->scope()->get("getenviron")->fn()({});if(code_extension::name(n)){auto it=v->scope()->data.find(pkg_binding());if(it!=v->scope()->data.end())return pkg_export(it->second.v);}if(n.empty()||n[0]=='_'||(v->s()=="."&&(!ident0(n.front())||!all_of(n.begin(),n.end(),identc)))||!v->scope()->data.count(n)||(v->s()!="."&&wildcard_imported(v->scope(),n)))throw Error("unknown module member "+n);auto result=v->scope()->get(n);return pkg_is(result)?pkg_export(result):result;}if(v->k()=="instance"||v->k()=="enum"){if(v->scope()->data.count(n))return v->scope()->get(n);if(n!="type")throw Error("unknown attribute "+n);}if(v->k()=="enumval"&&n=="index")return integer(v->i());if(n=="int"){if(v->k()=="int")return v;if(v->k()=="float"&&isfinite(v->d()))return integer(cpp_int(v->d()));if(v->k()=="bool")return integer(v->b());return integer(parseint(stringval(v)));}if(n=="float")return num(v->k()=="string"?parse_float(v->sread()):real(v));if(n=="str"||n=="string")return text(show(v));if(n=="bool")return make_lumino_bool(truth(v));if(n=="type")return native([v](A a){require_arity(a,0,0,"type");return text(typenamev(v));});if(n=="len")return native([v](A a){require_arity(a,0,0,"len");if(v->type_id==LVSId::Tuple||v->type_id==LVSId::List||v->type_id==LVSId::Bytes||v->type_id==LVSId::Set||v->type_id==LVSId::Dict)return integer(clvs_collection_size(v));return integer(iterable(v).size());});if(n=="contains")return native([v](A a){require_arity(a,1,1,"contains");return make_lumino_bool(contains(v,a[0]));});if(n=="copy"||n=="deepCopy")return native([v,n](A a){require_arity(a,0,0,n.c_str());function<V(V,int)> cp=[&](V x,int d){if(d>80)throw Error("copy nesting too deep");if(clvs_native_bytes(x))return x->clone();if(n=="deepCopy"&&x->type_id==LVSId::Tuple){A items;auto view=clvs_sequence(x);items.reserve(view.size());for(const auto& item:view)items.push_back(cp(item,d+1));if(auto t=dynamic_cast<const LVSTypedTuple*>(x.get()))return static_pointer_cast<Value>(gc_make<LVSFixedTypedTuple>(t->element_type,std::move(items)));return arr(std::move(items),"tuple");}auto r=x->clone();if(n=="deepCopy"){if(r->has_sequence())for(auto&y:r->a())y=cp(y,d+1);if(r->type_id==LVSId::Dict)for(auto&p:r->dict()){p.first=cp(p.first,d+1);p.second=cp(p.second,d+1);}}return r;};return cp(v,0);});
 if(n=="find"||n=="count")return native([v,n](A a){require_arity(a,1,1,n.c_str());auto x=a[0];if(clvs_hash_enabled()&&x->type_id==LVSId::SmallInt){
@@ -1864,6 +1877,7 @@ V register_call(const V& f,const V* args,size_t count){
         for(size_t j=0;j<c.count;++j)args.push_back(read_operand(p,p->ins[j],s,locals));
         ++lvm_instructions;if(c.line)line=c.line;
         if(!fast)task_control::poll();DepthGuard guard(call_depth,512,"Recursion limit exceeded");
+        diagnostics_stack::Frame observed(f->bytecode()->name,line);
         adaptive_profile::Trace trace(f->bytecode()->name);
         if(fast){
             if(f->bytecode()->fast_inline_return)result=register_call_inline_result(f,args.data(),args.size());
@@ -1876,6 +1890,9 @@ V register_call(const V& f,const V* args,size_t count){
 }
 #include "code_extension_fast.inc"
 V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A* locals=nullptr,shared_ptr<lvm::Function> active_fn=nullptr,bool discard_result=false){
+    // Keep virtual trace records alive across the interpreter catch below.
+    unique_ptr<diagnostics_stack::VirtualFrames> virtual_trace;
+    unique_ptr<adaptive_profile::VirtualTraces> virtual_profile;
     int at=p&&!p->ins.empty()?p->ins.front().line:0;try{
     using O=lvm::Op;
     gc_maybe();
@@ -1929,6 +1946,8 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
         result=check(result,active_fn->ret);s->cleanup();
         if(frames.empty()){stack.clear();stack.push_back(std::move(result));return false;}
         auto parent=std::move(frames.back());frames.pop_back();
+        if(virtual_trace)virtual_trace->restore(frames.size());
+        if(virtual_profile)virtual_profile->restore(frames.size());
         p=std::move(parent.program);s=std::move(parent.scope);stack=std::move(parent.stack);pc=parent.pc;active_fn=std::move(parent.fn);at=parent.at;
         stack.push_back(std::move(result));return true;
     };
@@ -1943,6 +1962,11 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
             if(!tail&&frames.size()>=65535)throw Error("LVCS frame limit exceeded");
             auto child=virtual_scope(f,args);
             if(tail)s->cleanup();else frames.push_back({p,s,std::move(stack),pc,active_fn,at});
+            if(diagnostics_stack::enabled) [[unlikely]] {if(!virtual_trace)virtual_trace=make_unique<diagnostics_stack::VirtualFrames>();virtual_trace->transfer(frames.size(),def->name,line);}
+            if(adaptive_profile::current.load(memory_order_relaxed)) [[unlikely]] {
+                if(!virtual_profile)virtual_profile=make_unique<adaptive_profile::VirtualTraces>();
+                virtual_profile->transfer(frames.size(),def->name);
+            }
             p=def->virtual_body;s=std::move(child);stack.clear();pc=0;active_fn=std::move(def);at=0;
         }else stack.push_back(call(f,std::move(args)));
     };
@@ -2018,6 +2042,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
                 if(!prefer_typed_numeric_loop(f,std::span<const V>(i.count?stack.data()+stack.size()-i.count:nullptr,i.count))&&local_guard(f,seen)){
                     DepthGuard guard(call_depth,512,"Recursion limit exceeded");
                     auto base=stack.size()-i.count;++lvm_local_calls;++lvm_fast_calls;
+                    diagnostics_stack::Frame observed(f->bytecode()->name,line);
                     adaptive_profile::Trace trace(f->bytecode()->name);
                     auto result=execute_local(f,std::span<const V>(i.count?stack.data()+base:nullptr,i.count));
                     stack.resize(base);stack.push_back(std::move(result));break;
@@ -2026,6 +2051,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
             if(!lumino_debug::active()&&can_register_call(f,i.count)&&(!vm_enabled||!f->bytecode()->compact_call)){
                 DepthGuard guard(call_depth,512,"Recursion limit exceeded");
                 auto base=stack.size()-i.count;
+                diagnostics_stack::Frame observed(f->bytecode()->name,line);
                 adaptive_profile::Trace trace(f->bytecode()->name);
                 auto result=register_call(f,i.count?stack.data()+base:nullptr,i.count);
                 stack.resize(base);stack.push_back(std::move(result));
@@ -2038,6 +2064,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
                 // their existing contracts and closure owner checks remain decisive.
                 task_control::poll();DepthGuard guard(call_depth,512,"Recursion limit exceeded");
                 auto base=stack.size()-i.count;
+                diagnostics_stack::Frame observed(f->bytecode()->name,line);
                 adaptive_profile::Trace trace(f->bytecode()->name);
                 auto result=pooled_ordinary_call(f,std::span<const V>(i.count?stack.data()+base:nullptr,i.count));
                 stack.resize(base);stack.push_back(std::move(result));
@@ -2531,6 +2558,18 @@ if(!a.empty()&&(a[0]=="--compile"||a[0]=="compile")){
     auto p=src.extension()==".lasm"?lmc::decode(lumino_lasm::assemble(src,false).bytes):lvm::Compiler().block(Parser(readfile(src)).seq());
     lmc::save(out,p,format);cout<<"[OK] "<<lpm_paths::utf8(out)<<"\n";return 0;
 }
+if(!a.empty()&&a[0]=="--inspect"){
+    if(a.size()!=2)throw Error("--inspect requires FILE.lmno|FILE.lasm|FILE.lmc");
+    auto path=lpm_paths::from_utf8(a[1]);uint32_t format=0;lvm::P p;
+    if(path.extension()==".lmno")p=lvm::Compiler().block(Parser(readfile(path)).seq());
+    else if(path.extension()==".lasm")p=lmc::decode(lumino_lasm::assemble(path,false).bytes,&format,false);
+    else if(path.extension()==".lmc")p=lmc::load(path,&format,false);
+    else throw Error("expected .lmno, .lasm or .lmc file");
+    cout<<"Input: "<<path.extension().string()<<" ("<<fs::file_size(path)<<" bytes)\n";
+    if(format)cout<<"LMC format: "<<format<<"\n";
+    if(path.extension()==".lasm")cout<<"LASM line markers are instruction ordinals, not physical file lines.\n";
+    lvm::inspect_bytecode(p,cout);return 0;
+}
 if(!a.empty()&&(a[0]=="--verify"||a[0]=="--info"||a[0]=="--disassemble")){
     if(a.size()!=2)throw Error("expected one .lmc file");
     auto path=lpm_paths::from_utf8(a[1]);if(path.extension()!=".lmc")throw Error("expected .lmc file");
@@ -2589,7 +2628,7 @@ if(!a.empty()&&a[0]=="--debug"){
     catch(const exception& e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';code=1;}
     catch(...){cerr<<"LuminoError: debugger execution failed\n";code=1;}
     lumino_debug::emit("{\"event\":\"exited\",\"code\":"+to_string(code)+"}");return code;
-}if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.6.5-alpha15 — full LVM console\nCopyright (c) 2026 JJCookieLabs\nLicensed under the Apache License, Version 2.0 (Apache-2.0)\nhttps://www.apache.org/licenses/LICENSE-2.0\n\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a()){if(st->k()=="expr"){auto v=r.execute(lvm::Compiler().expression(st->a()[0]),r.root);if(v->k()!="void")cout<<show(v)<<'\n';}else r.execute(lvm::Compiler().statement(st),r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
+}if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.6.5-alpha16 — full LVM console\nCopyright (c) 2026 JJCookieLabs\nLicensed under the Apache License, Version 2.0 (Apache-2.0)\nhttps://www.apache.org/licenses/LICENSE-2.0\n\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a()){if(st->k()=="expr"){auto v=r.execute(lvm::Compiler().expression(st->a()[0]),r.root);if(v->k()!="void")cout<<show(v)<<'\n';}else r.execute(lvm::Compiler().statement(st),r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
     if(a.size()!=1)throw Error("--benchmark takes no arguments");
     Runtime r(fs::current_path(),base);
     auto ready=chrono::steady_clock::now();
@@ -2629,27 +2668,29 @@ Console.print("CPU time (s): ",rescon.cpu_time(),"\n")
     cout<<"Engine initialization since main (ms): "<<chrono::duration<double,milli>(ready-main_start).count()<<"\n";
     cout<<"Benchmark lex + parse (ms): "<<chrono::duration<double,milli>(parsed-ready).count()<<"\n";
     r.run(std::move(code),r.root);cout<<"VM loops executed: "<<r.vm_loops<<"\nGeneric LVM loops: "<<r.lvm_generic_loops<<"\nGeneric LVM instructions: "<<r.lvm_instructions<<"\n";return 0;
-}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.6.5-alpha15 (LVM + CLVS + LAVS + LVCS, native C++23)\n";return 0;}if(a[0]=="--lvm-opcodes"){cout<<"Generic LVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::ImportDefault);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTyped LVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrClear StrAppendInt StrAppendFloat StrAppendBool StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt MathUnary PointerGetInt PointerSetInt\n";return 0;}if(a[0]=="--lvm-disassemble"){
+}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.6.5-alpha16 (LVM + CLVS + LAVS + LVCS, native C++23)\n";return 0;}if(a[0]=="--lvm-opcodes"){cout<<"Generic LVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::ImportDefault);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTyped LVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrClear StrAppendInt StrAppendFloat StrAppendBool StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt MathUnary PointerGetInt PointerSetInt\n";return 0;}if(a[0]=="--lvm-disassemble"){
     if(a.size()!=2)throw Error("--lvm-disassemble requires FILE.lmno");
     auto path=lpm_paths::from_utf8(a[1]);auto p=path.extension()==".lmc"?lmc::load(path):path.extension()==".lasm"?lmc::decode(lumino_lasm::assemble(path,false).bytes):lvm::Compiler().block(Parser(readfile(path)).seq());
     lvm::disassemble(p,cout);return 0;
-}if(a[0]=="--help"||a[0]=="-h"){cout<<"lumino [run] FILE.lmno|FILE.lasm|FILE.lmc [--cache-run|--disk-run|--instant-run|--lazy-run] [--low-memory] [--profile|--profile-json] [--] [ARGS...]\nlumino --cache-info | --cache-clear\nlumino check FILE.lmno|FILE.lasm|FILE.lmc\nlumino --compile FILE.lmno|FILE.lasm [-o FILE.lmc] [--format 1|2]\nlumino --compile-internals DIRECTORY\nlumino --info|--verify|--disassemble FILE.lmc\nlumino --mdl MODULE [ARGS...] (alias --module)\nlumino new PROJECT | docs | --version | --benchmark | --lvm-opcodes | --lvm-disassemble FILE.lmno\nNo arguments: interactive console.\n";return 0;}if(a[0]=="docs"){auto p=base/"LANGUAGE.md";if(!fs::exists(p))p=base.parent_path()/"LANGUAGE.md";cout<<readfile(p);return 0;}if(a[0]=="new"){if(a.size()!=2||fs::exists(a[1]))throw Error("new requires a nonexistent directory");fs::create_directories(a[1]);ofstream f(fs::path(a[1])/"main.lmno");f<<"addm //Console//\nConsole.init()\nConsole.print(\"Hello World!\\n\")\n";return 0;}bool checkonly=a[0]=="check"||a[0]=="--check";if(a[0]=="run"||checkonly)a.erase(a.begin());
+}if(a[0]=="--help"||a[0]=="-h"){cout<<"lumino [run] FILE.lmno|FILE.lasm|FILE.lmc [--cached-run|--disk-cache|--incremental-run|--lazy-run] [--low-memory] [--profile|--profile-json] [--stack-trace] [--] [ARGS...]\nlumino --cache-info | --cache-clear\nlumino check FILE.lmno|FILE.lasm|FILE.lmc\nlumino --compile FILE.lmno|FILE.lasm [-o FILE.lmc] [--format 1|2]\nlumino --compile-internals DIRECTORY\nlumino --info|--verify|--disassemble FILE.lmc\nlumino --inspect FILE.lmno|FILE.lasm|FILE.lmc\nlumino --mdl MODULE [ARGS...] (alias --module)\nlumino new PROJECT | docs | --version | --benchmark | --lvm-opcodes | --lvm-disassemble FILE.lmno\nNo arguments: interactive console.\n";return 0;}if(a[0]=="docs"){auto p=base/"LANGUAGE.md";if(!fs::exists(p))p=base.parent_path()/"LANGUAGE.md";cout<<readfile(p);return 0;}if(a[0]=="new"){if(a.size()!=2||fs::exists(a[1]))throw Error("new requires a nonexistent directory");fs::create_directories(a[1]);ofstream f(fs::path(a[1])/"main.lmno");f<<"addm //Console//\nConsole.init()\nConsole.print(\"Hello World!\\n\")\n";return 0;}bool checkonly=a[0]=="check"||a[0]=="--check";if(a[0]=="run"||checkonly)a.erase(a.begin());
 if(a.empty())throw Error("expected source or bytecode file");
 fs::path path=fs::absolute(lpm_paths::from_utf8(a[0]));bool compiled=path.extension()==".lmc";bool assembly=path.extension()==".lasm";
 if(!compiled&&!assembly&&path.extension()!=".lmno")throw Error("expected .lmno, .lasm or .lmc file");
 bool cache_run=false,disk_run=false,instant_run=false,lazy_run=false,profile_run=false,profile_json=false,low_memory=false;
 size_t arg=1;for(;arg<a.size();++arg){
     if(a[arg]=="--"){++arg;break;}
-    if(a[arg]=="--cache-run"){if(cache_run)throw Error("duplicate --cache-run");cache_run=true;}
-    else if(a[arg]=="--disk-run"){if(disk_run)throw Error("duplicate --disk-run");disk_run=true;}
-    else if(a[arg]=="--instant-run"){if(instant_run)throw Error("duplicate --instant-run");instant_run=true;}
+    if(a[arg]=="--cached-run"){if(cache_run)throw Error("duplicate --cached-run");cache_run=true;}
+    else if(a[arg]=="--disk-cache"){if(disk_run)throw Error("duplicate --disk-cache");disk_run=true;}
+    else if(a[arg]=="--incremental-run"){if(instant_run)throw Error("duplicate --incremental-run");instant_run=true;}
+    else if(a[arg]=="--cache-run"||a[arg]=="--disk-run"||a[arg]=="--instant-run")throw Error("obsolete run option: use --cached-run, --disk-cache or --incremental-run");
     else if(a[arg]=="--lazy-run"){if(lazy_run)throw Error("duplicate --lazy-run");lazy_run=true;}
     else if(a[arg]=="--low-memory"){if(low_memory)throw Error("duplicate --low-memory");low_memory=true;}
+    else if(a[arg]=="--stack-trace"){if(diagnostics_stack::enabled)throw Error("duplicate --stack-trace");diagnostics_stack::enabled=true;}
     else if(a[arg]=="--profile"||a[arg]=="--profile-json"){if(profile_run)throw Error("duplicate profile option");profile_run=true;profile_json=a[arg]=="--profile-json";}
     else break;
 }
 if(unsigned(cache_run)+unsigned(disk_run)+unsigned(instant_run)>1)throw Error("cache, disk and instant run strategies are mutually exclusive");
-if(lazy_run&&(disk_run||instant_run))throw Error("--lazy-run cannot be combined with --disk-run or --instant-run");
+if(lazy_run&&(disk_run||instant_run))throw Error("--lazy-run cannot be combined with --disk-cache or --incremental-run");
 if((cache_run||disk_run||instant_run||lazy_run)&&(compiled||assembly||checkonly))throw Error("adaptive run requires running .lmno source");
 code_extension::set(a,arg,lpm_paths::utf8(path),compiled?"bytecode":assembly?"assembly":"source");
 if(low_memory&&checkonly)throw Error("--low-memory requires running a program");
@@ -2662,6 +2703,7 @@ if(low_memory&&!assembly&&!compiled&&!cache_run&&!disk_run&&!instant_run&&!lazy_
     if(!ec&&bytes>=64*1024)disk_run=true;
 }
 if(profile_run&&checkonly)throw Error("--profile requires running a program");
+if(diagnostics_stack::enabled&&checkonly)throw Error("--stack-trace requires running a program");
 if(profile_run)profile=make_unique<adaptive_profile::Session>(main_start,lazy_run?(cache_run?"lazy-cache":"lazy"):instant_run?"instant":disk_run?"disk":cache_run?"cache":compiled?"bytecode":"normal",profile_json);
 if(lazy_run){lvm::lazy_mode=true;adaptive_lazy::caching=cache_run;}
 if(instant_run){
@@ -2669,7 +2711,7 @@ if(instant_run){
     Runtime r(path.parent_path(),base);if(profile)profile->runtime_init_ms=adaptive_profile::ms(chrono::steady_clock::now()-start);
     struct Stats{
         adaptive_profile::Session* profile;Runtime& r;
-        ~Stats(){if(profile)profile->collect(r);}
+        ~Stats(){if(profile)profile->collect(r,true);}
     } stats{profile.get(),r};
     while(true){
         auto parse_start=chrono::steady_clock::now();
@@ -2714,6 +2756,7 @@ if(compiled||assembly){
         if(!image.native){
             if(checkonly){cout<<"LASM parsed\n";return 0;}
             if(profile_run||low_memory||arg<a.size())throw Error("legacy LASM does not support profiling, low-memory or program arguments");
+            if(diagnostics_stack::enabled)throw Error("legacy LASM does not support stack traces");
             return lumino_lasm::run_legacy(path,image.bytes);
         }
         auto p=lmc::decode(image.bytes);if(checkonly){cout<<"LASM verified\n";return 0;}

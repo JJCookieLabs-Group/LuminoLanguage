@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory(prefix="lumino-disk-") as tmp:
         return p.returncode,p.stdout,p.stderr
     def parity(src,opts=(),extra=None):
         normal=run(src,*opts,extra=extra)
-        disk=run(src,"--disk-run",*opts,extra=extra)
+        disk=run(src,"--disk-cache",*opts,extra=extra)
         assert normal==disk,(src,normal,disk)
         assert normal[0]==0,(src,normal)
         return normal
@@ -52,12 +52,12 @@ Console.println(codeExtension.mode(),":",codeExtension.arg(0))
     # Complete source syntax is validated before any execution in Disk Run.
     bad=root/"bad.lmno"
     bad.write_text('from #Console# use {println("must not print")}\nvar x:(int)=\n',encoding="utf-8")
-    n=run(bad);d=run(bad,"--disk-run")
+    n=run(bad);d=run(bad,"--disk-cache")
     assert n==d and d[0]!=0 and "must not print" not in d[1]
     # Exit and unhandled runtime exceptions close mapped temporary files.
     for snippet in ('exit(7)','raise("disk error")','var a:(int)=1/0'):
         bad.write_text('from #Console# use {println("before")}\n'+snippet+'\n',encoding="utf-8")
-        n=run(bad);d=run(bad,"--disk-run")
+        n=run(bad);d=run(bad,"--disk-cache")
         assert n==d and d[0]!=0,(snippet,n,d)
     print("PASS late syntax error, runtime error, exit cleanup")
 
@@ -73,11 +73,11 @@ Console.println(codeExtension.mode(),":",codeExtension.arg(0))
     client=root/"client.lmno"
     client.write_text('addm //Console, mylib//\n#[Console, mylib]#.init()\nConsole.println(mylib.answer())\n',encoding="utf-8")
     assert parity(client)[1].strip()=="73"
-    assert run(main,"--disk-run","--cache-run")[0]!=0
-    assert run(main,"--disk-run","--disk-run")[0]!=0
-    assert run("check",main,"--disk-run")[0]!=0
+    assert run(main,"--disk-cache","--cached-run")[0]!=0
+    assert run(main,"--disk-cache","--disk-cache")[0]!=0
+    assert run("check",main,"--disk-cache")[0]!=0
     notdir=root/"notdir";notdir.write_text("keep")
-    assert run(main,"--disk-run","中文",extra={"LUMINO_DISK_TEMP_DIR":str(notdir)})[0]!=0
+    assert run(main,"--disk-cache","中文",extra={"LUMINO_DISK_TEMP_DIR":str(notdir)})[0]!=0
     assert notdir.read_text()=="keep"
     print("PASS modules, conflicts, failed temp creation")
 

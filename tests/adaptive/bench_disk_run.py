@@ -21,8 +21,8 @@ with tempfile.TemporaryDirectory(prefix="lm-disk-bench-") as td:
         assert p.returncode==0 and p.stdout.strip()==b"50000",(p.returncode,p.stdout,p.stderr)
         peak=int(p.stderr.decode().strip())/1024 if launcher else None
         return ms,peak
-    modes=[("normal",[]),("disk",["--disk-run"])]
-    if "--instant" in sys.argv[3:]:modes.append(("instant",["--instant-run"]))
+    modes=[("normal",[]),("disk",["--disk-cache"])]
+    if "--instant" in sys.argv[3:]:modes.append(("instant",["--incremental-run"]))
     for _,flag in modes:run(flag)
     samples={label:[] for label,_ in modes}
     for _ in range(7):

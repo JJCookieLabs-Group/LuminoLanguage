@@ -288,3 +288,13 @@ Both forms expand to the ordinary statements in left-to-right order, in the same
 - Slice bounds clamp before narrowing to int64. Repeating an empty string or list does not loop.
 - The conservative cycle collector supplements shared ownership, preserving reachable closures, class instances and containers. Opaque native captures are considered roots, and third-party native extensions disable automatic and explicit collection for safety.
 - `rescon.gc_collect()` returns the number of tracked graph nodes collected (values and scopes), `rescon.gc_enabled()` reports availability. These are not OS memory limits; allocator working sets need not immediately shrink.
+
+
+## Developer tools (2.6.5-alpha16)
+
+- `lumino program.lmno --stack-trace`: report the observed function stack on an unhandled runtime error. Optimized fused/inlined calls may not have separate frames; tail transfers replace the current frame; source line markers are preserved.
+- `lumino program.lmno --profile` (or `--profile-json`): report per-function call counts, self and inclusive durations, min/max/mean and boxed allocation traffic. Counts and shallow object bytes are cumulative; they are not retained heap size and exclude payload buffers, allocator overhead and external libraries. The final main-root managed estimate attributes reachable managed backing storage to types, with shared storage counted once. It is not a heap peak, omits native opaque captures and worker roots, and is bounded to 500,000 nodes. Process RSS is reported separately. LVCS transfers are timed as bounded call segments; fused/unobserved calls are not individually timed.
+- `lumino --inspect program.lmno` (also .lasm/.lmc): inspect bytecode blocks, instructions, operands, source markers and opcode counts without executing code.
+- VS Code debugger: inspect caller frames and bounded nested read-only variables. Normal runs do not enable profiling or debugging.
+
+Execution flags: `--cached-run`, `--disk-cache`, `--incremental-run`, `--lazy-run`, `--low-memory`, `--profile`. The previous three spellings have been removed; the default strategy and VM selection are unchanged.

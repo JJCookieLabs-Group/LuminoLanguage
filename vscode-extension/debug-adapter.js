@@ -41,7 +41,7 @@ class LuminoDebugAdapter {
   this.send=send;this.spawn=spawn;this.executable=executable;this.trusted=trusted;
   this.seq=1;this.proc=null;this.program=null;this.launchRequest=null;this.ready=false;
   this.configured=false;this.running=false;this.stopped=null;this.ended=false;this.disposed=false;
-  this.breakpoints=[];this.breakpointBatches=[];this.nextBreakId=1;this.frames=[];this.variables=[];this.ref=1;
+  this.breakpoints=[];this.breakpointBatches=[];this.nextBreakId=1;this.frames=[];this.variables=[];this.ref=1;this.variableRefs=new Map();this.frameRefs=new Map();
   this.stderrBuffer='';this.stderrDecoder=new StringDecoder('utf8');this.stdoutDecoder=new StringDecoder('utf8');
  }
  emit(message){if(!this.disposed)this.send({seq:this.seq++,...message});}
@@ -110,11 +110,20 @@ class LuminoDebugAdapter {
    }
   }else if(message.event==='stopped'){
    if(!this.ready||!Number.isSafeInteger(message.line)||message.line<1)throw Error('Invalid stopped event');
-   this.running=false;this.stopped=message;this.ref++;
+   this.running=false;this.stopped=message;this.variableRefs.clear();this.frameRefs.clear();
    const rawFrames=Array.isArray(message.frames)?message.frames:[];
    this.frames=rawFrames.length?rawFrames.map((f,i)=>({id:i+1,name:String(f.name||'<main>'),line:Number.isSafeInteger(f.line)&&f.line>0?f.line:message.line,column:1,source:{name:path.basename(this.program),path:this.program}})):
     [{id:1,name:'<main>',line:message.line,column:1,source:{name:path.basename(this.program),path:this.program}}];
-   this.variables=(Array.isArray(message.variables)?message.variables:[]).map(v=>({name:String(v.name),value:String(v.value),...(v.type!==undefined?{type:String(v.type)}:{}),variablesReference:0}));
+   const register=items=>{
+    const ref=++this.ref;
+    const variables=(Array.isArray(items)?items:[]).map(v=>{
+     const children=Array.isArray(v.children)&&v.children.length?register(v.children):0;
+     return {name:String(v.name),value:String(v.value),...(v.type!==undefined?{type:String(v.type)}:{}),variablesReference:children};
+    });
+    this.variableRefs.set(ref,variables);return ref;
+   };
+   this.frameRefs.set(1,register(message.variables));
+   rawFrames.slice(1).forEach((f,i)=>{if(Array.isArray(f.variables))this.frameRefs.set(i+2,register(f.variables));});
    const reason=['breakpoint','step','entry'].includes(message.reason)?message.reason:'pause';
    this.event('stopped',{reason,threadId:1,allThreadsStopped:true});
   }else if(message.event==='exited'){
@@ -152,7 +161,7 @@ class LuminoDebugAdapter {
  resume(req,command){
   if(!this.stopped||this.ended)throw Error('Program is not stopped.');
   if(!this.command(command))throw Error('Debugger process is unavailable.');
-  this.stopped=null;this.frames=[];this.variables=[];this.running=true;
+  this.stopped=null;this.frames=[];this.variables=[];this.variableRefs.clear();this.frameRefs.clear();this.running=true;
   this.response(req,command==='continue'?{allThreadsContinued:true}:{});
   this.event('continued',{threadId:1,allThreadsContinued:true});
  }
@@ -177,8 +186,8 @@ class LuminoDebugAdapter {
     const start=Math.max(0,Number(args.startFrame)||0),levels=Math.max(0,Number(args.levels)||0);
     this.response(req,{stackFrames:levels?frames.slice(start,start+levels):frames.slice(start),totalFrames:frames.length});break;
    }
-   case 'scopes':this.response(req,{scopes:this.stopped&&args.frameId===1?[{name:'Visible variables',variablesReference:this.ref,expensive:false}]:[]});break;
-   case 'variables':this.response(req,{variables:this.stopped&&args.variablesReference===this.ref?this.variables:[]});break;
+   case 'scopes':this.response(req,{scopes:this.stopped&&this.frameRefs.has(args.frameId)?[{name:'Visible variables',variablesReference:this.frameRefs.get(args.frameId),expensive:false}]:[]});break;
+   case 'variables':{const vars=this.stopped?this.variableRefs.get(args.variablesReference)||[]:[];const start=Math.max(0,Number(args.start)||0),count=Math.max(0,Number(args.count)||0);this.response(req,{variables:count?vars.slice(start,start+count):vars.slice(start)});break;}
    case 'continue':case 'next':case 'stepIn':case 'stepOut':this.resume(req,req.command);break;
    case 'disconnect':case 'terminate':this.terminate(req);break;
    default:this.response(req,{},false,'Unsupported Lumino debug request: '+req.command);

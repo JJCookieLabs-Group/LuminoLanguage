@@ -335,7 +335,7 @@ struct GenericFramePlan {
                 if(!rt.vm_enabled&&target->type_id==LVSId::Function&&!target->bytecode()->virtual_body&&!target->bytecode()->fast_body&&target->bytecode()->params.size()==i.arg){
                     task_control::poll();DepthGuard guard(call_depth,512,"Recursion limit exceeded");
                     auto base=stack.size()-i.arg;V quick;
-                    if(rt.try_generic_frame(target,std::span<const V>(i.arg?stack.data()+base:nullptr,i.arg),quick)){
+                    if(rt.try_generic_frame(target,std::span<const V>(i.arg?stack.data()+base:nullptr,i.arg),quick,true)){
                         stack.resize(base);stack.push_back(std::move(quick));break;
                     }
                 }
@@ -517,7 +517,7 @@ struct GenericFramePlan {
 // bindings are never stored across calls. Unsupported plans are cached too.
 map<const lvm::Function*,shared_ptr<GenericFramePlan>> generic_frame_cache;
 std::array<V,128> generic_ascii_chars{};
-[[gnu::noinline]] bool try_generic_frame(const V& f,std::span<const V> args,V& out){
+[[gnu::noinline]] bool try_generic_frame(const V& f,std::span<const V> args,V& out,bool nested=false){
     if(clvs_external_native||lumino_debug::active()||task_control::current)return false;
     const auto& def=f->bytecode();
     if(!def||def->deferred||def->cls||!def->module.empty()||args.size()!=def->params.size())return false;
@@ -534,5 +534,10 @@ std::array<V,128> generic_ascii_chars{};
     // Pooled calls are already past the primary fast/typed dispatch.
     // Never replace a typed loop with a Generic frame.
     if(plan->bad||(vm_enabled&&plan->loops))return false;
+    if(nested&&(diagnostics_stack::enabled||adaptive_profile::current.load(memory_order_relaxed))) [[unlikely]] {
+        diagnostics_stack::Frame frame(def->name,line);
+        adaptive_profile::Trace trace(def->name);
+        out=plan->execute(*this,f,args);return true;
+    }
     out=plan->execute(*this,f,args);return true;
 }

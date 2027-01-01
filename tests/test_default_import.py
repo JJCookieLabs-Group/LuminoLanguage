@@ -7,9 +7,9 @@ import tempfile
 
 engine = Path(sys.argv[1]).resolve()
 modes = [('0', '0'), ('1', '0'), ('1', '1')]
-strategies = [(), ('--cache-run',), ('--cache-run',), ('--disk-run',),
-              ('--instant-run',), ('--lazy-run',), ('--lazy-run', '--cache-run'),
-              ('--lazy-run', '--cache-run'), ('--low-memory',)]
+strategies = [(), ('--cached-run',), ('--cached-run',), ('--disk-cache',),
+              ('--incremental-run',), ('--lazy-run',), ('--lazy-run', '--cached-run'),
+              ('--lazy-run', '--cached-run'), ('--low-memory',)]
 n = 0
 with tempfile.TemporaryDirectory(prefix='lumino-default-import-') as td:
     root = Path(td)

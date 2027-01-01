@@ -10,8 +10,8 @@ with tempfile.TemporaryDirectory() as td:
         t=time.perf_counter();r=subprocess.run([str(probe),str(engine),str(p),*opts],env=env,capture_output=True,timeout=30)
         assert r.returncode==0 and r.stdout.split()==[b'42',b'5000'],(r.returncode,r.stdout,r.stderr)
         return (time.perf_counter()-t)*1000,int(r.stderr.strip())/1024
-    cold=run('--lazy-run','--cache-run')
-    modes=[('normal',[]),('lazy',['--lazy-run']),('lazy-cache-warm',['--lazy-run','--cache-run'])]
+    cold=run('--lazy-run','--cached-run')
+    modes=[('normal',[]),('lazy',['--lazy-run']),('lazy-cache-warm',['--lazy-run','--cached-run'])]
     samples={label:[] for label,_ in modes}
     for _ in range(7):
         for label,flags in modes:samples[label].append(run(*flags))

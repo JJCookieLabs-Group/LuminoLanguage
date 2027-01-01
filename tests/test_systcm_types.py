@@ -123,7 +123,7 @@ with tempfile.TemporaryDirectory() as td:
     results=0
     for vm,local in [('0','0'),('1','1'),('1','0')]:
         env=dict(os.environ,LUMINO_LEGACY='0',LUMINO_VM=vm,LUMINO_LVM_LOCAL=local,LUMINO_CACHE_DIR=str(root/'cache'))
-        for path,flags in [(p,[]),(p,['--cache-run']),(p,['--cache-run']),(p,['--disk-run']),(p,['--instant-run']),(p,['--lazy-run']),(p,['--low-memory']),(padded,[])]:
+        for path,flags in [(p,[]),(p,['--cached-run']),(p,['--cached-run']),(p,['--disk-cache']),(p,['--incremental-run']),(p,['--lazy-run']),(p,['--low-memory']),(padded,[])]:
             q=run([path,*flags],env);assert q.returncode==0 and q.stdout.strip()=='typed-systcm: OK',(vm,local,flags,q.stdout,q.stderr);results+=1
         for fmt in ('1','2'):
             out=root/('typed'+vm+local+fmt+'.lmc');q=run(['--compile',p,'--format',fmt,'-o',out],env);assert q.returncode==0,(q.stdout,q.stderr)
@@ -133,7 +133,7 @@ with tempfile.TemporaryDirectory() as td:
     p.write_text(wildcard,encoding='utf-8')
     for vm,local in [('0','0'),('1','1'),('1','0')]:
         env=dict(os.environ,LUMINO_LEGACY='0',LUMINO_VM=vm,LUMINO_LVM_LOCAL=local,LUMINO_CACHE_DIR=str(root/'cache'))
-        for flags in ([],['--cache-run'],['--disk-run'],['--instant-run'],['--lazy-run']):
+        for flags in ([],['--cached-run'],['--disk-cache'],['--incremental-run'],['--lazy-run']):
             q=run([p,*flags],env);assert q.returncode==0 and q.stdout.strip()=='typed-systcm: OK',(flags,q.stdout,q.stderr);results+=1
         out=root/('typed-default'+vm+local+'.lmc');q=run(['--compile',p,'-o',out],env);assert q.returncode==0,q.stderr
         q=run([out],env);assert q.returncode==0 and q.stdout.strip()=='typed-systcm: OK',(q.stdout,q.stderr);results+=1

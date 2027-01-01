@@ -20,14 +20,14 @@ random.shuffle(a)
 Console.println(random.randint(1,100),":",random.random(),":",random.uniform(1,3),":",random.choice(a),":",random.sample(a,2),":",a)
 ''',encoding="utf-8")
     oracle=run(src);assert oracle[0]==0,oracle
-    for flags in ([],["--instant-run"],["--disk-run"],["--cache-run"],["--lazy-run"],["--lazy-run","--cache-run"]):
+    for flags in ([],["--incremental-run"],["--disk-cache"],["--cached-run"],["--lazy-run"],["--lazy-run","--cached-run"]):
         assert run(src,"--low-memory",*flags)==oracle,(flags,run(src,"--low-memory",*flags),oracle)
     stats=json.loads(run(src,"--low-memory","--profile-json")[2].splitlines()[-1])
     assert stats["mode"]=="normal" and stats["low_memory"] is True
     print("PASS deterministic seed and compatible low-memory combinations")
     src.write_text("var x:(int)=0\n"+"x+=1\n"*50000+"from #Console# use {println(x)}\n",encoding="utf-8")
     oracle=run(src);assert oracle[0]==0 and oracle[1].strip()=="50000"
-    assert run(src,"--low-memory")==oracle and run(src,"--disk-run","--low-memory")==oracle
+    assert run(src,"--low-memory")==oracle and run(src,"--disk-cache","--low-memory")==oracle
     result=run(src,"--low-memory","--profile-json");stats=json.loads(result[2].splitlines()[-1])
     assert result[:2]==oracle[:2] and stats["mode"]=="disk" and stats["low_memory"] and stats["streamed_statements"]==50002
     src.write_text("from #Console# use {println(\"must not print\")}\n"+("pass;\n"*15000)+"var broken:(int)=\n",encoding="utf-8")

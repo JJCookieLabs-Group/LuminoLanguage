@@ -593,12 +593,13 @@ V execute_local(const V& f,std::span<const V> args){
             const auto& site=code.sites[i.a];
             if(!leaf_targets.empty()&&leaf_targets[i.a]){
                 DepthGuard guard(call_depth,512,"Recursion limit exceeded");++lvm_local_calls;++lvm_fast_calls;
+                adaptive_profile::Trace trace(site.name);
                 r[i.d]=local_scalar_leaf(*leaf_targets[i.a],site,r.data());break;
             }
             auto target=scope->get(site.name);
             if(target->type_id==LVSId::Function&&target->bytecode()->local_code&&target->bytecode()->params.size()==site.args.size()){
                 const auto& child=*target->bytecode()->local_code;
-                if(child.scalar_leaf){DepthGuard guard(call_depth,512,"Recursion limit exceeded");++lvm_local_calls;++lvm_fast_calls;r[i.d]=local_scalar_leaf(child,site,r.data());break;}
+                if(child.scalar_leaf){DepthGuard guard(call_depth,512,"Recursion limit exceeded");++lvm_local_calls;++lvm_fast_calls;adaptive_profile::Trace trace(target->bytecode()->name);r[i.d]=local_scalar_leaf(child,site,r.data());break;}
                 if(code.acyclic&&temporary_count<2&&child.direct_unique){
                     auto [src,item_type]=*child.direct_unique;
                     // The call graph guard established the real set builtin.
@@ -616,6 +617,8 @@ V execute_local(const V& f,std::span<const V> args){
                 }
                 boost::container::small_vector<V,8> values;for(auto j:site.args)values.push_back(r[j].box());
                 DepthGuard guard(call_depth,512,"Recursion limit exceeded");++lvm_local_calls;++lvm_fast_calls;
+                diagnostics_stack::Frame frame(target->bytecode()->name,line);
+                adaptive_profile::Trace trace(target->bytecode()->name);
                 r[i.d].put(execute_local(target,std::span<const V>(values.data(),values.size())));
             }else{A values;values.reserve(site.args.size());for(auto j:site.args)values.push_back(r[j].box());r[i.d].put(call(std::move(target),std::move(values)));}break;}
         case O::Member:{

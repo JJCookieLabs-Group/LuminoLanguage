@@ -32,7 +32,7 @@ inline string preview(const V& v){
     case LVSId::Unset:return "<uninitialized>";
     case LVSId::Bool:return v->b()?"TRUE":"FALSE";
     case LVSId::SmallInt:return to_string(v->small_value());
-    case LVSId::BigInt:return "<large integer>";
+    case LVSId::BigInt:{auto n=v->i();if(n<0)n=-n;return n==0||boost::multiprecision::msb(n)<256?show(v):"<large integer>";}
     case LVSId::Float:case LVSId::Complex:return show(v);
     case LVSId::String:{const auto& text=v->sread();return text.size()>240?text.substr(0,240)+"...":text;}
     // Do not invoke user functions, stringify recursive objects or
@@ -43,8 +43,80 @@ inline string preview(const V& v){
     default:return "<"+v->k()+">";
     }
 }
+// A bounded, read-only snapshot. Never expose mutable packed storage, run
+// resolvers or user code, or retain Values after the debugger resumes.
+struct Snapshot {
+    size_t remaining=500;
+    set<const Value*> active;
+    static bool visible(const string& name,const V& v){
+        return !name.empty()&&static_cast<unsigned char>(name[0])>=32&&v&&v->type_id!=LVSId::Native&&v->type_id!=LVSId::Module&&v->type_id!=LVSId::Function;
+    }
+    string node(const string& name,const V& v,size_t depth){
+        --remaining;
+        string value=preview(v),children="[";
+        size_t count=0,total=0;
+        auto add=[&](const string& n,const V& x){
+            if(count>=32||!remaining)return;
+            if(count++)children+=',';
+            children+=node(n,x,depth+1);
+        };
+        auto index=[&](size_t i,const V& x){add("["+to_string(i)+"]",x);};
+        auto sequence=[&](auto n,auto get){
+            total=n;
+            for(size_t i=0;i<n&&i<32&&remaining;++i)index(i,get(i));
+        };
+        if(v&&depth<5&&active.insert(v.get()).second){
+            switch(v->type_id){
+            case LVSId::List:case LVSId::Tuple:case LVSId::Set:case LVSId::Bytes:case LVSId::Dict:{
+                
+                if(auto p=clvs_native_list(v))sequence(p->native_values.size(),[&](size_t i){return integer_small(p->native_values.get(i));});
+                else if(auto p=clvs_native_tuple(v))sequence(p->native_length,[&](size_t i){return integer_small(p->native_values.get(i));});
+                else if(auto p=clvs_native_bytes(v))sequence(p->size(),[&](size_t i){return integer_small((*p)[i]);});
+                else if(auto p=clvs_native_table(v)){
+                    total=p->count();const auto& d=*p->data;
+                    for(size_t i=0;i<total&&i<32&&remaining;++i){
+                        auto kv=d.dense_mode?pair<int64_t,int64_t>{d.sequential?static_cast<int64_t>(i):d.order[i],d.dense_values[d.sequential?i:d.order[i]]}:d.native_items[i];
+                        if(v->type_id==LVSId::Dict)add("["+to_string(kv.first)+"]",integer_small(kv.second));
+                        else index(i,integer_small(kv.first));
+                    }
+                }else if(auto p=clvs_frozen_flat(v)){
+                    total=p->atoms.size()/(v->type_id==LVSId::Dict?2:1);
+                    if(v->type_id==LVSId::Dict){for(size_t i=0;i<total&&i<32&&remaining;++i)add("["+preview(p->atoms[2*i].thaw())+"]",p->atoms[2*i+1].thaw());}
+                    else sequence(total,[&](size_t i){return p->atoms[i].thaw();});
+                }else if(v->type_id==LVSId::Dict){
+                    const auto& d=static_cast<const LVSDict&>(*v).dict_;total=d.size();
+                    for(size_t i=0;i<d.size()&&i<32&&remaining;++i)add("["+preview(d[i].first)+"]",d[i].second);
+                }else if(v->type_id==LVSId::List){const auto& a=static_cast<const LVSList&>(*v).a_;sequence(a.size(),[&](size_t i){return a[i];});}
+                else if(v->type_id==LVSId::Set){const auto& a=static_cast<const LVSSet&>(*v).a_;sequence(a.size(),[&](size_t i){return a[i];});}
+                else if(v->type_id==LVSId::Bytes){const auto& a=static_cast<const LVSBytes&>(*v).a_;sequence(a.size(),[&](size_t i){return a[i];});}
+                else{auto a=clvs_sequence(v);sequence(a.size(),[&](size_t i){return a[i];});}
+                value=v->k()+" ("+to_string(total)+" items)";break;
+            }
+            case LVSId::Instance:{
+                if(auto env=v->scope())for(const auto& [n,b]:env->data)if(visible(n,b.v)){++total;add(n,b.v);}
+                break;
+            }
+            default:break;
+            }
+            active.erase(v.get());
+        }
+        if(total>count){if(count)children+=',';children+="{\"name\":\"...\",\"value\":"+quoted_json(to_string(total-count)+" more items")+"}";}
+        children+=']';
+        return "{\"name\":"+quoted_json(name)+",\"value\":"+quoted_json(value)+",\"type\":"+quoted_json(v?v->k():"unavailable")+",\"children\":"+children+"}";
+    }
+    string variables(S env){
+        string out="[";set<string> names;size_t count=0;
+        for(;env&&remaining&&count<100;env=env->parent())for(const auto& [name,b]:env->data){
+            if(!remaining||count>=100)break;
+            if(!visible(name,b.v)||!names.insert(name).second)continue;
+            if(count++)out+=',';
+            out+=node(name,b.v,0);
+        }
+        return out+"]";
+    }
+};
 enum class Mode{Continue,Entry,In,Next,Out};
-struct Frame{string name;int line=0;};
+struct Frame{string name;int line=0;weak_ptr<Scope> scope;};
 struct Session{
     S main_root;
     set<int> executable,breakpoints;
@@ -86,24 +158,21 @@ struct Session{
     }
     void statement(int line,const S& s){
         if(line<=0||!main_source(s))return;
-        frames.back().line=line;
+        frames.back().line=line;frames.back().scope=s;
         string reason;
         if(mode==Mode::Entry)reason="entry";
         else if(breakpoints.count(line))reason="breakpoint";
         else if(mode==Mode::In||(mode==Mode::Next&&frames.size()<=stepping_depth)||(mode==Mode::Out&&frames.size()<stepping_depth))reason="step";
         if(reason.empty())return;
         string json="{\"event\":\"stopped\",\"reason\":"+quoted_json(reason)+",\"line\":"+to_string(line)+",\"depth\":"+to_string(frames.size()-1)+",\"frames\":[";
-        bool first=true;
-        for(auto it=frames.rbegin();it!=frames.rend();++it){if(!first)json+=',';first=false;json+="{\"name\":"+quoted_json(it->name)+",\"line\":"+to_string(it->line)+"}";}
-        json+="],\"variables\":[";first=true;
-        set<string> names;size_t count=0;
-        for(auto env=s;env&&count<100;env=env->parent())for(const auto& [name,b]:env->data){
-            if(count>=100)break;
-            if(name.empty()||static_cast<unsigned char>(name[0])<32||!names.insert(name).second||!b.v||b.v->type_id==LVSId::Native||b.v->type_id==LVSId::Module||b.v->type_id==LVSId::Function)continue;
-            if(!first)json+=',';first=false;++count;
-            json+="{\"name\":"+quoted_json(name)+",\"value\":"+quoted_json(preview(b.v))+",\"type\":"+quoted_json(b.v->k())+"}";
+        bool first=true;Snapshot snapshot;
+        string top=snapshot.variables(s);
+        for(auto it=frames.rbegin();it!=frames.rend();++it){if(!first)json+=',';first=false;
+            json+="{\"name\":"+quoted_json(it->name)+",\"line\":"+to_string(it->line);
+            if(it!=frames.rbegin())json+=",\"variables\":"+snapshot.variables(it->scope.lock());
+            json+="}";
         }
-        emit(json+"]}");commands();
+        emit(json+"],\"variables\":"+top+"}");commands();
     }
 };
 inline thread_local Session* current=nullptr;

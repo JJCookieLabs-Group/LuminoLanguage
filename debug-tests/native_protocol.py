@@ -62,6 +62,7 @@ with tempfile.TemporaryDirectory() as d:
         dbg.send("stepIn");e=dbg.stopped(5,1)
         assert e["frames"][0]["name"]=="twice" and e["frames"][1]["line"]==8
         assert {v["name"]:v["value"] for v in e["variables"]}["n"]=="3"
+        assert {v["name"]:v["value"] for v in e["frames"][1]["variables"]}["x"]=="3"
         dbg.send("next");e=dbg.stopped(6,1)
         assert {v["name"]:v["value"] for v in e["variables"]}["local"]=="6"
         dbg.send("stepOut");e=dbg.stopped(9,0)
@@ -73,6 +74,15 @@ with tempfile.TemporaryDirectory() as d:
         dbg.event("ready");dbg.send("breakpoints 8");dbg.event("breakpoints");dbg.send("continue");dbg.stopped(8)
         dbg.send("next");dbg.stopped(9,0)
         dbg.send("terminate");assert dbg.end()==""
+    # Inspect packed and nested values without touching program state.
+    p.write_text('addm //Console//\nConsole.init()\nlist vec:(int)=[1,2,3]\nlist nested:(any)=[vec,[4,5]]\nConsole.println(vec[0]+nested[1][1])\n',encoding="utf-8")
+    with Debug(p) as dbg:
+        dbg.event("ready");dbg.send("breakpoints 5");dbg.event("breakpoints");dbg.send("continue")
+        e=dbg.stopped(5)
+        vals={v["name"]:v for v in e["variables"]}
+        assert [x["value"] for x in vals["vec"]["children"]]==["1","2","3"],vals
+        assert vals["nested"]["children"][1]["children"][1]["value"]=="5",vals
+        dbg.send("continue");assert dbg.end()=="6\n"
     p.write_text("function f(; return:(int)):{",encoding="utf-8")
     with Debug(p) as dbg:
         assert dbg.end(1)==""

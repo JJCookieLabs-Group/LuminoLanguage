@@ -9,6 +9,10 @@ struct MemoryEstimate {
     unordered_set<const void*> seen_values,seen_scopes,seen_storage;
     vector<V> values;
     vector<S> scopes;
+    // Optional diagnostic-only attribution of reachable data by owning type.
+    std::array<uint64_t,adaptive_counts::value_type_count>* by_type=nullptr;
+    size_t max_nodes=0;
+    void node_limit(){if(max_nodes&&values.size()+scopes.size()>=max_nodes)throw std::length_error("memory profile node limit");}
     void charge(uint64_t n){
         if(n>numeric_limits<uint64_t>::max()-bytes)bytes=numeric_limits<uint64_t>::max();else bytes+=n;
         if(bytes>budget.limit)budget.publish(bytes);
@@ -17,8 +21,8 @@ struct MemoryEstimate {
         if(width&&n>numeric_limits<uint64_t>::max()/width)charge(numeric_limits<uint64_t>::max());
         else charge(uint64_t(n)*width);
     }
-    void value(const V& v){if(v&&seen_values.insert(v.get()).second){charge(64);values.push_back(v);}}
-    void scope(const S& s){if(s&&seen_scopes.insert(s.get()).second){charge(sizeof(Scope));scopes.push_back(s);}}
+    void value(const V& v){if(v&&seen_values.insert(v.get()).second){node_limit();charge(64);if(by_type)(*by_type)[static_cast<unsigned>(v->type_id)]+=64;values.push_back(v);}}
+    void scope(const S& s){if(s&&seen_scopes.insert(s.get()).second){node_limit();charge(sizeof(Scope));scopes.push_back(s);}}
     bool storage(const void* p){return p&&seen_storage.insert(p).second;}
     void hash(const CLVSHashIndex& h){array(h.flat.capacity(),sizeof(CLVSHashIndex::Slot));array(h.entries.size(),48);}
     void integer_buffer(const CLVSIntBuffer& b){
@@ -38,6 +42,7 @@ struct MemoryEstimate {
         }
     }
     void inspect(const V& v){
+        const auto before=bytes;
         switch(v->type_id){
         case LVSId::String:{
             auto& x=static_cast<const LVSString&>(*v);
@@ -50,7 +55,7 @@ struct MemoryEstimate {
         case LVSId::Tuple:{auto& x=static_cast<const LVSTuple&>(*v);array(x.a_.capacity(),sizeof(V));if(auto p=clvs_native_tuple(v))integer_buffer(p->native_values);else if(auto p=dynamic_cast<const CLVSFixedTupleStorage*>(v.get()))if(!p->legacy)array(p->length,sizeof(V));break;}
         case LVSId::Set:{auto& x=static_cast<const LVSSet&>(*v);array(x.a_.capacity(),sizeof(V));flat(x.flat);if(auto p=dynamic_cast<const LVSIndexedSet*>(v.get()))hash(p->index);break;}
         case LVSId::Dict:{auto& x=static_cast<const LVSDict&>(*v);array(x.dict_.capacity(),sizeof(pair<V,V>));flat(x.flat);if(auto p=dynamic_cast<const LVSIndexedDict*>(v.get()))hash(p->index);break;}
-        case LVSId::Bytes:{if(auto p=clvs_native_bytes(v)){charge(p->capacity());break;}auto& x=static_cast<const LVSBytes&>(*v);array(x.a_.capacity(),sizeof(V));for(auto& i:x.a_)value(i);break;}
+        case LVSId::Bytes:{if(auto p=clvs_native_bytes(v)){charge(p->capacity());break;}auto& x=static_cast<const LVSBytes&>(*v);array(x.a_.capacity(),sizeof(V));break;}
         default:break;
         }
         if(auto p=clvs_native_table(v);p&&storage(p->data.get())){
@@ -59,15 +64,17 @@ struct MemoryEstimate {
             array(x.dense_values.capacity(),sizeof(int64_t));array(x.occupied.capacity(),sizeof(uint64_t));
             array(x.order.capacity(),sizeof(uint32_t));array(x.positions.capacity(),sizeof(uint32_t));hash(x.native_index);
         }
+        if(by_type)(*by_type)[static_cast<unsigned>(v->type_id)]+=bytes-before;
+        if(v->type_id==LVSId::Bytes&&!clvs_native_bytes(v))for(auto& i:static_cast<const LVSBytes&>(*v).a_)value(i);
         gc_value_edges(v,[this](const V& x){value(x);},[this](const S& s){scope(s);});
     }
-    void run(const V& extra){
+    void run(const V& extra,bool include_registry=true){
         // Scope registry also covers temporary local scopes not rooted in
         // the worker's global bindings. Weak Value registry covers boxed
         // collection temporaries on the evaluation stack.
         value(extra);
-        for(auto& w:lvs_gc_values)value(w.lock());
-        for(auto& w:lvs_gc_scopes)scope(w.lock());
+        if(include_registry){for(auto& w:lvs_gc_values)value(w.lock());
+        for(auto& w:lvs_gc_scopes)scope(w.lock());}
         size_t vi=0,si=0;
         while(vi<values.size()||si<scopes.size()){
             if(si<scopes.size()){

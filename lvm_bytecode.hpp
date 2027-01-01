@@ -448,6 +448,91 @@ inline void disassemble(const P& p,ostream& out,int depth=0){
         for(auto& b:i.blocks)disassemble(b,out,depth+1);
     }
 }
+// Developer-only listing of canonical LVM instructions, not a trace of a
+// particular optimized runtime path. Preserve the legacy disassembly format.
+struct BytecodeInspection {
+    ostream& out;
+    size_t instructions=0,blocks=0,functions=0,markers=0;
+    std::array<size_t,static_cast<size_t>(Op::ImportDefault)+1> histogram{};
+    static string quote(const string& s){
+        string r="\"";
+        static constexpr char hex[]="0123456789abcdef";
+        for(unsigned char c:s){
+            if(c=='"'||c=='\\'){r+='\\';r+=char(c);}
+            else if(c=='\n')r+="\\n";else if(c=='\r')r+="\\r";else if(c=='\t')r+="\\t";
+            else if(c<32||c==127){r+="\\x";r+=hex[c>>4];r+=hex[c&15];}
+            else r+=char(c);
+        }
+        return r+'"';
+    }
+    void strings(const char* label,const vector<string>& values){
+        if(values.empty())return;
+        out<<" "<<label<<"=[";
+        bool first=true;for(const auto& v:values){if(!first)out<<", ";first=false;out<<quote(v);}out<<"]";
+    }
+    void code(const P& p,const string& role,size_t depth=0){
+        if(!p)return;
+        const string pad(depth*2,' ');
+        out<<pad<<"block "<<blocks++<<" "<<role<<" ("<<p->ins.size()<<" instructions)\n";
+        for(size_t j=0;j<p->ins.size();++j){
+            const auto& i=p->ins[j];
+            ++instructions;++histogram[static_cast<size_t>(i.op)];if(i.line>0)++markers;
+            out<<pad<<"  @"<<j<<" line="<<(i.line>0?to_string(i.line):"-")<<" "<<opname(i.op);
+            if(!i.t.empty())out<<" t="<<quote(i.t);
+            if(!i.u.empty())out<<" u="<<quote(i.u);
+            switch(i.op){
+                case Op::Jump:case Op::JumpFalse:case Op::JumpTrue:out<<" target=@"<<i.target;break;
+                case Op::CallNamedDirect:case Op::List:case Op::Tuple:case Op::Set:case Op::Dict:
+                case Op::Format:case Op::Slice:case Op::Multi:case Op::Declare:case Op::Special:
+                case Op::Signal:case Op::Try:out<<" count="<<i.count;break;
+                default:if(i.count)out<<" count="<<i.count;break;
+            }
+            if(i.constant)out<<" constant("<<i.constant->k()<<")="<<(i.constant->k()=="string"?quote(i.constant->sread()):quote(show(i.constant)));
+            strings("names",i.names);strings("sources",i.sources);
+            if(i.site){
+                static constexpr const char* kinds[]={"direct","member","named","select-value","select-call"};
+                out<<" call="<<kinds[static_cast<size_t>(i.site->kind)]
+                   <<" receiver="<<quote(i.site->receiver_name)<<" member="<<quote(i.site->name)
+                   <<" argc="<<i.site->args.size();
+                if(i.site->direct_attr)out<<" quoted-member";
+            }
+            out<<"\n";
+            if(i.fn){
+                ++functions;
+                out<<pad<<"    "<<(i.fn->cls?"class ":"function ")<<quote(i.fn->name);
+                if(!i.fn->module.empty())out<<" module="<<quote(i.fn->module);
+                out<<" returns="<<quote(i.fn->ret)<<"\n";
+                for(const auto& a:i.fn->params){
+                    out<<pad<<"    parameter "<<quote(a.name);strings("types",a.types);out<<"\n";
+                    code(a.fallback,"default "+quote(a.name),depth+2);
+                }
+                code(i.fn->body,"body",depth+2);
+            }
+            if(i.site){
+                code(i.site->receiver,"receiver",depth+2);
+                for(size_t k=0;k<i.site->args.size();++k){
+                    auto& a=i.site->args[k];auto arg="argument "+to_string(k);
+                    if(a.named)arg+=" "+quote(a.name);
+                    code(a.code,arg,depth+2);
+                    code(a.callback_name,"callback name "+arg,depth+2);
+                    code(a.callback_args,"callback args "+arg,depth+2);
+                    code(a.callback_receiver,"callback receiver "+arg,depth+2);
+                }
+            }
+            for(size_t k=0;k<i.blocks.size();++k)code(i.blocks[k],"child "+to_string(k),depth+2);
+        }
+    }
+    void summary(){
+        out<<"Summary: "<<instructions<<" instructions, "<<blocks<<" blocks, "<<functions
+           <<" function/class declarations, "<<markers<<" recorded line markers\nOpcode counts:\n";
+        for(size_t n=0;n<histogram.size();++n)if(histogram[n])out<<"  "<<opname(static_cast<Op>(n))<<": "<<histogram[n]<<"\n";
+    }
+};
+inline void inspect_bytecode(const P& p,ostream& out){
+    out<<"Canonical LVM bytecode (instruction offsets are local to each block; '-' means no recorded line marker)\n";
+    BytecodeInspection inspection{out};inspection.code(p,"root");inspection.summary();
+}
+
 }
 
 

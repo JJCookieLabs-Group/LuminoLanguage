@@ -121,7 +121,7 @@ HALT
     bad.write_text('CONST "once"\nCALL println 1\nCONST 1\nCONST 0\nBINARY /\nPOP\nHALT\n')
     q=run([bad],error='division')
     assert q.stdout=='once\n',q.stdout
-    run([hello,'--disk-run'],error='adaptive run requires')
+    run([hello,'--disk-cache'],error='adaptive run requires')
     run(['--compile',hello,'--format','1'],error='LASM requires LMC2')
     assert not list(p.glob('*.lmcx'))
 print(f'{checks} LASM CLI checks passed')

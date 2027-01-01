@@ -33,12 +33,12 @@ with tempfile.TemporaryDirectory(prefix="lm-lazy-") as tmp:
     oracle=run(src)[1]
     out,stats=profile()
     assert out==oracle and stats["deferred_functions"]==5000 and stats["compiled_deferred_functions"]==1 and stats["materialized_functions"]==1 and stats["lazy_compilation_cumulative_ms"]>0,stats
-    out,cold=profile("--cache-run")
+    out,cold=profile("--cached-run")
     assert out==oracle and cold["mode"]=="lazy-cache" and cold["compiled_deferred_functions"]==1 and cold["lazy_cache_misses"]==1,cold
-    out,warm=profile("--cache-run")
+    out,warm=profile("--cached-run")
     assert out==oracle and warm["compiled_deferred_functions"]==0 and warm["lazy_cache_hits"]==1 and warm["materialized_functions"]==1 and warm["lazy_compilation_cumulative_ms"]==0,warm
     src.write_text(src.read_text().replace("return x+4999","return x+5000"),encoding="utf-8")
-    out,edited=profile("--cache-run")
+    out,edited=profile("--cached-run")
     assert out==run(src)[1] and out!=oracle and edited["lazy_cache_misses"]==1 and edited["compiled_deferred_functions"]==1,edited
     print("PASS 5000 declarations, only one body compiled; warm persistent function cache; edit invalidation")
     # Classes, methods, default arguments, recursion, dynamic closures, lambdas.
@@ -74,7 +74,7 @@ Console.println("OK")
     assert parity(src)[1].strip()=="OK"
     for extra in ({"LUMINO_VM":"0","LUMINO_LVM_LOCAL":"0"},{"LUMINO_VM":"1","LUMINO_LVM_LOCAL":"0"}):
         parity(src,extra=extra)
-    a=run(src,"--lazy-run","--cache-run");b=run(src,"--lazy-run","--cache-run")
+    a=run(src,"--lazy-run","--cached-run");b=run(src,"--lazy-run","--cached-run")
     assert a==b==run(src),(a,b,run(src))
     print("PASS recursive calls, nested closures, lambda, classes, methods, cache fallback for nested bodies")
     mod=root/"mylib.lmno";mod.write_text('function answer(;return:(int)):{return 73}\nfunction unused(;return:(int)):{return 99}\n',encoding="utf-8")
@@ -89,7 +89,7 @@ Console.println("OK")
     src.write_text('from #Console# use {println("must not print")}\nfunction bad(;return:(int)):{return @}\n',encoding="utf-8")
     a=run(src);b=run(src,"--lazy-run")
     assert a==b and a[0]!=0 and not a[1]
-    for flag in ("--disk-run","--instant-run","--lazy-run"):
+    for flag in ("--disk-cache","--incremental-run","--lazy-run"):
         assert run(src,"--lazy-run",flag)[0]!=0
     print("PASS source module lazy bodies, selective imports, syntax validation, contradictory flags")
     # Exercise isolated workers as well as deterministic existing language tests.

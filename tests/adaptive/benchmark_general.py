@@ -62,11 +62,11 @@ def cache_bytes(env):
     d=Path(env["LUMINO_CACHE_DIR"])/"adaptive-265"
     return sum(x.stat().st_size for x in d.glob("*") if x.is_file())
 rng=random.Random(2652026)
-modes=[("normal",[]),("cache-cold",["--cache-run"]),("cache-warm",["--cache-run"]),
-       ("disk",["--disk-run"]),("instant",["--instant-run"]),("lazy",["--lazy-run"]),
-       ("lazy-cache-cold",["--lazy-run","--cache-run"]),("lazy-cache-warm",["--lazy-run","--cache-run"]),
-       ("low-memory",["--low-memory"]),("disk-low",["--disk-run","--low-memory"]),
-       ("instant-low",["--instant-run","--low-memory"])]
+modes=[("normal",[]),("cache-cold",["--cached-run"]),("cache-warm",["--cached-run"]),
+       ("disk",["--disk-cache"]),("instant",["--incremental-run"]),("lazy",["--lazy-run"]),
+       ("lazy-cache-cold",["--lazy-run","--cached-run"]),("lazy-cache-warm",["--lazy-run","--cached-run"]),
+       ("low-memory",["--low-memory"]),("disk-low",["--disk-cache","--low-memory"]),
+       ("instant-low",["--incremental-run","--low-memory"])]
 if base:modes.insert(0,("2.6.4-stable",[]))
 results=[];profiles=[];startup=[]
 with tempfile.TemporaryDirectory(prefix="lm-adaptive-bench-") as tmp:

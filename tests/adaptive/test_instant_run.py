@@ -18,7 +18,7 @@ with tempfile.TemporaryDirectory(prefix="lm-instant-") as tmp:
                          capture_output=True,encoding="utf-8",errors="replace",timeout=30)
         return p.returncode,p.stdout,p.stderr
     def parity(file,args=(),extra=None):
-        a=run(file,*args,extra=extra);b=run(file,"--instant-run",*args,extra=extra)
+        a=run(file,*args,extra=extra);b=run(file,"--incremental-run",*args,extra=extra)
         assert a==b,(file,a,b)
         assert a[0]==0,(file,a)
         return a
@@ -54,21 +54,21 @@ Console.println("你好 🌟 café")
         assert "source" in result[1] and "你好" in result[1]
     print("PASS BOM, comments, multiline imports, operators, else, loops, methods, args, Unicode")
     src.write_text('from #Console# use {println("first")};\nvar missing:(int)=\n',encoding="utf-8")
-    a=run(src);b=run(src,"--instant-run")
+    a=run(src);b=run(src,"--incremental-run")
     assert a[0]!=0 and b[0]!=0 and a[1]=="" and b[1].strip()=="first",(a,b)
     # Error coordinates stay identical even after previous source is released.
     assert a[2]==b[2],(a,b)
     src.write_text('from #Console# use {println("first")};\n@\n',encoding="utf-8")
-    a=run(src);b=run(src,"--instant-run")
+    a=run(src);b=run(src,"--incremental-run")
     assert a[0]!=0 and b[0]!=0 and a[1]=="" and b[1].strip()=="first" and a[2]==b[2],(a,b)
     print("PASS truly progressive execution before later syntax and lexical errors")
 
     src.write_text('var x:(int)=0\n'+("x+=1;\n"*20000)+'from #Console# use {println(x)}\n',encoding="utf-8")
     assert parity(src)[1].strip()=="20000"
-    a=run(src,"--instant-run","--profile-json")
+    a=run(src,"--incremental-run","--profile-json")
     stats=json.loads(a[2].splitlines()[-1]);assert a[0]==0 and a[1].strip()=="20000" and stats["mode"]=="instant" and stats["streamed_statements"]==20002 and stats["peak_top_level_statement_instructions"]>0
-    for flag in ("--cache-run","--disk-run","--instant-run"):
-        assert run(src,"--instant-run",flag)[0]!=0
+    for flag in ("--cached-run","--disk-cache","--incremental-run"):
+        assert run(src,"--incremental-run",flag)[0]!=0
     print("PASS 20 000 statements, profiling combination, contradictory flags")
     mod=root/"mylib.lmno"
     mod.write_text('function answer(;return:(int)):{return 73}\n',encoding="utf-8")
@@ -81,7 +81,7 @@ Console.println("你好 🌟 café")
         import queue
         fifo=root/"streaming.lmno";os.mkfifo(fifo)
         permit=threading.Event()
-        child=subprocess.Popen([str(engine),str(fifo),"--instant-run"],cwd=root,env=env,
+        child=subprocess.Popen([str(engine),str(fifo),"--incremental-run"],cwd=root,env=env,
                                stdout=subprocess.PIPE,stderr=subprocess.PIPE,encoding="utf-8")
         def produce():
             with fifo.open("w",encoding="utf-8") as f:

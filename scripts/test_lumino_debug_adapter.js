@@ -57,9 +57,14 @@ function mockTests(){
  const scope=response(request('scopes',{frameId:1})).body.scopes[0];
  assert.equal(response(request('variables',{variablesReference:scope.variablesReference})).body.variables[0].value,'41');
  request('stepIn');
- nativeEvent({event:'stopped',reason:'step',line:4,depth:1,frames:[{name:'add',line:4},{name:'<main>',line:7}],variables:[{name:'x',value:'41',type:'int'}]});
+ nativeEvent({event:'stopped',reason:'step',line:4,depth:1,frames:[{name:'add',line:4},{name:'<main>',line:7,variables:[{name:'a',value:'41',type:'int'}]}],variables:[{name:'x',value:'41',type:'int'},{name:'list',value:'lst (1 items)',children:[{name:'[0]',value:'42',type:'int'}]}]});
  assert.equal(response(request('stackTrace',{threadId:1})).body.stackFrames.length,2);
- assert.deepEqual(response(request('scopes',{frameId:2})).body.scopes,[]);
+ const caller=response(request('scopes',{frameId:2})).body.scopes[0];
+ assert.equal(response(request('variables',{variablesReference:caller.variablesReference})).body.variables[0].value,'41');
+ const callee=response(request('scopes',{frameId:1})).body.scopes[0];
+ const list=response(request('variables',{variablesReference:callee.variablesReference})).body.variables.find(v=>v.name==='list');
+ assert.equal(response(request('variables',{variablesReference:list.variablesReference})).body.variables[0].value,'42');
+ assert.deepEqual(response(request('variables',{variablesReference:scope.variablesReference})).body.variables,[]);
  assert(response(request('stepOut')).success);assert.equal(commands.at(-1),'stepOut\n');
  // Running termination immediately kills the backend.
  assert(response(request('disconnect')).success);assert.equal(kills,1);
