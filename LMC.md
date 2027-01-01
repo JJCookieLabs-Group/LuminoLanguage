@@ -52,7 +52,7 @@ its actual argc/argv, with mode native and isCompiled true.
 
 ## Format
 LMC has no source payload and does not run the source parser when loaded. Header (24 bytes):
-- 8 bytes magic: LMC NUL LVM LF
+- 8 bytes magic: LMC NUL LVM LF (legacy magic, unchanged)
 - little-endian uint32 format version (1 or 2), syntax mode (0 modern, 1 legacy)
 - little-endian uint32 payload length and CRC32 of payload
 
@@ -68,7 +68,7 @@ The fast-function and virtual-frame plans are derived from bytecode. The typed
 loop, inline-function, compact-call and local-register compiler inputs are also
 reconstructed for recognized canonical instruction patterns, then compiled and
 compared with the original generic instructions before enabling these plans.
-Unknown patterns retain Generic LVM. No optimizer-specific pointers, arbitrary
+Unknown patterns retain GenVM. No optimizer-specific pointers, arbitrary
 register recipes, or second independent semantic program are embedded in LMC2.
 This deliberately preserves checked fallback behavior; full optimizer parity for
 all language constructs is not yet guaranteed.

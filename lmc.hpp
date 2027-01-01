@@ -1,5 +1,5 @@
 #pragma once
-// LMC1/LMC2: platform-neutral, canonical LVM instructions, not source text.
+// LMC1/LMC2: platform-neutral, canonical LumVM instructions, not source text.
 // Optimized recipes are derived from validated canonical instructions.
 #include <array>
 #include <string_view>

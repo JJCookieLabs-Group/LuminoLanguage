@@ -291,8 +291,8 @@ struct GenericFramePlan {
             if(!ref.local())return lexical->get(ref.name);
             auto v=values[ref.slot];if(!v||v->type_id==LVSId::Unset)throw Error("uninitialized variable "+ref.name);return v;
         };
-        auto pop=[&](){if(stack.empty())throw Error("LVM stack underflow");V v=std::move(stack.back());stack.pop_back();return v;};
-        auto take=[&](size_t n){if(n>stack.size())throw Error("LVM stack underflow");A a(make_move_iterator(stack.end()-n),make_move_iterator(stack.end()));stack.resize(stack.size()-n);return a;};
+        auto pop=[&](){if(stack.empty())throw Error("LumVM stack underflow");V v=std::move(stack.back());stack.pop_back();return v;};
+        auto take=[&](size_t n){if(n>stack.size())throw Error("LumVM stack underflow");A a(make_move_iterator(stack.end()-n),make_move_iterator(stack.end()));stack.resize(stack.size()-n);return a;};
         size_t pc=0;int at=owner->body&&!owner->body->ins.empty()?owner->body->ins.front().line:0;
         V result;bool returned=false;
         try{
@@ -324,7 +324,7 @@ struct GenericFramePlan {
             case K::DirectCall:{
                 auto target=read(i.ref);
                 if(i.source->u=="direct"&&target->type_id==LVSId::Function&&!target->bytecode()->module.empty())throw Error("use pkgExtension.method(name, tuple) for package methods");
-                if(i.arg>stack.size())throw Error("LVM stack underflow");
+                if(i.arg>stack.size())throw Error("LumVM stack underflow");
                 if(target==rt.local_builtin_set&&i.arg==1){
                     const auto& arg=stack.back();
                     if(arg->type_id==LVSId::String||arg->type_id==LVSId::List||arg->type_id==LVSId::Tuple||arg->type_id==LVSId::Set){

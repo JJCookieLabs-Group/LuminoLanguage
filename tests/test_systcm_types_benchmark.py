@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory() as td:
                 declaration='list data:(int)=[]';write=f'data.append({expression})';suffix='';expected_bytes=0;bytes_expr='0'
             p=root/f'{t}-{kind}.lmno'
             p.write_text(common+f'{declaration}\nfor(var i:(int)=0,i<{n},i++):{{{write}}}\nvar sum:(int)=0\nfor(var i:(int)=0,i<{n},i++):{{sum+=data[i]}}\nConsole.println(sum,":",{bytes_expr},":",time.end(start)*1000,":",rescon.memory_peak())\n{suffix}\n',encoding='utf-8')
-            for vm,vmflag,local in [('OVM','1','1'),('GVM','0','0'),('TVM','1','0')]:
+            for vm,vmflag,local in [('OptVM','1','1'),('GenVM','0','0'),('TypVM','1','0')]:
                 env=dict(os.environ,LUMINO_LEGACY='0',LUMINO_VM=vmflag,LUMINO_LVM_LOCAL=local)
                 for i in range(repeats+1):
                     start=time.perf_counter();q=subprocess.run(([str(probe)] if probe else [])+[str(exe),str(p)],env=env,capture_output=True,encoding='utf-8',errors='replace',timeout=120);wall=(time.perf_counter()-start)*1000

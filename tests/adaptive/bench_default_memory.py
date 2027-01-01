@@ -70,7 +70,7 @@ Console.println(total)
     }
     for name,(code,expected) in fixtures.items():
         source=root/(name+'.lmno');source.write_text(code,encoding='utf-8')
-        for mode,vm,local in [('OVM','1','1'),('GVM','0','0'),('TVM','1','0')]:
+        for mode,vm,local in [('OptVM','1','1'),('GenVM','0','0'),('TypVM','1','0')]:
             env=dict(os.environ,LUMINO_LEGACY='0',LUMINO_VM=vm,LUMINO_LVM_LOCAL=local,LUMINO_MULTITASKS_POOL_SIZE='8')
             for i in range(a.repeats+1):
                 order=[('baseline',base),('candidate',engine)]
@@ -93,7 +93,7 @@ with Path(a.out).with_suffix('.csv').open('w',newline='') as f:
 print('DEFAULT_MEMORY_ORACLE_OK',len(rows))
 
 # Prove a meaningful default-mode improvement on the large-source fixture.
-for vm in ('OVM','GVM','TVM'):
+for vm in ('OptVM','GenVM','TypVM'):
     peak=lambda name: statistics.median(r['peak_mib'] for r in rows if r['case']=='large-source' and r['vm']==vm and r['engine']==name)
     assert peak('candidate') < peak('baseline')*(1-a.minimum_large_reduction),(vm,peak('baseline'),peak('candidate'))
 print('DEFAULT_MEMORY_REDUCTION_OK')

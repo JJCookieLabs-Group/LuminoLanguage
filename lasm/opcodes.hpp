@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <array>
 
-// Official LVM identifiers; LMCX operands and semantics are experimental.
+// Official LumVM identifiers; LMCX operands and semantics are experimental.
 enum class Opcode : uint8_t {
     Const, Load, Unary, Binary, Truth, Jump, JumpFalse, JumpTrue, Pop,
     Format, List, Tuple, Dict, GetAttr, GetIndex, Slice, Call, Select, Closure,

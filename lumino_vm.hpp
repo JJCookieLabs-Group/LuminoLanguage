@@ -1,6 +1,6 @@
 #include "task_control.hpp"
 #pragma once
-// LVM typed register compiler for eligible side-effect-free loops and conditional blocks.
+// LumVM typed register compiler for eligible side-effect-free loops and conditional blocks.
 #include "native_lvs.hpp"
 namespace lumino_vm {
 #if defined(__GNUC__) && !defined(__clang__)
@@ -29,7 +29,7 @@ enum class Op:unsigned char {Move,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,Eq,N
 struct Instruction {
     Op op;uint32_t d,a,b,c;
     Instruction(Op op_,size_t d_=0,size_t a_=0,size_t b_=0,size_t c_=0):op(op_),d(static_cast<uint32_t>(d_)),a(static_cast<uint32_t>(a_)),b(static_cast<uint32_t>(b_)),c(static_cast<uint32_t>(c_)){
-        if(d_>UINT32_MAX||a_>UINT32_MAX||b_>UINT32_MAX||c_>UINT32_MAX)throw Error("LVM register program too large");
+        if(d_>UINT32_MAX||a_>UINT32_MAX||b_>UINT32_MAX||c_>UINT32_MAX)throw Error("LumVM register program too large");
     }
 };
 struct TypedPopError:Error {
@@ -390,7 +390,7 @@ struct Plan {
         auto base=f->a()[0];bool explicit_module=base->k()=="attr"&&base->t=="smanip"&&base->a().size()==1;
         if(explicit_module){if(!smanip_ready)return false;base=base->a()[0];}
         // A literal codec selecting a string result can remain in typed registers.
-        // Text encodings producing bytes and dynamic/unknown names use generic LVM.
+        // Text encodings producing bytes and dynamic/unknown names use generic LumVM.
         if(explicit_module&&f->t=="encode"&&n->a().size()==2){
             string name;if(!string_literal(n->a()[1],name))return false;
             name=smanip_impl::encoding_name(name);Op op;
@@ -954,7 +954,7 @@ struct Plan {
             case 2:returned=make_lumino_bool(bools[ins.a].value);break;
             case 3:returned=num(floats[ins.a].value);break;
             case 4:returned=text(strings[ins.a].value);break;
-            default:throw Error("invalid typed LVM return");
+            default:throw Error("invalid typed LumVM return");
         }
     }
     bool tight_executed=false;
@@ -962,7 +962,7 @@ struct Plan {
     // A checked native kernel for the common four-operation counted-loop shape.
     // The accumulator and counter stay in machine registers. If arithmetic
     // overflows, commit only completed iterations and resume at the exact
-    // arithmetic instruction using the normal arbitrary-precision LVM.
+    // arithmetic instruction using the normal arbitrary-precision LumVM.
     template<Op O,int SourceMode,bool Controlled>
     bool tight_integer(const Instruction& body,const Instruction& inc,int64_t bound,size_t& pc){
 #if defined(__GNUC__) || defined(__clang__)
@@ -1490,7 +1490,7 @@ struct Plan {
             case Op::Eq:if(compare(regs[ins.a],regs[ins.b])!=0)pc=ins.d;break;
             case Op::Ne:if(compare(regs[ins.a],regs[ins.b])==0)pc=ins.d;break;
             default:{
-                throw Error("invalid typed LVM opcode");
+                throw Error("invalid typed LumVM opcode");
 
             }
             }

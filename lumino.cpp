@@ -1418,7 +1418,7 @@ struct RegisterValue {
         return val();
     }
 };
-// Generic VM keeps new scalar temporaries inline. Rebox only at an observable boundary.
+// GenVM keeps new scalar temporaries inline. Rebox only at an observable boundary.
 // A variable's existing unique scalar box can be updated in place without exposing
 // the mutation to aliases, closures, collections or native plugins.
 [[gnu::noinline]] void store_register(const lvm::Instruction& i,Binding& dst,RegisterValue value){
@@ -1745,7 +1745,7 @@ V register_execute(const lvm::P& p,const S& s,const V* locals,size_t count,bool 
     int at=0;try{
     using O=lvm::Op;
     boost::container::small_vector<RegisterValue,8> stack;
-    auto pop=[&](){if(stack.empty())throw Error("LVM register stack underflow");auto v=std::move(stack.back());stack.pop_back();return v;};
+    auto pop=[&](){if(stack.empty())throw Error("LumVM register stack underflow");auto v=std::move(stack.back());stack.pop_back();return v;};
     ++lvm_register_execs;
     size_t pc=0;
     while(pc<p->ins.size()){
@@ -1765,7 +1765,7 @@ V register_execute(const lvm::P& p,const S& s,const V* locals,size_t count,bool 
         case O::JumpTrue:if(stack.back().test())pc=i.target;break;
         case O::Pop:pop();break;
         case O::Format:{
-            if(i.count>stack.size())throw Error("LVM register stack underflow");
+            if(i.count>stack.size())throw Error("LumVM register stack underflow");
             auto base=stack.size()-i.count;string out;
             for(size_t j=base;j<stack.size();++j)stack[j].append_text(out);
             stack.resize(base);stack.emplace_back(text(std::move(out)));break;
@@ -1837,7 +1837,7 @@ V register_call(const V& f,const V* args,size_t count){
     ++lvm_fast_calls;++lvm_register_calls;gc_maybe();++lvm_register_execs;
     const auto& p=def->fast_body;const auto& s=f->scope();int at=0;
     boost::container::small_vector<RegisterValue,8> stack;
-    auto pop=[&](){if(stack.empty())throw Error("LVM register stack underflow");auto v=std::move(stack.back());stack.pop_back();return v;};
+    auto pop=[&](){if(stack.empty())throw Error("LumVM register stack underflow");auto v=std::move(stack.back());stack.pop_back();return v;};
     RegisterValue result;
     try{using O=lvm::Op;for(const auto& i:p->ins){
         task_control::tick();++lvm_instructions;if(i.line){at=i.line;line=i.line;}
@@ -1847,7 +1847,7 @@ V register_call(const V& f,const V* args,size_t count){
         case O::LoadLocal:if(i.count>=checked.size())throw Error("missing local frame");stack.emplace_back(checked[i.count]);break;
         case O::Binary:{auto b=pop(),a=pop();stack.push_back(register_binary(i,std::move(a),std::move(b)));break;}
         case O::Unary:stack.push_back(register_unary(i.t,pop()));break;
-        case O::Format:{if(i.count>stack.size())throw Error("LVM register stack underflow");auto base=stack.size()-i.count;string out;for(size_t j=base;j<stack.size();++j)stack[j].append_text(out);stack.resize(base);stack.emplace_back(text(std::move(out)));break;}
+        case O::Format:{if(i.count>stack.size())throw Error("LumVM register stack underflow");auto base=stack.size()-i.count;string out;for(size_t j=base;j<stack.size();++j)stack[j].append_text(out);stack.resize(base);stack.emplace_back(text(std::move(out)));break;}
         case O::Nop:break;
         default:throw Error("invalid inline return bytecode");
         }
@@ -1896,7 +1896,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
     int at=p&&!p->ins.empty()?p->ins.front().line:0;try{
     using O=lvm::Op;
     gc_maybe();
-    if(!p)throw Error("missing LVM program");
+    if(!p)throw Error("missing LumVM program");
     if(!lumino_debug::active()&&!active_fn&&stack.empty()&&p->ins.size()==1){
         const auto& i=p->ins[0];if(i.op==O::Const||i.op==O::Load||i.op==O::LoadLocal){++lvm_instructions;if(i.line)line=i.line;
             if(i.op==O::Const)return i.constant;if(i.op==O::LoadLocal){if(!locals)throw Error("missing local frame");return locals->at(i.count);}return read_binding(p,i,s);}
@@ -1937,8 +1937,8 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
         }
         if(p->ins.size()>=5&&lvm::linear_scalar(p))return register_execute(p,s,locals?locals->data():nullptr,locals?locals->size():0,discard_result);
     }
-    auto pop=[&](){if(stack.empty())throw Error("LVM stack underflow");V v=std::move(stack.back());stack.pop_back();return v;};
-    auto take=[&](size_t n){if(n>stack.size())throw Error("LVM stack underflow");A r(make_move_iterator(stack.end()-n),make_move_iterator(stack.end()));stack.resize(stack.size()-n);return r;};
+    auto pop=[&](){if(stack.empty())throw Error("LumVM stack underflow");V v=std::move(stack.back());stack.pop_back();return v;};
+    auto take=[&](size_t n){if(n>stack.size())throw Error("LumVM stack underflow");A r(make_move_iterator(stack.end()-n),make_move_iterator(stack.end()));stack.resize(stack.size()-n);return r;};
     size_t pc=0;
     struct VirtualFrame{lvm::P program;S scope;lvm::OperandStack stack;size_t pc;shared_ptr<lvm::Function> fn;int at;};
     vector<VirtualFrame> frames;
@@ -1989,7 +1989,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
         case O::JumpTrue:if(lvs_truth(stack.back()))pc=i.target;break;
         case O::Pop:pop();break;
         case O::Format:{
-            if(i.count>stack.size())throw Error("LVM stack underflow");
+            if(i.count>stack.size())throw Error("LumVM stack underflow");
             auto base=stack.size()-i.count;string r;
             for(size_t j=base;j<stack.size();++j){
                 const auto& x=stack[j];
@@ -2031,7 +2031,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
         case O::Call:case O::Select:stack.push_back(invoke_site(*i.site,s));break;
         case O::CallNamed:{auto args=pop(),name=pop();named_call(s->get(stringval(name)),tupleargs(args));break;}
         case O::CallNamedDirect:{
-            if(i.count>stack.size())throw Error("LVM stack underflow");
+            if(i.count>stack.size())throw Error("LumVM stack underflow");
             auto f=s->get(i.t);
             if(i.u=="direct"&&f->type_id==LVSId::Function&&!f->bytecode()->module.empty())throw Error("use pkgExtension.method(name, tuple) for package methods");
             if(f->type_id==LVSId::Function&&f->bytecode()->deferred)adaptive_lazy::materialize(f->bytecode());
@@ -2259,7 +2259,7 @@ V execute(lvm::P p,S s,lvm::OperandStack stack={},bool class_body=false,const A*
         case O::Nop:break;
         }
     }
-    if(stack.size()>1)throw Error("LVM stack imbalance");return stack.empty()?(discard_result?V{}:val()):stack.back();
+    if(stack.size()>1)throw Error("LumVM stack imbalance");return stack.empty()?(discard_result?V{}:val()):stack.back();
     }catch(const LocatedError&){throw;}catch(const lumino_vm::TypedPopError& e){throw LocatedError(e.what(),e.source_line?e.source_line:(at?at:line));}catch(const Error& e){throw LocatedError(e.what(),at?at:line);}catch(const std::out_of_range&){throw LocatedError("IndexError: argument or index out of range",at?at:line);}
 }
 // AST is accepted only at the compilation boundary.
@@ -2575,7 +2575,7 @@ if(!a.empty()&&(a[0]=="--verify"||a[0]=="--info"||a[0]=="--disassemble")){
     auto path=lpm_paths::from_utf8(a[1]);if(path.extension()!=".lmc")throw Error("expected .lmc file");
     uint32_t actual=0;auto p=lmc::load(path,&actual,false);
     if(a[0]=="--disassemble")lvm::disassemble(p,cout);
-    else if(a[0]=="--info")cout<<"LMC format: "<<actual<<"\nEngine: LVM (Generic + reconstructed Optimized)\nTop-level instructions: "<<p->ins.size()<<"\nBytes: "<<fs::file_size(path)<<"\n";
+    else if(a[0]=="--info")cout<<"LMC format: "<<actual<<"\nEngine: LumVM (GenVM + reconstructed OptVM)\nTop-level instructions: "<<p->ins.size()<<"\nBytes: "<<fs::file_size(path)<<"\n";
     else cout<<"LMC verified\n";
     return 0;
 }
@@ -2628,7 +2628,7 @@ if(!a.empty()&&a[0]=="--debug"){
     catch(const exception& e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';code=1;}
     catch(...){cerr<<"LuminoError: debugger execution failed\n";code=1;}
     lumino_debug::emit("{\"event\":\"exited\",\"code\":"+to_string(code)+"}");return code;
-}if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.6.5-alpha16 — full LVM console\nCopyright (c) 2026 JJCookieLabs\nLicensed under the Apache License, Version 2.0 (Apache-2.0)\nhttps://www.apache.org/licenses/LICENSE-2.0\n\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a()){if(st->k()=="expr"){auto v=r.execute(lvm::Compiler().expression(st->a()[0]),r.root);if(v->k()!="void")cout<<show(v)<<'\n';}else r.execute(lvm::Compiler().statement(st),r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
+}if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.6.5-alpha17 — full LumVM console\nCopyright (c) 2026 JJCookieLabs\nLicensed under the Apache License, Version 2.0 (Apache-2.0)\nhttps://www.apache.org/licenses/LICENSE-2.0\n\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a()){if(st->k()=="expr"){auto v=r.execute(lvm::Compiler().expression(st->a()[0]),r.root);if(v->k()!="void")cout<<show(v)<<'\n';}else r.execute(lvm::Compiler().statement(st),r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
     if(a.size()!=1)throw Error("--benchmark takes no arguments");
     Runtime r(fs::current_path(),base);
     auto ready=chrono::steady_clock::now();
@@ -2667,12 +2667,12 @@ Console.print("CPU time (s): ",rescon.cpu_time(),"\n")
     auto parsed=chrono::steady_clock::now();
     cout<<"Engine initialization since main (ms): "<<chrono::duration<double,milli>(ready-main_start).count()<<"\n";
     cout<<"Benchmark lex + parse (ms): "<<chrono::duration<double,milli>(parsed-ready).count()<<"\n";
-    r.run(std::move(code),r.root);cout<<"VM loops executed: "<<r.vm_loops<<"\nGeneric LVM loops: "<<r.lvm_generic_loops<<"\nGeneric LVM instructions: "<<r.lvm_instructions<<"\n";return 0;
-}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.6.5-alpha16 (LVM + CLVS + LAVS + LVCS, native C++23)\n";return 0;}if(a[0]=="--lvm-opcodes"){cout<<"Generic LVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::ImportDefault);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTyped LVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrClear StrAppendInt StrAppendFloat StrAppendBool StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt MathUnary PointerGetInt PointerSetInt\n";return 0;}if(a[0]=="--lvm-disassemble"){
-    if(a.size()!=2)throw Error("--lvm-disassemble requires FILE.lmno");
+    r.run(std::move(code),r.root);cout<<"VM loops executed: "<<r.vm_loops<<"\nGenVM loops: "<<r.lvm_generic_loops<<"\nGenVM instructions: "<<r.lvm_instructions<<"\n";return 0;
+}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.6.5-alpha17 (LumVM + CLVS + LAVS + LVCS, native C++23)\n";return 0;}if((a[0]=="--lumvm-opcodes"||a[0]=="--lvm-opcodes")){cout<<"GenVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::ImportDefault);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTypVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrClear StrAppendInt StrAppendFloat StrAppendBool StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt MathUnary PointerGetInt PointerSetInt\n";return 0;}if((a[0]=="--lumvm-disassemble"||a[0]=="--lvm-disassemble")){
+    if(a.size()!=2)throw Error("--lumvm-disassemble requires FILE.lmno");
     auto path=lpm_paths::from_utf8(a[1]);auto p=path.extension()==".lmc"?lmc::load(path):path.extension()==".lasm"?lmc::decode(lumino_lasm::assemble(path,false).bytes):lvm::Compiler().block(Parser(readfile(path)).seq());
     lvm::disassemble(p,cout);return 0;
-}if(a[0]=="--help"||a[0]=="-h"){cout<<"lumino [run] FILE.lmno|FILE.lasm|FILE.lmc [--cached-run|--disk-cache|--incremental-run|--lazy-run] [--low-memory] [--profile|--profile-json] [--stack-trace] [--] [ARGS...]\nlumino --cache-info | --cache-clear\nlumino check FILE.lmno|FILE.lasm|FILE.lmc\nlumino --compile FILE.lmno|FILE.lasm [-o FILE.lmc] [--format 1|2]\nlumino --compile-internals DIRECTORY\nlumino --info|--verify|--disassemble FILE.lmc\nlumino --inspect FILE.lmno|FILE.lasm|FILE.lmc\nlumino --mdl MODULE [ARGS...] (alias --module)\nlumino new PROJECT | docs | --version | --benchmark | --lvm-opcodes | --lvm-disassemble FILE.lmno\nNo arguments: interactive console.\n";return 0;}if(a[0]=="docs"){auto p=base/"LANGUAGE.md";if(!fs::exists(p))p=base.parent_path()/"LANGUAGE.md";cout<<readfile(p);return 0;}if(a[0]=="new"){if(a.size()!=2||fs::exists(a[1]))throw Error("new requires a nonexistent directory");fs::create_directories(a[1]);ofstream f(fs::path(a[1])/"main.lmno");f<<"addm //Console//\nConsole.init()\nConsole.print(\"Hello World!\\n\")\n";return 0;}bool checkonly=a[0]=="check"||a[0]=="--check";if(a[0]=="run"||checkonly)a.erase(a.begin());
+}if(a[0]=="--help"||a[0]=="-h"){cout<<"lumino [run] FILE.lmno|FILE.lasm|FILE.lmc [--cached-run|--disk-cache|--incremental-run|--lazy-run] [--low-memory] [--profile|--profile-json] [--stack-trace] [--] [ARGS...]\nlumino --cache-info | --cache-clear\nlumino check FILE.lmno|FILE.lasm|FILE.lmc\nlumino --compile FILE.lmno|FILE.lasm [-o FILE.lmc] [--format 1|2]\nlumino --compile-internals DIRECTORY\nlumino --info|--verify|--disassemble FILE.lmc\nlumino --inspect FILE.lmno|FILE.lasm|FILE.lmc\nlumino --mdl MODULE [ARGS...] (alias --module)\nlumino new PROJECT | docs | --version | --benchmark | --lumvm-opcodes | --lumvm-disassemble FILE.lmno\nNo arguments: interactive console.\n";return 0;}if(a[0]=="docs"){auto p=base/"LANGUAGE.md";if(!fs::exists(p))p=base.parent_path()/"LANGUAGE.md";cout<<readfile(p);return 0;}if(a[0]=="new"){if(a.size()!=2||fs::exists(a[1]))throw Error("new requires a nonexistent directory");fs::create_directories(a[1]);ofstream f(fs::path(a[1])/"main.lmno");f<<"addm //Console//\nConsole.init()\nConsole.print(\"Hello World!\\n\")\n";return 0;}bool checkonly=a[0]=="check"||a[0]=="--check";if(a[0]=="run"||checkonly)a.erase(a.begin());
 if(a.empty())throw Error("expected source or bytecode file");
 fs::path path=fs::absolute(lpm_paths::from_utf8(a[0]));bool compiled=path.extension()==".lmc";bool assembly=path.extension()==".lasm";
 if(!compiled&&!assembly&&path.extension()!=".lmno")throw Error("expected .lmno, .lasm or .lmc file");

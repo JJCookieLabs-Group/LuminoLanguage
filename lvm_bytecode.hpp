@@ -1,5 +1,5 @@
 #pragma once
-// Generic LVM instruction compiler. Only this compiler and the typed loop
+// GenVM instruction compiler. Only this compiler and the typed loop
 // compiler consume syntax nodes. The executor consumes Code and Instruction.
 #include <boost/container/small_vector.hpp>
 namespace lvm {
@@ -331,7 +331,7 @@ struct Compiler {
             else throw Error("invalid module expression");
             emit(p,Op::Select).site=c;return;
         }
-        throw Error("unsupported LVM expression "+k);
+        throw Error("unsupported LumVM expression "+k);
     }
     void stmt(N n,P p){
         auto k=n->k(),t=n->t;auto& a=n->a();size_t first=p->ins.size();
@@ -364,7 +364,7 @@ struct Compiler {
         else if(k=="enum"){emit(p,Op::Enum,t).names=n->names;}
         else if(k=="try"){auto& i=emit(p,Op::Try);i.blocks.push_back(block(a[0]));for(size_t j=1;j<a.size();j++){if(a[j]->k()=="finally"){i.blocks.push_back(block(a[j]->a()[0]));i.count=1;}else{i.names.push_back(a[j]->t);i.blocks.push_back(block(a[j]->a()[0]));}}}
         else if(k=="webblock"){expr(a[0],p);emit(p,Op::WebBlock).blocks={block(a[1])};}
-        else throw Error("unsupported LVM statement "+k);
+        else throw Error("unsupported LumVM statement "+k);
         if(first<p->ins.size())p->ins[first].line=n->line;
     }
 };
@@ -448,7 +448,7 @@ inline void disassemble(const P& p,ostream& out,int depth=0){
         for(auto& b:i.blocks)disassemble(b,out,depth+1);
     }
 }
-// Developer-only listing of canonical LVM instructions, not a trace of a
+// Developer-only listing of canonical LumVM instructions, not a trace of a
 // particular optimized runtime path. Preserve the legacy disassembly format.
 struct BytecodeInspection {
     ostream& out;
@@ -529,7 +529,7 @@ struct BytecodeInspection {
     }
 };
 inline void inspect_bytecode(const P& p,ostream& out){
-    out<<"Canonical LVM bytecode (instruction offsets are local to each block; '-' means no recorded line marker)\n";
+    out<<"Canonical LumVM bytecode (instruction offsets are local to each block; '-' means no recorded line marker)\n";
     BytecodeInspection inspection{out};inspection.code(p,"root");inspection.summary();
 }
 

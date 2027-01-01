@@ -360,7 +360,7 @@ inline Code lower(const Program& source){
                 check(i.target>j&&i.target<source.size(),"backward jumps not valid LMC2; use structured WHILE in Lumino or --compile-x");jumps.emplace_back(p.size(),i.target);break;
             case Opcode::SetIndex:{
                 // LASM consumes object,key,value and returns the object.
-                // Native LVM consumes value,object,key with no stack result.
+                // Native LumVM consumes value,object,key with no stack result.
                 string temp="__lmcx_"+std::to_string(j)+"_index_";
                 p.push_back(declaration(temp+"value"));p.push_back(declaration(temp+"key"));p.push_back(declaration(temp+"object"));
                 p.emplace_back(Opcode::Load,temp+"value");p.emplace_back(Opcode::Load,temp+"object");p.emplace_back(Opcode::Load,temp+"key");

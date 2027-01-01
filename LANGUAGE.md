@@ -123,7 +123,7 @@ addm //Console,math// as .
 
 ### Lumino Assembly (.lasm)
 
-`lumino program.lasm` assembles and executes in memory. Canonical code runs through LVM as validated LMC2; experimental legacy backward-jump and local assembly operations use the separate LASM stack engine when they cannot be lowered, with no retry after execution starts. `lumino --compile program.lasm -o program.lmc` produces only canonical LMC2, so unsupported legacy opcodes are a compile error. `lumino check program.lasm` validates the input. Canonical decimal `CONST` supports signed BigInt up to the LMC2 magnitude limit of 32768 bytes; the separate legacy LMCX stack engine intentionally rejects literals outside signed int64, instead of truncating them.
+`lumino program.lasm` assembles and executes in memory. Canonical code runs through LumVM as validated LMC2; experimental legacy backward-jump and local assembly operations use the separate LASM stack engine when they cannot be lowered, with no retry after execution starts. `lumino --compile program.lasm -o program.lmc` produces only canonical LMC2, so unsupported legacy opcodes are a compile error. `lumino check program.lasm` validates the input. Canonical decimal `CONST` supports signed BigInt up to the LMC2 magnitude limit of 32768 bytes; the separate legacy LMCX stack engine intentionally rejects literals outside signed int64, instead of truncating them.
 
 
 This is eager rather than lazy: `from #module# use {...}` remains the lazy single-expression mechanism, and `addm` still binds the module itself. Syntax-specific module operations (such as `lumlan.defin`, `lumlan.cscan`, and string methods on `smanip`) continue to use their existing syntax.
@@ -169,9 +169,9 @@ var summary:(dct)=rescon.report()
 
 ## LuminoVM and LVS
 
-The parser produces an AST for compilation, but the **2.4.4+ LVM does not execute AST nodes**. Generic stack bytecode runs the full grammar; eligible loops may use typed register execution and checked arithmetic kernels. The LVS uses specialized value objects; small integers promote to arbitrary precision on overflow. **No JIT or persistent bytecode files.**
+The parser produces an AST for compilation, but the **2.4.4+ LumVM does not execute AST nodes**. Generic stack bytecode runs the full grammar; eligible loops may use typed register execution and checked arithmetic kernels. The LVS uses specialized value objects; small integers promote to arbitrary precision on overflow. **No JIT or persistent bytecode files.**
 
-`LUMINO_VM=0` disables typed specialization only and retains generic bytecode execution. Diagnostics: `--lvm-opcodes`, `--lvm-disassemble FILE.lmno`; counters through `rescon`. See [LVS.md](LVS.md).
+`LUMINO_VM=0` disables typed specialization only and retains generic bytecode execution. Diagnostics: `--lumvm-opcodes`, `--lumvm-disassemble FILE.lmno`; counters through `rescon`. See [LVS.md](LVS.md).
 
 ## CLI and tools
 
@@ -213,7 +213,7 @@ for(i:(int)=0,i<10,i++):{
 
 The suffix `.default(expression)` declares a parameter fallback, evaluated when that argument is omitted using the existing default-argument semantics. The old `default(n:(int)=2)` syntax remains supported. The type notation `:(type)` is unchanged.
 
-A named return is checked against the enclosing function at parse time. `<"f">:return` returns without a value. Ordinary `return value` and `return` remain valid. For break and continue, the quoted target is either `"for"` or `"while"` and selects the nearest enclosing loop of that kind in the same function. The previous `break:<"for">` and `continue:<"while">` forms are retained. Bare `break` and `continue` select the innermost enclosing loop, including foreach. A for-continue runs the update before the next test. Invalid targets and loop controls outside a loop are rejected. There are no arbitrary loop labels. Eligible loops compile these controls into direct typed LVM jumps; unsupported operations retain generic execution.
+A named return is checked against the enclosing function at parse time. `<"f">:return` returns without a value. Ordinary `return value` and `return` remain valid. For break and continue, the quoted target is either `"for"` or `"while"` and selects the nearest enclosing loop of that kind in the same function. The previous `break:<"for">` and `continue:<"while">` forms are retained. Bare `break` and `continue` select the innermost enclosing loop, including foreach. A for-continue runs the update before the next test. Invalid targets and loop controls outside a loop are rejected. There are no arbitrary loop labels. Eligible loops compile these controls into direct typed LumVM jumps; unsupported operations retain generic execution.
 
 ## Declaration shortcuts (2.4.53)
 
@@ -266,7 +266,7 @@ lumlan.cprint(calculs.#"Calculer la somme"#(12,30),"\n")
 lumlan.cprint(calculs.#"x²"#(5),"\n")
 ~~~
 QMA can call imported classes and instance methods, and read existing attributes and exports without parentheses. This release does not provide quoted assignment targets, quoted type annotations, or dynamically computed names inside QMA. Use `any` for variables storing classes with non-identifier names. Ordinary `function("name",(...))` and `from #module# use {...}` remain valid.
-QMA is compiled to generic LVM member access with the literal name in the call site. It does not use a new inline cache or typed-call optimization. Ordinary built-in syntactic special cases (such as `cscan` and `del`) are not dispatched on QMA calls. A public module function named `init` can be called via QMA after normal module initialization.
+QMA is compiled to generic LumVM member access with the literal name in the call site. It does not use a new inline cache or typed-call optimization. Ordinary built-in syntactic special cases (such as `cscan` and `del`) are not dispatched on QMA calls. A public module function named `init` can be called via QMA after normal module initialization.
 
 
 ### Multi-module imports and initialization (2.5.0-rc4)
@@ -298,3 +298,5 @@ Both forms expand to the ordinary statements in left-to-right order, in the same
 - VS Code debugger: inspect caller frames and bounded nested read-only variables. Normal runs do not enable profiling or debugging.
 
 Execution flags: `--cached-run`, `--disk-cache`, `--incremental-run`, `--lazy-run`, `--low-memory`, `--profile`. The previous three spellings have been removed; the default strategy and VM selection are unchanged.
+
+**LumVM** is the Lumino Virtual Machine (formerly LVM). Its three execution modes are **OptVM** (Optimized), **GenVM** (Generic), and **TypVM** (Typed). The rename does not change compiled `.lmc` files or existing runtime settings. The previous diagnostic flags `--lvm-opcodes` and `--lvm-disassemble` remain aliases.

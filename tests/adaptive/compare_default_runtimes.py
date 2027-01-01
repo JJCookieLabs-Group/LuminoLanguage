@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory(prefix='lumino-runtime-comparison-') as td:
             target=path/('Bench.java' if extension=='java' else 'bench.'+extension);target.write_text(source,encoding='utf-8');paths[extension]=str(target)
         compiled=subprocess.run([java,'-m','jdk.compiler/com.sun.tools.javac.Main','-d',str(path),paths['java']],capture_output=True,timeout=120)
         assert compiled.returncode==0,(case,compiled.stderr)
-        commands={'Lumino OVM':[engine,paths['lmno']],'Python':[python,paths['py']],'Lua':[lua,paths['lua']],'Node.js':[node,paths['js']],'Node.js (jitless, eager)':[node,'--jitless','--no-lazy',paths['js']],'Java (.class, default)':[java,'-cp',str(path),'Bench'],'Java (.class, -Xint)':[java,'-Xint','-cp',str(path),'Bench']}
+        commands={'Lumino OptVM':[engine,paths['lmno']],'Python':[python,paths['py']],'Lua':[lua,paths['lua']],'Node.js':[node,paths['js']],'Node.js (jitless, eager)':[node,'--jitless','--no-lazy',paths['js']],'Java (.class, default)':[java,'-cp',str(path),'Bench'],'Java (.class, -Xint)':[java,'-Xint','-cp',str(path),'Bench']}
         for i in range(a.repeats+1):
             order=list(commands);rng.shuffle(order)
             for name in order:

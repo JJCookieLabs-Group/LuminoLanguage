@@ -2,7 +2,7 @@
 
 **Édition française — Lumino 2.5.0 Stable, moteur natif C++23 (RC5 HPE).**
 
-Lumino est un langage typé à modules explicites, exécuté par LuminoVM (LVM), avec Lumino Value System (LVS) pour ses valeurs. Il fonctionne sans interpréteur Python. Ce guide concerne le moteur desktop Windows/Linux et l'extension VS Code 2.5.0 ; les anciennes syntaxes peuvent être incompatibles.
+Lumino est un langage typé à modules explicites, exécuté par LuminoVM (LumVM), avec Lumino Value System (LVS) pour ses valeurs. Il fonctionne sans interpréteur Python. Ce guide concerne le moteur desktop Windows/Linux et l'extension VS Code 2.5.0 ; les anciennes syntaxes peuvent être incompatibles.
 
 [Code source 2.5.0](https://github.com/JJCookieLabs-Group/LuminoLanguage/tree/native-2.5.0) · [Référence du langage](LANGUAGE.md) · [Registre LPM](https://github.com/LuminoLanguage/LuminoPackageRegistry) · [Ancien guide 2.4.51](Guide-Lumino-2.4.51.md)
 
@@ -432,7 +432,7 @@ Fonctions documentées : `memory()` (mémoire résidente), `memory_peak()`, `mem
 
 **Non implémenté dans cette branche :** `rescon.limit_memory()`, `rescon.limit_time()`, `rescon.collect()`, `rescon.unload()` et `rescon.block`. Ce sont des idées de fonctionnalités futures, pas des commandes à utiliser ! Voir [docs/packages/RESCON.md](docs/packages/RESCON.md).
 
-## 13. LVM et LVS : comprendre le moteur
+## 13. LumVM et LVS : comprendre le moteur
 
 Le parseur convertit le code en représentation syntaxique, puis un compilateur produit du bytecode exécuté par **LuminoVM**. La voie générale utilise une pile ; les boucles compatibles peuvent bénéficier d'une spécialisation typée. Le **Lumino Value System** fournit des objets de valeur par type et la promotion des entiers en précision arbitraire.
 
@@ -443,7 +443,7 @@ Lexeur / parseur
     ↓
 Compilation
     ↓
-Bytecode LVM → exécution
+Bytecode LumVM → exécution
               ↘ boucles compatibles : spécialisation typée
 ~~~
 
@@ -552,7 +552,7 @@ Enregistre le jeu sous `guess.lmno`, puis lance `lumino guess.lmno` avec le mote
 
 Lumino 2.5.0 est la version stable basée sur RC5 HPE. La stabilité des builds doit être vérifiée pour la plateforme et les dépendances utilisées. Les modules natifs ne sont pas sandboxés ; `rescon` ne fixe pas de quotas stricts ; `ResSys` est coopératif ; le serveur `lumWebsite` n'est pas destiné à la production. Pas de JIT, pas de déchargement physique des DLL, pas de multiprocessing natif général ni d'arguments nommés généraux pour les fonctions utilisateur. Les limites Unicode dépendent des opérations.
 
-Pour les performances, utilise `lumino --benchmark`, mesure plusieurs essais avec `time.start()`/`time.end(start)` et observe les compteurs LVM. Une boucle optimisée peut être transformée ; compare des calculs et des configurations équivalents plutôt que des temps isolés.
+Pour les performances, utilise `lumino --benchmark`, mesure plusieurs essais avec `time.start()`/`time.end(start)` et observe les compteurs LumVM. Une boucle optimisée peut être transformée ; compare des calculs et des configurations équivalents plutôt que des temps isolés.
 
 Les exemples de cette édition ont été rapprochés de la référence et des exemples du moteur 2.5.0, mais n'ont pas été exécutés individuellement. Les anciens guides sont conservés à titre historique.
 

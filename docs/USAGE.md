@@ -100,7 +100,7 @@ The registry and installation must actually be configured; package availability 
 ## Compatibility and limitations (2.6.0)
 
 - `rescon` measures resources and exposes garbage collection; per-worker timeout and estimated managed-heap limits are available through `multitasks`. Neither is a security sandbox or an OS-level DLL unloader.
-- `LUMINO_VM=0` disables typed specialization but **still uses generic LVM bytecode**, not AST interpretation.
+- `LUMINO_VM=0` disables typed specialization but **still uses generic LumVM bytecode**, not AST interpretation.
 - `lumWebsite` development HTTP server is loopback-only, not production hosting; exported HTML is static.
 - The private native C++ ABI uses revision 9, `lumino-private-9-clvs-extended-cow-cxx23`. Matching SDK, platform and compiler dependencies remain required; rebuild older native extensions.
 - General named arguments for arbitrary user functions, production web sessions, broad Unicode parity and stable binary portability are not promised.

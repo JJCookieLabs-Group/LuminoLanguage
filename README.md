@@ -2,9 +2,9 @@
 
 # Lumino Programming Language — 2.6.3
 
-![Runtime](https://img.shields.io/badge/runtime-C%2B%2B23-2457A7) ![VM](https://img.shields.io/badge/VM-LVM-64748B)
+![Runtime](https://img.shields.io/badge/runtime-C%2B%2B23-2457A7) ![VM](https://img.shields.io/badge/VM-LumVM-64748B)
 
-Lumino is a lightweight, general-purpose programming language with a native runtime, optimized virtual machine (LVM), and integrated package manager (LPM).
+Lumino is a lightweight, general-purpose programming language with a native runtime, optimized virtual machine (LumVM), and integrated package manager (LPM).
 
 **[Official website](https://luminolanguage.github.io/) · [Documentation](https://luminolanguage.github.io/docs/) · [Downloads](https://github.com/JJCookieLabs-Group/LuminoLanguage/releases)**
 

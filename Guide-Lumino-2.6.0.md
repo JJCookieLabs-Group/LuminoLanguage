@@ -21,7 +21,7 @@ Ce guide accompagne Lumino 2.6.0, un langage à typage dynamique ou explicite, e
 13. Modules et imports
 14. Extensions de paquet
 15. Mathématiques, temps et fichiers
-16. LVM et performances
+16. LumVM et performances
 17. Multitâche et communication
 18. Gérer les paquets avec LPM 0.3
 19. VS Code, débogueur et Playground
@@ -498,9 +498,9 @@ if (NOT filemgr.exists(path)):{
 
 `smanip` traite textes, conversions et encodages; `random` fournit des fonctions aléatoires; `OS` donne accès à certaines fonctions du système local; `rescon` mesure les ressources du runtime et permet d'inspecter son fonctionnement. Les modules internes sont livrés avec le runtime. Les modules externes tels que `LGUI` ou `lumWebsite` nécessitent des paquets compatibles, à vérifier avec LPM.
 
-## 16. LVM et performances
+## 16. LumVM et performances
 
-La Lumino Virtual Machine (LVM) exécute et optimise des instructions du programme. Certaines fonctions et boucles utilisent des chemins rapides, par exemple des registres locaux et des boucles spécialisées. Les opérations complexes peuvent revenir à un moteur générique préservant les sémantiques. Les technologies CLVS, LAVS et LVCS concernent la représentation et l'exécution des valeurs.
+La Lumino Virtual Machine (LumVM) exécute et optimise des instructions du programme. Certaines fonctions et boucles utilisent des chemins rapides, par exemple des registres locaux et des boucles spécialisées. Les opérations complexes peuvent revenir à un moteur générique préservant les sémantiques. Les technologies CLVS, LAVS et LVCS concernent la représentation et l'exécution des valeurs.
 
 ```lmno
 addm //Console, rescon//
@@ -739,4 +739,4 @@ assert(count_vowels("Lumino 2.6")==3)
 
 **Note de version :** les fonctionnalités qui nécessitent un paquet externe ou un environnement spécifique ne sont pas garanties sur toutes les plateformes. L'éventuelle commande `lumino --mdl ... --gui` est une évolution distincte : elle n'est pas présumée disponible dans le runtime de référence de ce guide.
 
-**Validation du guide :** les 35 blocs de code Lumino ont été exécutés avec succès sous Linux sur le moteur 2.6.0 (révision `a1c9cfdf`), avec `LUMINO_LEGACY=0`, LVM et LVM locale activées. Les exemples interactifs ont reçu une entrée simulée, et les exemples de fichiers et modules locaux ont été placés dans des dossiers temporaires. Les commandes de configuration Windows, VS Code, installation de paquets distants et le comportement dans le navigateur ne faisaient pas partie de cette vérification d’exécution.
+**Validation du guide :** les 35 blocs de code Lumino ont été exécutés avec succès sous Linux sur le moteur 2.6.0 (révision `a1c9cfdf`), avec `LUMINO_LEGACY=0`, LumVM et LumVM locale activées. Les exemples interactifs ont reçu une entrée simulée, et les exemples de fichiers et modules locaux ont été placés dans des dossiers temporaires. Les commandes de configuration Windows, VS Code, installation de paquets distants et le comportement dans le navigateur ne faisaient pas partie de cette vérification d’exécution.

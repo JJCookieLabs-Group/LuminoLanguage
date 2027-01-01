@@ -72,7 +72,7 @@ results=[];profiles=[];startup=[]
 with tempfile.TemporaryDirectory(prefix="lm-adaptive-bench-") as tmp:
     root=Path(tmp);temp=root/"temp";temp.mkdir()
     tiny=root/"startup.lmno";tiny.write_text("pass\n")
-    for label,vm,local in (("OVM","1","1"),("GVM","0","0"),("TVM","1","0")):
+    for label,vm,local in (("OptVM","1","1"),("GenVM","0","0"),("TypVM","1","0")):
         env=dict(os.environ,LUMINO_LEGACY="0",LUMINO_VM=vm,LUMINO_LVM_LOCAL=local,LUMINO_CLVS="1",LUMINO_DISK_TEMP_DIR=str(temp))
         def env_for(name,run):
             suffix="warm" if name.endswith("-warm") else str(run)
@@ -122,7 +122,7 @@ with tempfile.TemporaryDirectory(prefix="lm-adaptive-bench-") as tmp:
         for i in range(5):
             if name.endswith("-cold"):e=dict(e,LUMINO_CACHE_DIR=str(root/"package-cache"/name/str(i)))
             out,wall,rss=launch(exe,client,flags,e);assert out.strip()=="3000",(name,out)
-            package.append(dict(engine="OVM",mode=name,wall_ms=wall,peak_mib=rss))
+            package.append(dict(engine="OptVM",mode=name,wall_ms=wall,peak_mib=rss))
     # Real worker snapshot/append workload; expected result independent of VM.
     workers=root/"workers.lmno"
     workers.write_text('''addm //Console,multitasks//
@@ -146,7 +146,7 @@ Console.println(total)
         for i in range(3):
             if name.endswith("-cold"):e=dict(e,LUMINO_CACHE_DIR=str(root/"worker-cache"/name/str(i)))
             out,wall,rss=launch(exe,workers,flags,e);assert int(out.strip())==8*200001+sum(range(8)),(name,out)
-            worker_results.append(dict(engine="OVM",mode=name,wall_ms=wall,peak_mib=rss))
+            worker_results.append(dict(engine="OptVM",mode=name,wall_ms=wall,peak_mib=rss))
     # Object construction/method calls and Unicode indexing/iteration.
     classes=root/"classes-unicode.lmno"
     classes.write_text('addm //Console//\nConsole.init()\nclass Counter:{\n    var value:(int)=0\n    function inc(n:(int);return:(VOID)):{self.value+=n}\n    function get(;return:(int)):{return self.value}\n}\nvar total:(int)=0\nfor(var i:(int)=0,i<4000,i++):{\n    dynamique obj=Counter()\n    obj.inc(i)\n    total+=obj.get()\n}\nassert(total==7998000)\nvar text:(string)="é中🌟a"\nvar count:(int)=0\nfor(var i:(int)=0,i<4000,i++):{\n    assert(text.len()==4 AND text[1]==\'中\' AND text[2]==\'🌟\')\n    for(c:(char) in text):{if(c!=\'a\'):{count++}}\n}\nConsole.println(total,":",count)\n',encoding="utf-8")
@@ -158,7 +158,7 @@ Console.println(total)
         for i in range(5):
             if name.endswith("-cold"):e=dict(e,LUMINO_CACHE_DIR=str(root/"classes-cache"/name/str(i)))
             out,wall,rss=launch(exe,classes,flags,e);assert out.strip()=="7998000:12000",(name,out)
-            class_results.append(dict(engine="OVM",mode=name,wall_ms=wall,peak_mib=rss))
+            class_results.append(dict(engine="OptVM",mode=name,wall_ms=wall,peak_mib=rss))
 
 report=dict(platform=sys.platform,architecture=os.uname().machine if hasattr(os,"uname") else os.environ.get("PROCESSOR_ARCHITECTURE"),
             repetitions=a.repeats,baseline=str(base) if base else None,measurements=results,profiles=profiles,startup=startup,source_package=package,multitasks=worker_results,classes_unicode=class_results)
@@ -166,7 +166,7 @@ dest=Path(a.out);dest.write_text(json.dumps(report,indent=2),encoding="utf-8")
 with dest.with_suffix(".csv").open("w",newline="",encoding="utf-8") as f:
     fields=["engine","mode","seed","wall_ms","internal_ms","peak_mib","cache_bytes"]
     writer=csv.DictWriter(f,fieldnames=fields,extrasaction="ignore");writer.writeheader();writer.writerows(results)
-for label in ("OVM","GVM","TVM"):
+for label in ("OptVM","GenVM","TypVM"):
     for name,_ in modes:
         rows=[r for r in results if r["engine"]==label and r["mode"]==name]
         rss=[r["peak_mib"] for r in rows if r["peak_mib"] is not None]

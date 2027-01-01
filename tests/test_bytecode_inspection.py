@@ -24,7 +24,7 @@ def inspect(path):
     counts = dict((opcode, int(n)) for opcode, n in re.findall(r'^  ([A-Z_]+): (\d+)$', out, re.M))
     assert counts and sum(counts.values()) == len(rows), out
     assert all(rows.count(opcode) == count for opcode, count in counts.items()), out
-    return out, out[out.index('Canonical LVM bytecode'):]
+    return out, out[out.index('Canonical LumVM bytecode'):]
 
 with tempfile.TemporaryDirectory() as td:
     path = pathlib.Path(td)
