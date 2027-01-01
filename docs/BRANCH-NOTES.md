@@ -4,7 +4,7 @@ This preserves the README from the original source snapshot. Some version labels
 
 # Lumino — Native programming language
 
-> **Lumino 2.6.0 Stable** · Native C++23 runtime · LVM, CLVS, LAVS and LVCS. The [2.5.0 stable branch](https://github.com/JJCookieLabs-Group/LuminoLanguage/tree/native-2.5.0) is preserved. Native modules require the matching SDK; old 2.5 source can temporarily use `LUMINO_LEGACY=1` during migration.
+> **Lumino 2.6.0 Stable** · Native C++23 runtime · LumVM, CLVS, LAVS and LVCS. The [2.5.0 stable branch](https://github.com/JJCookieLabs-Group/LuminoLanguage/tree/native-2.5.0) is preserved. Native modules require the matching SDK; old 2.5 source can temporarily use `LUMINO_LEGACY=1` during migration.
 
 Lumino is a typed programming language with arbitrary-precision integers, explicit imports, first-class functions and classes, an optimized bytecode VM and the version-aware LPM 0.3 package manager. It runs without a Python interpreter.
 
@@ -28,7 +28,7 @@ function main(;return:(VOID)):{
 main()
 ~~~
 
-See [2.6 syntax](../SYNTAX_260.md), [Console](packages/CONSOLE.md), [multitasks](packages/MULTITASKS.md), [debugging](../DEBUGGER.md), [LVM and values](../LVS.md), and [LPM](../LPM.md) and [version-aware package routing](../LPR_ROUTING.md). The optimized LVM uses guarded native/register operations with generic fallback, not JIT or persistent bytecode. Benchmark with `lumino tests/benchmarks/duel260.lmno`; run repeated comparisons on the same machine.
+See [2.6 syntax](../SYNTAX_260.md), [Console](packages/CONSOLE.md), [multitasks](packages/MULTITASKS.md), [debugging](../DEBUGGER.md), [LumVM and values](../LVS.md), and [LPM](../LPM.md) and [version-aware package routing](../LPR_ROUTING.md). The optimized LumVM uses guarded native/register operations with generic fallback, not JIT or persistent bytecode. Benchmark with `lumino tests/benchmarks/duel260.lmno`; run repeated comparisons on the same machine.
 
 ## Quick start
 
@@ -137,7 +137,7 @@ The registry and installation must actually be configured; package availability 
 ## Compatibility and limitations (2.6.0)
 
 - `rescon` measures resources and exposes garbage collection; per-worker timeout and estimated managed-heap limits are available through `multitasks`. Neither is a security sandbox or an OS-level DLL unloader.
-- `LUMINO_VM=0` disables typed specialization but **still uses generic LVM bytecode**, not AST interpretation.
+- `LUMINO_VM=0` disables typed specialization but **still uses generic LumVM bytecode**, not AST interpretation.
 - `lumWebsite` development HTTP server is loopback-only, not production hosting; exported HTML is static.
 - The private native C++ ABI uses revision 9, `lumino-private-9-clvs-extended-cow-cxx23`. Matching SDK, platform and compiler dependencies remain required; rebuild older native extensions.
 - General named arguments for arbitrary user functions, production web sessions, broad Unicode parity and stable binary portability are not promised.

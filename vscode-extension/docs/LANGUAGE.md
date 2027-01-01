@@ -133,7 +133,7 @@ var summary:(dct)=rescon.report()
 
 ## LuminoVM and LVS
 
-The parser produces an AST for compilation, but the **2.4.4+ LVM does not execute AST nodes**. Generic stack bytecode runs the full grammar; eligible loops may use typed register execution and checked arithmetic kernels. The LVS uses specialized value objects; small integers promote to arbitrary precision on overflow. **No JIT or persistent bytecode files.**
+The parser produces an AST for compilation, but the **2.4.4+ LumVM does not execute AST nodes**. Generic stack bytecode runs the full grammar; eligible loops may use typed register execution and checked arithmetic kernels. The LVS uses specialized value objects; small integers promote to arbitrary precision on overflow. **No JIT or persistent bytecode files.**
 
 `LUMINO_VM=0` disables typed specialization only and retains generic bytecode execution. Diagnostics: `--lvm-opcodes`, `--lvm-disassemble FILE.lmno`; counters through `rescon`. See [LVS.md](../../LVS.md).
 
@@ -180,7 +180,7 @@ lumlan.cprint(calculs.#"Calculer la somme"#(12,30),"\n")
 lumlan.cprint(calculs.#"x²"#(5),"\n")
 ~~~
 QMA can call imported classes and instance methods, and read existing attributes and exports without parentheses. This release does not provide quoted assignment targets, quoted type annotations, or dynamically computed names inside QMA. Use `any` for variables storing classes with non-identifier names. Ordinary `function("name",(...))` and `from #module# use {...}` remain valid.
-QMA is compiled to generic LVM member access with the literal name in the call site. It does not use a new inline cache or typed-call optimization. Ordinary built-in syntactic special cases (such as `cscan` and `del`) are not dispatched on QMA calls. A public module function named `init` can be called via QMA after normal module initialization.
+QMA is compiled to generic LumVM member access with the literal name in the call site. It does not use a new inline cache or typed-call optimization. Ordinary built-in syntactic special cases (such as `cscan` and `del`) are not dispatched on QMA calls. A public module function named `init` can be called via QMA after normal module initialization.
 
 
 ### Multi-module imports and initialization (2.5.0-rc4)
