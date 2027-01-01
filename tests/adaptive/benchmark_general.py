@@ -62,11 +62,9 @@ def cache_bytes(env):
     d=Path(env["LUMINO_CACHE_DIR"])/"adaptive-265"
     return sum(x.stat().st_size for x in d.glob("*") if x.is_file())
 rng=random.Random(2652026)
-modes=[("normal",[]),("cache-cold",["--cached-run"]),("cache-warm",["--cached-run"]),
-       ("disk",["--disk-cache"]),("instant",["--incremental-run"]),("lazy",["--lazy-run"]),
-       ("lazy-cache-cold",["--lazy-run","--cached-run"]),("lazy-cache-warm",["--lazy-run","--cached-run"]),
+modes=[("normal",[]),("disk",["--disk-cache"]),("progressive",["--progressive-run"]),
        ("low-memory",["--low-memory"]),("disk-low",["--disk-cache","--low-memory"]),
-       ("instant-low",["--incremental-run","--low-memory"])]
+       ("progressive-low",["--progressive-run","--low-memory"])]
 if base:modes.insert(0,("2.6.4-stable",[]))
 results=[];profiles=[];startup=[]
 with tempfile.TemporaryDirectory(prefix="lm-adaptive-bench-") as tmp:
@@ -105,7 +103,7 @@ with tempfile.TemporaryDirectory(prefix="lm-adaptive-bench-") as tmp:
             # This run is not part of measured performance medians.
             seed=314159;data=f"{seed}\n1\n".encode()
             e=env_for(name,"profile")
-            proc=subprocess.run([str(candidate),str(source),*flags,"--profile-json"],input=data,env=e,capture_output=True,timeout=90)
+            proc=subprocess.run([str(candidate),"profile","--json",str(source),*flags],input=data,env=e,capture_output=True,timeout=90)
             assert proc.returncode==0,(name,proc.stderr)
             check(proc.stdout.decode(),{fn.__name__:fn(seed,1) for fn in b.TASKS})
             stats=json.loads(proc.stderr.decode().splitlines()[-1]);profiles.append(dict(engine=label,mode=name,profile=stats,cache_bytes=cache_bytes(e)))

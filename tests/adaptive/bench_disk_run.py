@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory(prefix="lm-disk-bench-") as td:
         peak=int(p.stderr.decode().strip())/1024 if launcher else None
         return ms,peak
     modes=[("normal",[]),("disk",["--disk-cache"])]
-    if "--instant" in sys.argv[3:]:modes.append(("instant",["--incremental-run"]))
+    if "--instant" in sys.argv[3:]:modes.append(("instant",["--progressive-run"]))
     for _,flag in modes:run(flag)
     samples={label:[] for label,_ in modes}
     for _ in range(7):

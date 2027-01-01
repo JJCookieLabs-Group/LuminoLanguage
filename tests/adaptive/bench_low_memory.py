@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory(prefix="lm-lowmem-bench-") as td:
     small.write_text('addm //Console,time//\n#[Console,time]#.init()\nConsole.println(42)\ntime.sleep(0.025)\n')
     large=root/"large.lmno";large.write_text("var x:(int)=0\n"+"x+=1\n"*50000+"from #Console# use {println(x)}\n")
     for path,oracle in ((small,b"42"),(large,b"50000")):
-        modes=[("normal",[]),("low-memory",["--low-memory"]),("instant-low",["--incremental-run","--low-memory"])]
+        modes=[("normal",[]),("low-memory",["--low-memory"]),("instant-low",["--progressive-run","--low-memory"])]
         samples={name:[] for name,_ in modes}
         for name,opts in modes:run(path,opts,env)
         for _ in range(7):

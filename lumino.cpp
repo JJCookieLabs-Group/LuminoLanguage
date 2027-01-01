@@ -2530,9 +2530,14 @@ int main(int argc,char**argv){
 #else
     a.assign(argv+1,argv+argc);
 #endif
-if(!a.empty()&&(a[0]=="--cache-info"||a[0]=="--cache-clear")){
-    if(a.size()!=1)throw Error("cache commands take no arguments");
-    adaptive_cache::info(a[0]=="--cache-clear");return 0;
+if(!a.empty()&&(a[0]=="--cache-info"||a[0]=="--cache-clear"))throw Error("obsolete run option: persistent cache was removed");
+bool profile_run=false,profile_json=false;
+if(!a.empty()&&a[0]=="profile"){
+    profile_run=true;a.erase(a.begin());
+    if(!a.empty()&&a[0]=="--json"){profile_json=true;a.erase(a.begin());}
+    if(a.empty())throw Error("profile requires FILE.lmno|FILE.lasm|FILE.lmc");
+    const auto ext=lpm_paths::from_utf8(a[0]).extension();
+    if(ext!=".lmno"&&ext!=".lasm"&&ext!=".lmc")throw Error("profile requires FILE.lmno|FILE.lasm|FILE.lmc");
 }
 if(!a.empty()&&a[0]=="--compile-internals"){
     if(a.size()!=2)throw Error("--compile-internals DIRECTORY");
@@ -2628,7 +2633,7 @@ if(!a.empty()&&a[0]=="--debug"){
     catch(const exception& e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';code=1;}
     catch(...){cerr<<"LuminoError: debugger execution failed\n";code=1;}
     lumino_debug::emit("{\"event\":\"exited\",\"code\":"+to_string(code)+"}");return code;
-}if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.6.5-alpha17 — full LumVM console\nCopyright (c) 2026 JJCookieLabs\nLicensed under the Apache License, Version 2.0 (Apache-2.0)\nhttps://www.apache.org/licenses/LICENSE-2.0\n\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a()){if(st->k()=="expr"){auto v=r.execute(lvm::Compiler().expression(st->a()[0]),r.root);if(v->k()!="void")cout<<show(v)<<'\n';}else r.execute(lvm::Compiler().statement(st),r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
+}if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.6.5-alpha18 — full LumVM console\nCopyright (c) 2026 JJCookieLabs\nLicensed under the Apache License, Version 2.0 (Apache-2.0)\nhttps://www.apache.org/licenses/LICENSE-2.0\n\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a()){if(st->k()=="expr"){auto v=r.execute(lvm::Compiler().expression(st->a()[0]),r.root);if(v->k()!="void")cout<<show(v)<<'\n';}else r.execute(lvm::Compiler().statement(st),r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
     if(a.size()!=1)throw Error("--benchmark takes no arguments");
     Runtime r(fs::current_path(),base);
     auto ready=chrono::steady_clock::now();
@@ -2668,45 +2673,39 @@ Console.print("CPU time (s): ",rescon.cpu_time(),"\n")
     cout<<"Engine initialization since main (ms): "<<chrono::duration<double,milli>(ready-main_start).count()<<"\n";
     cout<<"Benchmark lex + parse (ms): "<<chrono::duration<double,milli>(parsed-ready).count()<<"\n";
     r.run(std::move(code),r.root);cout<<"VM loops executed: "<<r.vm_loops<<"\nGenVM loops: "<<r.lvm_generic_loops<<"\nGenVM instructions: "<<r.lvm_instructions<<"\n";return 0;
-}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.6.5-alpha17 (LumVM + CLVS + LAVS + LVCS, native C++23)\n";return 0;}if((a[0]=="--lumvm-opcodes"||a[0]=="--lvm-opcodes")){cout<<"GenVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::ImportDefault);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTypVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrClear StrAppendInt StrAppendFloat StrAppendBool StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt MathUnary PointerGetInt PointerSetInt\n";return 0;}if((a[0]=="--lumvm-disassemble"||a[0]=="--lvm-disassemble")){
+}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.6.5-alpha18 (LumVM + CLVS + LAVS + LVCS, native C++23)\n";return 0;}if((a[0]=="--lumvm-opcodes"||a[0]=="--lvm-opcodes")){cout<<"GenVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::ImportDefault);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTypVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrClear StrAppendInt StrAppendFloat StrAppendBool StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt MathUnary PointerGetInt PointerSetInt\n";return 0;}if((a[0]=="--lumvm-disassemble"||a[0]=="--lvm-disassemble")){
     if(a.size()!=2)throw Error("--lumvm-disassemble requires FILE.lmno");
     auto path=lpm_paths::from_utf8(a[1]);auto p=path.extension()==".lmc"?lmc::load(path):path.extension()==".lasm"?lmc::decode(lumino_lasm::assemble(path,false).bytes):lvm::Compiler().block(Parser(readfile(path)).seq());
     lvm::disassemble(p,cout);return 0;
-}if(a[0]=="--help"||a[0]=="-h"){cout<<"lumino [run] FILE.lmno|FILE.lasm|FILE.lmc [--cached-run|--disk-cache|--incremental-run|--lazy-run] [--low-memory] [--profile|--profile-json] [--stack-trace] [--] [ARGS...]\nlumino --cache-info | --cache-clear\nlumino check FILE.lmno|FILE.lasm|FILE.lmc\nlumino --compile FILE.lmno|FILE.lasm [-o FILE.lmc] [--format 1|2]\nlumino --compile-internals DIRECTORY\nlumino --info|--verify|--disassemble FILE.lmc\nlumino --inspect FILE.lmno|FILE.lasm|FILE.lmc\nlumino --mdl MODULE [ARGS...] (alias --module)\nlumino new PROJECT | docs | --version | --benchmark | --lumvm-opcodes | --lumvm-disassemble FILE.lmno\nNo arguments: interactive console.\n";return 0;}if(a[0]=="docs"){auto p=base/"LANGUAGE.md";if(!fs::exists(p))p=base.parent_path()/"LANGUAGE.md";cout<<readfile(p);return 0;}if(a[0]=="new"){if(a.size()!=2||fs::exists(a[1]))throw Error("new requires a nonexistent directory");fs::create_directories(a[1]);ofstream f(fs::path(a[1])/"main.lmno");f<<"addm //Console//\nConsole.init()\nConsole.print(\"Hello World!\\n\")\n";return 0;}bool checkonly=a[0]=="check"||a[0]=="--check";if(a[0]=="run"||checkonly)a.erase(a.begin());
+}if(a[0]=="--help"||a[0]=="-h"){cout<<"lumino [run] FILE.lmno|FILE.lasm|FILE.lmc [--disk-cache|--progressive-run] [--low-memory] [--stack-trace] [--] [ARGS...]\nlumino profile [--json] FILE.lmno|FILE.lasm|FILE.lmc [run options] [--] [ARGS...]\nlumino check FILE.lmno|FILE.lasm|FILE.lmc\nlumino --compile FILE.lmno|FILE.lasm [-o FILE.lmc] [--format 1|2]\nlumino --compile-internals DIRECTORY\nlumino --info|--verify|--disassemble FILE.lmc\nlumino --inspect FILE.lmno|FILE.lasm|FILE.lmc\nlumino --mdl MODULE [ARGS...] (alias --module)\nlumino new PROJECT | docs | --version | --benchmark | --lumvm-opcodes | --lumvm-disassemble FILE.lmno\nNo arguments: interactive console.\n";return 0;}if(a[0]=="docs"){auto p=base/"LANGUAGE.md";if(!fs::exists(p))p=base.parent_path()/"LANGUAGE.md";cout<<readfile(p);return 0;}if(a[0]=="new"){if(a.size()!=2||fs::exists(a[1]))throw Error("new requires a nonexistent directory");fs::create_directories(a[1]);ofstream f(fs::path(a[1])/"main.lmno");f<<"addm //Console//\nConsole.init()\nConsole.print(\"Hello World!\\n\")\n";return 0;}bool checkonly=a[0]=="check"||a[0]=="--check";if(a[0]=="run"||checkonly)a.erase(a.begin());
 if(a.empty())throw Error("expected source or bytecode file");
 fs::path path=fs::absolute(lpm_paths::from_utf8(a[0]));bool compiled=path.extension()==".lmc";bool assembly=path.extension()==".lasm";
 if(!compiled&&!assembly&&path.extension()!=".lmno")throw Error("expected .lmno, .lasm or .lmc file");
-bool cache_run=false,disk_run=false,instant_run=false,lazy_run=false,profile_run=false,profile_json=false,low_memory=false;
+bool disk_run=false,progressive_run=false,low_memory=false;
 size_t arg=1;for(;arg<a.size();++arg){
     if(a[arg]=="--"){++arg;break;}
-    if(a[arg]=="--cached-run"){if(cache_run)throw Error("duplicate --cached-run");cache_run=true;}
-    else if(a[arg]=="--disk-cache"){if(disk_run)throw Error("duplicate --disk-cache");disk_run=true;}
-    else if(a[arg]=="--incremental-run"){if(instant_run)throw Error("duplicate --incremental-run");instant_run=true;}
-    else if(a[arg]=="--cache-run"||a[arg]=="--disk-run"||a[arg]=="--instant-run")throw Error("obsolete run option: use --cached-run, --disk-cache or --incremental-run");
-    else if(a[arg]=="--lazy-run"){if(lazy_run)throw Error("duplicate --lazy-run");lazy_run=true;}
+    if(a[arg]=="--disk-cache"){if(disk_run)throw Error("duplicate --disk-cache");disk_run=true;}
+    else if(a[arg]=="--progressive-run"){if(progressive_run)throw Error("duplicate --progressive-run");progressive_run=true;}
+    else if(a[arg]=="--cache-run"||a[arg]=="--cached-run"||a[arg]=="--disk-run"||a[arg]=="--instant-run"||a[arg]=="--incremental-run"||a[arg]=="--lazy-run"||a[arg]=="--profile"||a[arg]=="--profile-json"||a[arg]=="--cache-info"||a[arg]=="--cache-clear")throw Error("obsolete run option: use --disk-cache, --progressive-run or --low-memory; profiling is available via lumino profile [--json] FILE");
     else if(a[arg]=="--low-memory"){if(low_memory)throw Error("duplicate --low-memory");low_memory=true;}
     else if(a[arg]=="--stack-trace"){if(diagnostics_stack::enabled)throw Error("duplicate --stack-trace");diagnostics_stack::enabled=true;}
-    else if(a[arg]=="--profile"||a[arg]=="--profile-json"){if(profile_run)throw Error("duplicate profile option");profile_run=true;profile_json=a[arg]=="--profile-json";}
     else break;
 }
-if(unsigned(cache_run)+unsigned(disk_run)+unsigned(instant_run)>1)throw Error("cache, disk and instant run strategies are mutually exclusive");
-if(lazy_run&&(disk_run||instant_run))throw Error("--lazy-run cannot be combined with --disk-cache or --incremental-run");
-if((cache_run||disk_run||instant_run||lazy_run)&&(compiled||assembly||checkonly))throw Error("adaptive run requires running .lmno source");
+if(disk_run&&progressive_run)throw Error("disk and progressive run strategies are mutually exclusive");
+if((disk_run||progressive_run)&&(compiled||assembly||checkonly))throw Error("adaptive run requires running .lmno source");
 code_extension::set(a,arg,lpm_paths::utf8(path),compiled?"bytecode":assembly?"assembly":"source");
 if(low_memory&&checkonly)throw Error("--low-memory requires running a program");
 adaptive_low_memory_enabled=low_memory;
 if(low_memory)lvs_gc_threshold=768;
-if(low_memory&&!assembly&&!compiled&&!cache_run&&!disk_run&&!instant_run&&!lazy_run){
+if(low_memory&&!assembly&&!compiled&&!disk_run&&!progressive_run){
     error_code ec;auto bytes=fs::file_size(path,ec);
     // Disk strategy validates the entire source before execution, preserving
     // normal mode's syntax-error semantics. Small scripts avoid disk I/O.
     if(!ec&&bytes>=64*1024)disk_run=true;
 }
-if(profile_run&&checkonly)throw Error("--profile requires running a program");
 if(diagnostics_stack::enabled&&checkonly)throw Error("--stack-trace requires running a program");
-if(profile_run)profile=make_unique<adaptive_profile::Session>(main_start,lazy_run?(cache_run?"lazy-cache":"lazy"):instant_run?"instant":disk_run?"disk":cache_run?"cache":compiled?"bytecode":"normal",profile_json);
-if(lazy_run){lvm::lazy_mode=true;adaptive_lazy::caching=cache_run;}
-if(instant_run){
+if(profile_run)profile=make_unique<adaptive_profile::Session>(main_start,progressive_run?"progressive":disk_run?"disk":compiled?"bytecode":"normal",profile_json);
+if(progressive_run){
     auto start=chrono::steady_clock::now();Parser parser(path,Parser::Streaming{});
     Runtime r(path.parent_path(),base);if(profile)profile->runtime_init_ms=adaptive_profile::ms(chrono::steady_clock::now()-start);
     struct Stats{
@@ -2741,14 +2740,6 @@ if(disk_run){
     adaptive_profile::RuntimeTrace trace(profile.get(),r);
     while(auto statement=stream.next()){if(adaptive_low_memory_enabled)stream.release_consumed_pages(mapped);if(profile){++profile->streamed_statements;profile->peak_statement_instructions=max<uint64_t>(profile->peak_statement_instructions,statement->ins.size());}r.execute_statement(statement,r.root);gc_maybe();}return 0;
 }
-if(cache_run&&!lazy_run){
-    auto start=chrono::steady_clock::now();auto source=readfile(path);
-    auto cached=adaptive_cache::get(source,[&]{return compile_ordinary_source(std::move(source));});
-    string().swap(source);if(profile){profile->compile_ms=adaptive_profile::ms(chrono::steady_clock::now()-start);profile->cache_hit=cached.hit;if(cached.bytes)profile->bytecode_bytes=cached.bytes;}
-    start=chrono::steady_clock::now();Runtime r(path.parent_path(),base);
-    if(profile)profile->runtime_init_ms=adaptive_profile::ms(chrono::steady_clock::now()-start);
-    adaptive_profile::RuntimeTrace trace(profile.get(),r);r.execute_statement(cached.program,r.root);gc_maybe();return 0;
-}
 if(compiled||assembly){
     auto start=chrono::steady_clock::now();
     if(assembly){
@@ -2776,7 +2767,7 @@ if(compiled||assembly){
 // source files. It does not create cache/temp files, and it does not execute
 // during compilation. Preserve the ordinary compiler for unsupported images
 // and exact error precedence on invalid source.
-if(!lazy_run&&!checkonly){
+if(!checkonly){
     error_code ec;const auto bytes=fs::file_size(path,ec);
     if(!ec&&bytes>=64*1024){
         auto start=chrono::steady_clock::now();auto source=readfile(path);string image;
@@ -2804,7 +2795,7 @@ if(profile){
     profile->compile_ms=adaptive_profile::ms(chrono::steady_clock::now()-start);
     start=chrono::steady_clock::now();Runtime r(path.parent_path(),base);
     profile->runtime_init_ms=adaptive_profile::ms(chrono::steady_clock::now()-start);
-    if(!lazy_run)profile->measure_bytecode(p);adaptive_profile::RuntimeTrace trace(profile.get(),r);r.execute_statement(p,r.root);gc_maybe();return 0;
+    profile->measure_bytecode(p);adaptive_profile::RuntimeTrace trace(profile.get(),r);r.execute_statement(p,r.root);gc_maybe();return 0;
 }
 auto p=compile_ordinary_source(readfile(path));if(checkonly){cout<<"Syntax OK\n";return 0;}
 Runtime r(path.parent_path(),base);r.execute_statement(p,r.root);gc_maybe();return 0;}catch(Exit&e){if(profile)profile->exit_code=e.code;return e.code;}catch(Jump&j){cerr<<"LuminoError: invalid "<<j.k<<" target "<<j.target<<'\n';}catch(exception&e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';}if(profile)profile->exit_code=1;return 1;}

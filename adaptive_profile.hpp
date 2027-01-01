@@ -61,7 +61,7 @@ struct Session{
     mutex lock;
     map<string,Counter> functions;
     Session(Clock::time_point start,string m,bool j):main_start(start),mode(std::move(m)),json(j){
-        if(mode=="disk")storage="mapped-disk";else if(mode=="instant")storage="streamed-statements";else if(mode=="lazy"||mode=="lazy-cache")storage="deferred-functions";
+        if(mode=="disk")storage="mapped-disk";else if(mode=="progressive")storage="streamed-statements";else if(mode=="lazy"||mode=="lazy-cache")storage="deferred-functions";
         startup_ms=ms(Clock::now()-main_start);initial_rss=resident();start_io=io();
         adaptive_counts::start();current.store(this,memory_order_release);
     }

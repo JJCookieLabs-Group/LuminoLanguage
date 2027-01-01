@@ -6,8 +6,8 @@ with tempfile.TemporaryDirectory(prefix="lm-lowmem-") as tmp:
     root=Path(tmp)/"中文"
     root.mkdir();td=root/"temp";td.mkdir()
     env=dict(os.environ,LUMINO_LEGACY="0",LUMINO_CACHE_DIR=str(root/"cache"),LUMINO_DISK_TEMP_DIR=str(td))
-    def run(file,*opts,extra=None):
-        p=subprocess.run([str(engine),str(file),*opts],cwd=root,env=dict(env,**(extra or {})),
+    def run(file,*opts,extra=None,profile=False):
+        p=subprocess.run(([str(engine),"profile","--json",str(file),*opts] if profile else [str(engine),str(file),*opts]),cwd=root,env=dict(env,**(extra or {})),
                          capture_output=True,encoding="utf-8",errors="replace",timeout=60)
         assert not list(td.iterdir()),("leaked temp",list(td.iterdir()))
         return p.returncode,p.stdout,p.stderr
@@ -20,15 +20,15 @@ random.shuffle(a)
 Console.println(random.randint(1,100),":",random.random(),":",random.uniform(1,3),":",random.choice(a),":",random.sample(a,2),":",a)
 ''',encoding="utf-8")
     oracle=run(src);assert oracle[0]==0,oracle
-    for flags in ([],["--incremental-run"],["--disk-cache"],["--cached-run"],["--lazy-run"],["--lazy-run","--cached-run"]):
+    for flags in ([],["--progressive-run"],["--disk-cache"]):
         assert run(src,"--low-memory",*flags)==oracle,(flags,run(src,"--low-memory",*flags),oracle)
-    stats=json.loads(run(src,"--low-memory","--profile-json")[2].splitlines()[-1])
+    stats=json.loads(run(src,"--low-memory",profile=True)[2].splitlines()[-1])
     assert stats["mode"]=="normal" and stats["low_memory"] is True
     print("PASS deterministic seed and compatible low-memory combinations")
     src.write_text("var x:(int)=0\n"+"x+=1\n"*50000+"from #Console# use {println(x)}\n",encoding="utf-8")
     oracle=run(src);assert oracle[0]==0 and oracle[1].strip()=="50000"
     assert run(src,"--low-memory")==oracle and run(src,"--disk-cache","--low-memory")==oracle
-    result=run(src,"--low-memory","--profile-json");stats=json.loads(result[2].splitlines()[-1])
+    result=run(src,"--low-memory",profile=True);stats=json.loads(result[2].splitlines()[-1])
     assert result[:2]==oracle[:2] and stats["mode"]=="disk" and stats["low_memory"] and stats["streamed_statements"]==50002
     src.write_text("from #Console# use {println(\"must not print\")}\n"+("pass;\n"*15000)+"var broken:(int)=\n",encoding="utf-8")
     original=run(src);low=run(src,"--low-memory");assert original==low and low[0]!=0 and low[1]=="",(original,low)

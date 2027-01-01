@@ -63,7 +63,7 @@ addm //alpha// as .
 assert(.answer==42)
 '''
     for mode in modes:
-        for flags in [(),('--incremental-run',),('--disk-cache',),('--lazy-run',),('--low-memory',),('--cached-run',),('--cached-run',)]:
+        for flags in [(),('--progressive-run',),('--disk-cache',),('--low-memory',),('--disk-cache','--low-memory'),('--progressive-run','--low-memory')]:
             assert run(good,mode,flags)=='DOT_OK'
         assert run('^'+'x'*70000+'^\n'+good,mode)=='DOT_OK'
         for fmt in ('1','2'):

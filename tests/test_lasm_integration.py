@@ -109,7 +109,7 @@ HALT
     run([loop],'3\n2\n1\n')
     run(['check',loop],'LASM parsed\n')
     run(['--compile',loop],error='assembler cannot lower')
-    run([loop,'--profile'],error='legacy LASM does not support')
+    run(['profile',loop],error='legacy LASM does not support')
     module=p/'mod.lasm';module.write_text('DEFINE twice fn 1\nHALT\nfn:\n LOAD_LOCAL 0\n CONST 2\n BINARY *\n SIGNAL return\n')
     importer=p/'use.lasm';importer.write_text('IMPORT "mod.lasm"\nCONST 21\nCALL mod.twice 1\nCALL println 1\nHALT\n')
     run([importer],'42\n')

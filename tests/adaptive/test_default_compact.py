@@ -5,17 +5,17 @@ engine=Path(sys.argv[1]).resolve();repo=Path(__file__).resolve().parents[2]
 with tempfile.TemporaryDirectory(prefix='lm-default-compact-') as td:
     root=Path(td);env=dict(os.environ,LUMINO_LEGACY='0',LUMINO_DISK_TEMP_DIR=str(root/'must-not-create'))
     p=root/'large.lmno';p.write_text('var x:(int)=0\n'+'x+=1\n'*50000+'from #Console# use {println(x)}\n')
-    def run(file,*args,extra=None):
-        q=subprocess.run([str(engine),str(file),*args],cwd=root,capture_output=True,encoding='utf-8',errors='replace',env=dict(env,**(extra or {})),timeout=60)
+    def run(file,*args,extra=None,profile=False):
+        q=subprocess.run(([str(engine),"profile","--json",str(file),*args] if profile else [str(engine),str(file),*args]),cwd=root,capture_output=True,encoding='utf-8',errors='replace',env=dict(env,**(extra or {})),timeout=60)
         assert not (root/'must-not-create').exists()
         return q.returncode,q.stdout,q.stderr
-    result=run(p,'--profile-json');assert result[0]==0 and result[1].strip()=='50000',result
+    result=run(p,profile=True);assert result[0]==0 and result[1].strip()=='50000',result
     stats=json.loads(result[2].splitlines()[-1]);assert stats['mode']=='normal' and stats['bytecode_storage']=='compact-memory' and stats['bytecode_bytes']>0,stats
     assert run(p)[1].strip()=='50000'
     p.write_text('from #Console# use {println("BAD")}\n'+'pass\n'*20000+'var missing:(int)=\n');assert run(p)[0]!=0 and not run(p)[1]
     p.write_text('from #Console# use {println("BAD")}\n'+'pass\n'*20000+'@\n');assert run(p)[0]!=0 and not run(p)[1]
     p.write_text(''.join(f'function f{i}(x:(int);return:(int)):{{return x+{i}}}\n' for i in range(5000))+'from #Console# use {println(f4999(1))}\n')
-    result=run(p,'--profile-json');assert result[0]==0 and result[1].strip()=='5000',result
+    result=run(p,profile=True);assert result[0]==0 and result[1].strip()=='5000',result
     stats=json.loads(result[2].splitlines()[-1]);assert stats['mode']=='normal' and stats['bytecode_storage']=='expanded-memory',stats
     print('PASS compact in-memory bytecode, zero files, eager syntax validation, definition-heavy fallback')
     directory=root/'fixtures';shutil.copytree(repo/'tests/native',directory)

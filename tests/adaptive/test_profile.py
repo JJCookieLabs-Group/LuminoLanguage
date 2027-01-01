@@ -18,13 +18,13 @@ function f(n:(int);return:(int)):{return n+1}
 var x:(int)=f(5)
 Console.println(x,":",codeExtension.arg(0),":",codeExtension.mode())
 ''',encoding="utf-8")
-    def run(*opts, fail=False, extra=None):
-        p=subprocess.run([str(engine),str(src),*opts],env=dict(env,**(extra or {})),
+    def run(*opts, fail=False, extra=None, diagnostic=None):
+        p=subprocess.run([str(engine),*(["profile","--json"] if diagnostic=="json" else ["profile"] if diagnostic=="text" else []),str(src),*opts],env=dict(env,**(extra or {})),
                          capture_output=True,encoding="utf-8",errors="replace",timeout=30)
         assert bool(p.returncode)==fail,(opts,p.returncode,p.stdout,p.stderr)
         return p
     def profile(*opts, mode, hit=None, fail=False, extra=None, expected_function="f"):
-        p=run(*opts,"--profile-json","--","arg",fail=fail,extra=extra)
+        p=run(*opts,"--","arg",fail=fail,extra=extra,diagnostic="json")
         stats=json.loads(p.stderr.splitlines()[-1])
         assert stats["mode"]==mode and stats["exit_code"]==p.returncode
         for key in ("startup_ms","compile_or_load_ms","execution_ms","runtime_init_ms","total_since_main_ms","measurement_overhead_ms"):
@@ -55,16 +55,12 @@ Console.println(x,":",codeExtension.arg(0),":",codeExtension.mode())
     for vm,local in (("0","0"),("1","0"),("1","1")):
         p,stats=profile(mode="normal",extra={"LUMINO_VM":vm,"LUMINO_LVM_LOCAL":local})
         assert p.stdout==expected
-    p,stats=profile("--cached-run",mode="cache",hit=False)
-    assert p.stdout==expected
-    p,stats=profile("--cached-run",mode="cache",hit=True)
-    assert p.stdout==expected
     p,stats=profile("--disk-cache",mode="disk")
     assert p.stdout==expected
-    p=run("--profile","arg")
+    p=run("arg",diagnostic="text")
     assert p.stdout==expected and "Peak RSS" in p.stderr and "Compilation or bytecode load" in p.stderr
-    run("--profile","--profile-json","arg",fail=True)
-    print("PASS JSON/text, all VM modes, cache miss/hit, mapped disk, unchanged argv/stdout")
+    run("--profile","arg",fail=True,diagnostic="json")
+    print("PASS JSON/text, all VM modes, mapped disk, unchanged argv/stdout")
     # Force observed ordinary nested calls; compare exact allocation attribution.
     src.write_text("""addm //Console//
 Console.init()
@@ -92,7 +88,7 @@ Console.println(kept)
     assert {"string","list"}.issubset({x["type"] for x in stats["allocations_by_type"]})
     retained={x["type"]:x["estimated_bytes"] for x in stats["root_estimated_bytes_by_type"]}
     assert retained["string"]>=300000 and retained["list"]>0,retained
-    for old in ("--cache-run","--disk-run","--instant-run"):
+    for old in ("--cache-run","--disk-run","--instant-run","--cached-run","--incremental-run","--lazy-run","--profile","--profile-json"):
         assert "obsolete run option" in run(old,fail=True).stderr
     print("PASS self/inclusive timing, per-type boxed allocation traffic and removed flags")
     src.write_text('exit(7)\n',encoding="utf-8")

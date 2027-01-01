@@ -23,13 +23,11 @@ jobs:
           python3 tests/adaptive/test_disk_run.py build/lumino
           python3 tests/adaptive/test_profile.py build/lumino
           python3 tests/adaptive/test_instant_run.py build/lumino
-          python3 tests/adaptive/test_lazy_run.py build/lumino
           python3 tests/adaptive/test_low_memory.py build/lumino
           python3 tests/adaptive/test_default_compact.py build/lumino
           cc -O2 tests/adaptive/measure_rss.c -o build/measure_rss
           python3 tests/test_systcm_types_benchmark.py build/lumino typed-buffers.json 5 build/measure_rss
           python3 tests/adaptive/bench_disk_run.py build/lumino build/measure_rss --instant
-          python3 tests/adaptive/bench_lazy_run.py build/lumino build/measure_rss
           for test in test_lmc test_internal_lmc test_code_extension test_code_extension_fast test_compact_list_ops_263 test_local_general_perf; do
             python3 tests/native/$test.py build/lumino
           done
@@ -91,7 +89,6 @@ jobs:
           python tests/adaptive/test_disk_run.py build/lumino.exe
           python tests/adaptive/test_profile.py build/lumino.exe
           python tests/adaptive/test_instant_run.py build/lumino.exe
-          python tests/adaptive/test_lazy_run.py build/lumino.exe
           python tests/adaptive/test_low_memory.py build/lumino.exe
           python tests/adaptive/test_default_compact.py build/lumino.exe
           for test in test_lmc test_internal_lmc test_code_extension test_code_extension_fast test_compact_list_ops_263 test_local_general_perf; do
@@ -152,7 +149,7 @@ jobs:
       - run: ctest --test-dir build --output-on-failure
       - name: Validate adaptive modes and macOS native APIs
         run: |
-          for test in cache_run disk_run profile instant_run lazy_run low_memory default_compact macos; do
+          for test in cache_run disk_run profile instant_run low_memory default_compact macos; do
             python3 tests/adaptive/test_$test.py build/lumino
           done
           for test in test_lmc test_internal_lmc test_code_extension test_code_extension_fast test_compact_list_ops_263 test_local_general_perf; do
@@ -165,7 +162,6 @@ jobs:
           cc -O2 tests/adaptive/measure_rss.c -o build/measure_rss
           python3 tests/test_systcm_types_benchmark.py build/lumino typed-buffers.json 5 build/measure_rss
           python3 tests/adaptive/bench_disk_run.py build/lumino build/measure_rss --instant
-          python3 tests/adaptive/bench_lazy_run.py build/lumino build/measure_rss
           python3 tests/adaptive/bench_low_memory.py build/lumino build/measure_rss
           python3 tests/adaptive/benchmark_general.py - build/lumino --probe build/measure_rss --out adaptive-general.json --repeats 5
       - run: cmake --install build --prefix dist

@@ -290,13 +290,20 @@ Both forms expand to the ordinary statements in left-to-right order, in the same
 - `rescon.gc_collect()` returns the number of tracked graph nodes collected (values and scopes), `rescon.gc_enabled()` reports availability. These are not OS memory limits; allocator working sets need not immediately shrink.
 
 
-## Developer tools (2.6.5-alpha16)
+## Developer tools (2.6.5-alpha18)
 
 - `lumino program.lmno --stack-trace`: report the observed function stack on an unhandled runtime error. Optimized fused/inlined calls may not have separate frames; tail transfers replace the current frame; source line markers are preserved.
-- `lumino program.lmno --profile` (or `--profile-json`): report per-function call counts, self and inclusive durations, min/max/mean and boxed allocation traffic. Counts and shallow object bytes are cumulative; they are not retained heap size and exclude payload buffers, allocator overhead and external libraries. The final main-root managed estimate attributes reachable managed backing storage to types, with shared storage counted once. It is not a heap peak, omits native opaque captures and worker roots, and is bounded to 500,000 nodes. Process RSS is reported separately. LVCS transfers are timed as bounded call segments; fused/unobserved calls are not individually timed.
+- `lumino profile program.lmno` (or `lumino profile --json program.lmno`): report per-function call counts, self and inclusive durations, min/max/mean and boxed allocation traffic. Counts and shallow object bytes are cumulative; they are not retained heap size and exclude payload buffers, allocator overhead and external libraries. The final main-root managed estimate attributes reachable managed backing storage to types, with shared storage counted once. It is not a heap peak, omits native opaque captures and worker roots, and is bounded to 500,000 nodes. Process RSS is reported separately. LVCS transfers are timed as bounded call segments; fused/unobserved calls are not individually timed.
 - `lumino --inspect program.lmno` (also .lasm/.lmc): inspect bytecode blocks, instructions, operands, source markers and opcode counts without executing code.
 - VS Code debugger: inspect caller frames and bounded nested read-only variables. Normal runs do not enable profiling or debugging.
 
-Execution flags: `--cached-run`, `--disk-cache`, `--incremental-run`, `--lazy-run`, `--low-memory`, `--profile`. The previous three spellings have been removed; the default strategy and VM selection are unchanged.
+## Execution modes (2.6.5-alpha18)
+- Normal: `lumino program.lmno` compiles eagerly to in-memory bytecode.
+- `--disk-cache`: compile the complete source into a temporary mapped bytecode image.
+- `--progressive-run`: parse, compile and execute complete statements progressively; effects before a later syntax error are not rolled back.
+- `--low-memory`: reduce working memory; may be combined with either strategy. Large source defaults to mapped bytecode.
+- OLCompile AOT remains a separate native compiler.
+
+Disk and progressive strategies are mutually exclusive and apply to source files only. Removed run flags are rejected before execution. Profiling is a separate developer command, not an execution mode. OptVM, GenVM and TypVM remain unchanged.
 
 **LumVM** is the Lumino Virtual Machine (formerly LVM). Its three execution modes are **OptVM** (Optimized), **GenVM** (Generic), and **TypVM** (Typed). The rename does not change compiled `.lmc` files or existing runtime settings. The previous diagnostic flags `--lvm-opcodes` and `--lvm-disassemble` remain aliases.
