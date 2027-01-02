@@ -13,8 +13,27 @@ inline fs::path temp_root(bool local_cache=false){
     // Refuse existing non-directories (including symlinks); never delete or
     // overwrite anything belonging to a previous run or the user.
     auto root=fs::current_path()/"#lumcache#";
-    error_code ec;fs::create_directory(root,ec);
-    if(ec||!fs::is_directory(fs::symlink_status(root,ec))||ec)throw Error("disk-cache: cannot create local #lumcache# directory");
+#ifdef _WIN32
+    // Reuse an existing directory directly; creating it again can report
+    // ERROR_ALREADY_EXISTS on Windows even when it is a valid cache root.
+    auto attrs=GetFileAttributesW(root.c_str());
+    if(attrs==INVALID_FILE_ATTRIBUTES){
+        const auto err=GetLastError();
+        if(err==ERROR_FILE_NOT_FOUND||err==ERROR_PATH_NOT_FOUND){
+            (void)CreateDirectoryW(root.c_str(),nullptr);
+            attrs=GetFileAttributesW(root.c_str());
+        }
+    }
+    if(attrs==INVALID_FILE_ATTRIBUTES||!(attrs&FILE_ATTRIBUTE_DIRECTORY)||(attrs&FILE_ATTRIBUTE_REPARSE_POINT))
+        throw Error("disk-cache: cannot create local #lumcache# directory");
+#else
+    error_code ec;auto status=fs::symlink_status(root,ec);
+    if(status.type()==fs::file_type::not_found){
+        ec.clear();(void)fs::create_directory(root,ec);
+        ec.clear();status=fs::symlink_status(root,ec);
+    }
+    if(ec||!fs::is_directory(status))throw Error("disk-cache: cannot create local #lumcache# directory");
+#endif
     return root;
 }
 struct MappedFile{
