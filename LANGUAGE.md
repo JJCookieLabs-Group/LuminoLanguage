@@ -297,11 +297,11 @@ Both forms expand to the ordinary statements in left-to-right order, in the same
 - `lumino --inspect program.lmno` (also .lasm/.lmc): inspect bytecode blocks, instructions, operands, source markers and opcode counts without executing code.
 - VS Code debugger: inspect caller frames and bounded nested read-only variables. Normal runs do not enable profiling or debugging.
 
-## Execution modes (2.6.5-alpha18)
-- Normal: `lumino program.lmno` compiles eagerly to in-memory bytecode.
+## Execution modes (2.6.5-alpha20)
+- Normal: `lumino program.lmno` compiles eagerly. Source files below 128 KiB keep the in-memory strategy; at 128 KiB or more the runtime automatically uses a private temporary mapped LMC2 image when available. If disk preparation fails, compact in-memory execution is used instead. Unsupported compact images retain ordinary compilation. All source is validated before execution; runtime errors do not trigger retries.
 - `--disk-cache`: compile the complete source into a temporary mapped bytecode image.
 - `--progressive-run`: parse, compile and execute complete statements progressively; effects before a later syntax error are not rolled back.
-- `--low-memory`: reduce working memory; may be combined with either strategy. Large source defaults to mapped bytecode.
+- `--low-memory`: reduce working memory; may be combined with either strategy. Source files of 64 KiB or more default to mapped bytecode in this mode.
 - OLCompile AOT remains a separate native compiler.
 
 Disk and progressive strategies are mutually exclusive and apply to source files only. Removed run flags are rejected before execution. Profiling is a separate developer command, not an execution mode. OptVM, GenVM and TypVM remain unchanged.

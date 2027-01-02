@@ -2633,7 +2633,7 @@ if(!a.empty()&&a[0]=="--debug"){
     catch(const exception& e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';code=1;}
     catch(...){cerr<<"LuminoError: debugger execution failed\n";code=1;}
     lumino_debug::emit("{\"event\":\"exited\",\"code\":"+to_string(code)+"}");return code;
-}if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.6.5-alpha19 — full LumVM console\nCopyright (c) 2026 JJCookieLabs\nLicensed under the Apache License, Version 2.0 (Apache-2.0)\nhttps://www.apache.org/licenses/LICENSE-2.0\n\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a()){if(st->k()=="expr"){auto v=r.execute(lvm::Compiler().expression(st->a()[0]),r.root);if(v->k()!="void")cout<<show(v)<<'\n';}else r.execute(lvm::Compiler().statement(st),r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
+}if(a.empty()){Runtime r(fs::current_path(),base);cout<<"Lumino 2.6.5-alpha20 — full LumVM console\nCopyright (c) 2026 JJCookieLabs\nLicensed under the Apache License, Version 2.0 (Apache-2.0)\nhttps://www.apache.org/licenses/LICENSE-2.0\n\nType exit() or quit() to exit.\n";string line,buf;while(true){cout<<(buf.empty()?">>> ":"... ")<<flush;if(!getline(cin,line))break;if(buf.empty()&&line=="quit()")break;buf+=line+"\n";try{auto t=Parser(buf).seq();buf.clear();for(auto&st:t->a()){if(st->k()=="expr"){auto v=r.execute(lvm::Compiler().expression(st->a()[0]),r.root);if(v->k()!="void")cout<<show(v)<<'\n';}else r.execute(lvm::Compiler().statement(st),r.root);}}catch(Incomplete&){continue;}catch(Exit&e){return e.code;}catch(Jump&){cerr<<"LuminoError: invalid control flow\n";buf.clear();}catch(exception&e){cerr<<"LuminoError: "<<runtime_error_text(e)<<'\n';buf.clear();}}return 0;}if(a[0]=="--benchmark"){
     if(a.size()!=1)throw Error("--benchmark takes no arguments");
     Runtime r(fs::current_path(),base);
     auto ready=chrono::steady_clock::now();
@@ -2673,11 +2673,11 @@ Console.print("CPU time (s): ",rescon.cpu_time(),"\n")
     cout<<"Engine initialization since main (ms): "<<chrono::duration<double,milli>(ready-main_start).count()<<"\n";
     cout<<"Benchmark lex + parse (ms): "<<chrono::duration<double,milli>(parsed-ready).count()<<"\n";
     r.run(std::move(code),r.root);cout<<"VM loops executed: "<<r.vm_loops<<"\nGenVM loops: "<<r.lvm_generic_loops<<"\nGenVM instructions: "<<r.lvm_instructions<<"\n";return 0;
-}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.6.5-alpha19 (LumVM + CLVS + LAVS + LVCS, native C++23)\n";return 0;}if((a[0]=="--lumvm-opcodes"||a[0]=="--lvm-opcodes")){cout<<"GenVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::ImportDefault);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTypVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrClear StrAppendInt StrAppendFloat StrAppendBool StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt MathUnary PointerGetInt PointerSetInt\n";return 0;}if((a[0]=="--lumvm-disassemble"||a[0]=="--lvm-disassemble")){
+}if(a[0]=="--version"||a[0]=="-V"){cout<<"Lumino 2.6.5-alpha20 (LumVM + CLVS + LAVS + LVCS, native C++23)\n";return 0;}if((a[0]=="--lumvm-opcodes"||a[0]=="--lvm-opcodes")){cout<<"GenVM:\n";for(unsigned i=0;i<=static_cast<unsigned>(lvm::Op::ImportDefault);++i)cout<<lvm::opname(static_cast<lvm::Op>(i))<<" ";cout<<"\nTypVM:\n";cout<<"Move Add Sub Mul Less LessEq Greater GreaterEq Eq Ne Jump Halt\nStrMove StrConcat StrClear StrAppendInt StrAppendFloat StrAppendBool StrTrim StrLTrim StrRTrim StrUpper StrLower StrCapitalize StrSwapcase StrReplace StrFind StrRFind\nFloatMove FloatAdd FloatSub FloatMul FloatDiv IntToFloat FloatLess FloatLessEq FloatGreater FloatGreaterEq FloatEq FloatNe\nBoolMove BoolNot BoolFalseJump BoolTrueJump Mod FloorDiv BitAnd BitOr BitXor AddJump ListGetInt ListAppendInt ListSetInt DictGetInt DictSetInt MathUnary PointerGetInt PointerSetInt\n";return 0;}if((a[0]=="--lumvm-disassemble"||a[0]=="--lvm-disassemble")){
     if(a.size()!=2)throw Error("--lumvm-disassemble requires FILE.lmno");
     auto path=lpm_paths::from_utf8(a[1]);auto p=path.extension()==".lmc"?lmc::load(path):path.extension()==".lasm"?lmc::decode(lumino_lasm::assemble(path,false).bytes):lvm::Compiler().block(Parser(readfile(path)).seq());
     lvm::disassemble(p,cout);return 0;
-}if(a[0]=="--help"||a[0]=="-h"){cout<<"lumino [run] FILE.lmno|FILE.lasm|FILE.lmc [--disk-cache|--progressive-run] [--low-memory] [--stack-trace] [--] [ARGS...]\nlumino profile [--json] FILE.lmno|FILE.lasm|FILE.lmc [run options] [--] [ARGS...]\nlumino check FILE.lmno|FILE.lasm|FILE.lmc\nlumino --compile FILE.lmno|FILE.lasm [-o FILE.lmc] [--format 1|2]\nlumino --compile-internals DIRECTORY\nlumino --info|--verify|--disassemble FILE.lmc\nlumino --inspect FILE.lmno|FILE.lasm|FILE.lmc\nlumino --mdl MODULE [ARGS...] (alias --module)\nlumino new PROJECT | docs | --version | --benchmark | --lumvm-opcodes | --lumvm-disassemble FILE.lmno\nNo arguments: interactive console.\n";return 0;}if(a[0]=="docs"){auto p=base/"LANGUAGE.md";if(!fs::exists(p))p=base.parent_path()/"LANGUAGE.md";cout<<readfile(p);return 0;}if(a[0]=="new"){if(a.size()!=2||fs::exists(a[1]))throw Error("new requires a nonexistent directory");fs::create_directories(a[1]);ofstream f(fs::path(a[1])/"main.lmno");f<<"addm //Console//\nConsole.init()\nConsole.print(\"Hello World!\\n\")\n";return 0;}bool checkonly=a[0]=="check"||a[0]=="--check";if(a[0]=="run"||checkonly)a.erase(a.begin());
+}if(a[0]=="--help"||a[0]=="-h"){cout<<"lumino [run] FILE.lmno|FILE.lasm|FILE.lmc [--disk-cache|--progressive-run] [--low-memory] [--stack-trace] [--] [ARGS...]\nlumino profile [--json] FILE.lmno|FILE.lasm|FILE.lmc [run options] [--] [ARGS...]\nlumino check FILE.lmno|FILE.lasm|FILE.lmc\nlumino --compile FILE.lmno|FILE.lasm [-o FILE.lmc] [--format 1|2]\nlumino --compile-internals DIRECTORY\nlumino --info|--verify|--disassemble FILE.lmc\nlumino --inspect FILE.lmno|FILE.lasm|FILE.lmc\nlumino --mdl MODULE [ARGS...] (alias --module)\nlumino new PROJECT | docs | --version | --benchmark | --lumvm-opcodes | --lumvm-disassemble FILE.lmno\nLarge .lmno sources (128 KiB or more) automatically use temporary mapped bytecode when available.\nNo arguments: interactive console.\n";return 0;}if(a[0]=="docs"){auto p=base/"LANGUAGE.md";if(!fs::exists(p))p=base.parent_path()/"LANGUAGE.md";cout<<readfile(p);return 0;}if(a[0]=="new"){if(a.size()!=2||fs::exists(a[1]))throw Error("new requires a nonexistent directory");fs::create_directories(a[1]);ofstream f(fs::path(a[1])/"main.lmno");f<<"addm //Console//\nConsole.init()\nConsole.print(\"Hello World!\\n\")\n";return 0;}bool checkonly=a[0]=="check"||a[0]=="--check";if(a[0]=="run"||checkonly)a.erase(a.begin());
 if(a.empty())throw Error("expected source or bytecode file");
 fs::path path=fs::absolute(lpm_paths::from_utf8(a[0]));bool compiled=path.extension()==".lmc";bool assembly=path.extension()==".lasm";
 if(!compiled&&!assembly&&path.extension()!=".lmno")throw Error("expected .lmno, .lasm or .lmc file");
@@ -2763,24 +2763,37 @@ if(compiled||assembly){
     if(profile)profile->runtime_init_ms=adaptive_profile::ms(chrono::steady_clock::now()-start);
     adaptive_profile::RuntimeTrace trace(profile.get(),r);r.execute_statement(p,r.root);gc_maybe();return 0;
 }
-// Default mode uses an eager, compact, in-memory bytecode image on large
-// source files. It does not create cache/temp files, and it does not execute
-// during compilation. Preserve the ordinary compiler for unsupported images
-// and exact error precedence on invalid source.
+// Normal mode compiles eagerly. Medium source uses compact RAM bytecode;
+// large source automatically maps the same canonical image into a private
+// temporary file. Only preparation errors may fall back to RAM. No code
+// executes until compilation is complete, and runtime failures never retry.
 if(!checkonly){
     error_code ec;const auto bytes=fs::file_size(path,ec);
     if(!ec&&bytes>=64*1024){
         auto start=chrono::steady_clock::now();auto source=readfile(path);string image;
-        try{image=compile_compact_memory(source,true);}catch(const exception&){
+        const bool auto_disk=source.size()>=128*1024;
+        try{image=compile_compact_memory(source,!auto_disk);}catch(const exception&){
             // Some compact format limits can be stricter than source syntax.
             // Compile using the full ordinary implementation before running.
         }
         if(!image.empty()){
-            string().swap(source);adaptive_disk::Stream stream(image);
-            if(profile){profile->compile_ms=adaptive_profile::ms(chrono::steady_clock::now()-start);profile->bytecode_bytes=image.size();profile->storage="compact-memory";}
+            string().swap(source);const auto image_size=image.size();
+            unique_ptr<adaptive_disk::MappedFile> mapped;
+            if(auto_disk){
+                try{mapped=make_unique<adaptive_disk::MappedFile>();mapped->open(image);}
+                catch(const exception&){mapped.reset();} // unavailable disk: preserve the RAM execution path
+                if(mapped)string().swap(image);
+            }
+            adaptive_disk::Stream stream(mapped?mapped->view():string_view(image));
+            if(profile){profile->compile_ms=adaptive_profile::ms(chrono::steady_clock::now()-start);profile->bytecode_bytes=image_size;
+                profile->mode=mapped?"disk":"normal";profile->storage=mapped?"mapped-disk":"compact-memory";}
             start=chrono::steady_clock::now();Runtime r(path.parent_path(),base);if(profile)profile->runtime_init_ms=adaptive_profile::ms(chrono::steady_clock::now()-start);
             adaptive_profile::RuntimeTrace trace(profile.get(),r);
-            while(auto statement=stream.next()){r.execute_statement(statement,r.root);gc_maybe();}return 0;
+            while(auto statement=stream.next()){
+                if(mapped)stream.release_consumed_pages(*mapped);
+                if(mapped&&profile){++profile->streamed_statements;profile->peak_statement_instructions=max<uint64_t>(profile->peak_statement_instructions,statement->ins.size());}
+                r.execute_statement(statement,r.root);gc_maybe();
+            }return 0;
         }
         // Reuse the exact source snapshot, rather than reopening a possibly
         // changed file, when the compact compiler could not handle it.

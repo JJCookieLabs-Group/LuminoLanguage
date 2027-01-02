@@ -1,30 +1,57 @@
-"""Large source uses eager compact RAM storage, never the disk or instant mode."""
+"""Automatic disk selection, compact RAM fallback and eager semantic parity."""
 from pathlib import Path
 import json,os,shutil,subprocess,sys,tempfile
 engine=Path(sys.argv[1]).resolve();repo=Path(__file__).resolve().parents[2]
 with tempfile.TemporaryDirectory(prefix='lm-default-compact-') as td:
-    root=Path(td);env=dict(os.environ,LUMINO_LEGACY='0',LUMINO_DISK_TEMP_DIR=str(root/'must-not-create'))
-    p=root/'large.lmno';p.write_text('var x:(int)=0\n'+'x+=1\n'*50000+'from #Console# use {println(x)}\n')
+    root=Path(td);temp=root/'映射 cache';temp.mkdir()
+    unavailable=root/'unavailable';unavailable.write_text('keep')
+    env=dict(os.environ,LUMINO_LEGACY='0',LUMINO_DISK_TEMP_DIR=str(temp))
+    p=root/'large.lmno'
     def run(file,*args,extra=None,profile=False):
         q=subprocess.run(([str(engine),"profile","--json",str(file),*args] if profile else [str(engine),str(file),*args]),cwd=root,capture_output=True,encoding='utf-8',errors='replace',env=dict(env,**(extra or {})),timeout=60)
-        assert not (root/'must-not-create').exists()
+        assert not list(temp.iterdir()),('leaked temp',list(temp.iterdir()))
+        assert unavailable.read_text()=='keep'
         return q.returncode,q.stdout,q.stderr
-    result=run(p,profile=True);assert result[0]==0 and result[1].strip()=='50000',result
-    stats=json.loads(result[2].splitlines()[-1]);assert stats['mode']=='normal' and stats['bytecode_storage']=='compact-memory' and stats['bytecode_bytes']>0,stats
-    assert run(p)[1].strip()=='50000'
-    p.write_text('from #Console# use {println("BAD")}\n'+'pass\n'*20000+'var missing:(int)=\n');assert run(p)[0]!=0 and not run(p)[1]
-    p.write_text('from #Console# use {println("BAD")}\n'+'pass\n'*20000+'@\n');assert run(p)[0]!=0 and not run(p)[1]
+    def storage(source,mode,kind,answer,*args,extra=None):
+        result=run(source,*args,extra=extra,profile=True)
+        assert result[0]==0 and result[1].strip()==answer,result
+        stats=json.loads(result[2].splitlines()[-1])
+        assert stats['mode']==mode and stats['bytecode_storage']==kind and stats['bytecode_bytes']>0,stats
+        return stats
+    code=b'from #Console# use {println(42)}\n'
+    for size,mode,kind in [(64*1024-1,'normal','expanded-memory'),(64*1024,'normal','compact-memory'),(128*1024-1,'normal','compact-memory'),(128*1024,'disk','mapped-disk'),(128*1024+1,'disk','mapped-disk')]:
+        p.write_bytes(b'^'+b'x'*(size-len(code)-3)+b'^\n'+code)
+        assert p.stat().st_size==size
+        storage(p,mode,kind,'42')
+    badtemp={'LUMINO_DISK_TEMP_DIR':str(unavailable)}
+    storage(p,'normal','compact-memory','42',extra=badtemp)
+    assert run(p,'--disk-cache',extra=badtemp)[0]!=0
+    assert run(p,'--progressive-run',profile=True)[0]==0
+    p.write_text('var x:(int)=0\n'+'x+=1\n'*50000+'from #Console# use {println(x)}\n')
+    for vm,local in [('0','0'),('1','1'),('1','0')]:
+        config={'LUMINO_VM':vm,'LUMINO_LVM_LOCAL':local}
+        stats=storage(p,'disk','mapped-disk','50000',extra=config)
+        assert stats['streamed_statements']==50002,stats
+        assert run(p,extra=config)==run(p,'--disk-cache',extra=config)==run(p,extra=dict(config,**badtemp))
+    for suffix in ('var missing:(int)=\n','@\n'):
+        p.write_text('from #Console# use {println("BAD")}\n'+'pass\n'*30000+suffix)
+        result=run(p);assert result[0]!=0 and not result[1],result
+        assert result==run(p,extra=badtemp)
+    for suffix in ('exit(7)','raise("disk error")','var a:(int)=1/0'):
+        p.write_bytes(b'^'+b'x'*140000+b'^\n'+b'from #Console# use {println("ONCE")}\n'+suffix.encode()+b'\n')
+        result=run(p);assert result[0]!=0 and result[1].strip()=='ONCE',result
+        assert result==run(p,'--disk-cache')==run(p,extra=badtemp)
     p.write_text(''.join(f'function f{i}(x:(int);return:(int)):{{return x+{i}}}\n' for i in range(5000))+'from #Console# use {println(f4999(1))}\n')
-    result=run(p,profile=True);assert result[0]==0 and result[1].strip()=='5000',result
-    stats=json.loads(result[2].splitlines()[-1]);assert stats['mode']=='normal' and stats['bytecode_storage']=='expanded-memory',stats
-    print('PASS compact in-memory bytecode, zero files, eager syntax validation, definition-heavy fallback')
+    storage(p,'disk','mapped-disk','5000')
+    storage(p,'normal','compact-memory','5000',extra=badtemp)
+    print('PASS size boundaries, automatic disk, unavailable-disk fallback, eager errors and single execution')
     directory=root/'fixtures';shutil.copytree(repo/'tests/native',directory)
     names=('core','tuples','relaxed_function_args','explicit_control_defaults','declaration_shortcuts','collection_shortcuts','clvs_collections','fixed_tuples','compact_lce','conversions','smanip','smanip_encode','vm','lvs','lvs_unified','lvm2','full_lvm','lvm_arithmetic','lvm_optimizations','lvm_specialized_calls','lvm_tight','adt_dict','qma','beta2_arithmetic','rc1_optimizations','rc2_optimizations','rc4_optimizations','generic_phase1_values','generic_phase2_frames','generic_phase3_calls','generic_phase4_counted','generic_phase4_generic','generic_phase5_flow','generic_phase5_return','generic_phase6_accumulate','generic_phase6_count_set','generic_phase6_frame','generic_phase6_frame_search','generic_phase6_pipeline','generic_phase6_remainder','generic_phase6_search','generic_phase7_class','generic_phase7_class_args','generic_phase7_rank','multitasks')
     count=0
     for name in names:
-        src=directory/(name+'.lmno');original=src.read_bytes();padded=directory/(name+'-large.lmno');padded.write_bytes(b'^'+b'x'*70000+b'^\n'+original)
+        src=directory/(name+'.lmno');original=src.read_bytes();padded=directory/(name+'-large.lmno');padded.write_bytes(b'^'+b'x'*140000+b'^\n'+original)
         for vm,local in [('0','0'),('1','1'),('1','0')]:
             mode={'LUMINO_VM':vm,'LUMINO_LVM_LOCAL':local,'LUMINO_LEGACY':'0' if name.startswith('generic_phase') or name=='multitasks' else '1'}
             a=run(src,extra=mode);b=run(padded,extra=mode);assert a==b and a[0]==0,(name,vm,local,a,b)
             count+=1
-    print('DEFAULT_COMPACT_DIFFERENTIAL_OK',count)
+    print('DEFAULT_AUTO_DISK_DIFFERENTIAL_OK',count)
