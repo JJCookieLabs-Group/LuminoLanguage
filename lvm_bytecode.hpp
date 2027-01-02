@@ -149,8 +149,16 @@ struct Compiler {
         for(auto j:jumps)out->ins[j].target=positions.at(out->ins[j].target);
         return out;
     }
+    static bool has_virtual_call(const P& p){
+        if(!p)return false;
+        for(const auto& i:p->ins){
+            if(i.op==Op::CallNamed||i.op==Op::CallNamedDirect)return true;
+            if(i.op==Op::IfBlock)for(const auto& block:i.blocks)if(has_virtual_call(block))return true;
+        }
+        return false;
+    }
     void virtual_function(const shared_ptr<Function>& f){
-        if(f->cls)return;
+        if(f->cls||!has_virtual_call(f->body))return;
         for(auto& param:f->params)if(param.fallback||has(param.types,"tmp")||has(param.types,"global"))return;
         bool has_call=false;auto p=virtual_flatten(f->body,has_call);
         if(p&&has_call)f->virtual_body=std::move(p);
@@ -170,6 +178,7 @@ struct Compiler {
         else{const auto& last=source->ins.back();if(last.op!=Op::Signal||last.t!="return"||last.count!=1)return;}
         auto p=program();bool captures=false;
         size_t end=source->ins.size()-(conditional?0:1);
+        p->ins.reserve(end);
         for(size_t j=0;j<end;j++){
             auto i=source->ins[j];
             if(i.op==Op::Load){

@@ -5,6 +5,10 @@ namespace lce {
 enum class Op:uint8_t {Constant,Local,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,Eq,Ne,Branch,Jump,Self,Return,LocalAdd,LocalSub,LocalMul,LocalLess,LocalLessEq,LocalGreater,LocalGreaterEq,LocalEq,LocalNe,LocalLessBranch,LocalLessEqBranch,LocalGreaterBranch,LocalGreaterEqBranch,LocalEqBranch,LocalNeBranch};
 struct Ins {Op op; int64_t operand=0; uint8_t local=0; uint16_t target=0;};
 struct Code {shared_ptr<const lce_legacy::Code> legacy;vector<Ins> ins;vector<int64_t> defaults;size_t required=0,arity=0;bool recursive=false;};
+#if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize ("Os")
+#endif
 struct Compiler {
     bool direct_allowed=false;
     string name;vector<string> params;Code code;
@@ -81,6 +85,10 @@ if(n->k()!="def"||n->names.empty()||n->names[0]!="int")return nullptr;name=n->t;
         }
         return make_shared<Code>(std::move(code));}
 };
+#if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif
+
 // Pure speculative execution can retry safely in the boxed VM on overflow.
 inline bool execute(const Code& c,const A& args,int64_t& result){
     if(c.legacy)return lce_legacy::execute(*c.legacy,args,result);

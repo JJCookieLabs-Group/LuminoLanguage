@@ -4,6 +4,10 @@ namespace lce_legacy {
 enum class Op:uint8_t {Constant,Local,Add,Sub,Mul,Less,LessEq,Greater,GreaterEq,Eq,Ne,Branch,Jump,Self,Return};
 struct Ins {Op op; int64_t operand=0;};
 struct Code {vector<Ins> ins;vector<int64_t> defaults;size_t required=0,arity=0;bool recursive=false;};
+#if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize ("Os")
+#endif
 struct Compiler {
     string name;vector<string> params;Code code;
     void emit(Op op,int64_t n=0){code.ins.push_back({op,n});}
@@ -47,6 +51,10 @@ struct Compiler {
         }code.arity=params.size();if(!block(n->a()[1])||code.ins.empty()||code.ins.size()>512)return nullptr;
         return make_shared<Code>(std::move(code));}
 };
+#if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif
+
 // Pure speculative execution can retry safely in the boxed VM on overflow.
 inline bool execute(const Code& c,const A& args,int64_t& result){
 #if defined(__GNUC__) || defined(__clang__)

@@ -91,6 +91,10 @@ inline bool int_literal(const N& n,int64_t& x){
     if(n->k()!="num"||n->t.find_first_not_of("0123456789")!=string::npos||n->t.empty())return false;
     auto b=parseint(n->t);if(b<INT64_MIN||b>INT64_MAX)return false;x=b.convert_to<int64_t>();return true;
 }
+#if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize ("Os")
+#endif
 struct Compiler {
     Code code;map<string,uint16_t> slots;bool failed=false;bool substantive=false;bool extended_collection=false,collection_iteration=false,list_pop=false;int source_line=0;
     vector<vector<pair<string,optional<uint16_t>>>> lexical;
@@ -489,4 +493,8 @@ struct Compiler {
         return make_shared<Code>(std::move(code));
     }
 };
+#if defined(LUMINO_COMPACT_BUILD) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif
+
 } // lvm_local
