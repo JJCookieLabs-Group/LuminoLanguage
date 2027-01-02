@@ -366,7 +366,7 @@ inline size_t clvs_flat_find(const V& v,const CLVSFlatPayload& data,const V& key
 inline V clvs_flat_snapshot(const V& v){
     if(!clvs_hash_enabled())return {};
     auto flat=clvs_flat_storage(v);
-    if(!flat||clvs_native_list(v)||clvs_native_table(v))return {};
+    if(!flat||clvs_native_list(v)||clvs_scalar_list(v)||clvs_native_table(v))return {};
     shared_ptr<const CLVSFlatPayload> payload=flat->backing;
     if(!flat->frozen){
         // Access raw source arrays without invalidating the cache. DataCopy
@@ -561,7 +561,7 @@ V indexv(V v,V k){
     }
     if(v->type_id==LVSId::Dict){if(k->type_id==LVSId::SmallInt)if(auto p=clvs_packed_dict(v)){int64_t value;if(!p->get(k->small_value(),value))throw Error("KeyError: "+show(k));return integer_small(value);}auto pos=clvs_dict_find(v,k);if(pos!=clvs_missing)return clvs_dict_entries(v)[pos].second;throw Error("KeyError: "+show(k));}
     if(v->type_id==LVSId::Set)throw Error("set is not indexable");
-    if(clvs_hash_enabled()&&v->type_id==LVSId::List)if(auto p=clvs_native_list(v))return integer_small(p->native_values.get(idx(k,p->native_values.size())));
+    if(clvs_hash_enabled()&&v->type_id==LVSId::List){if(auto p=clvs_native_list(v))return integer_small(p->native_values.get(idx(k,p->native_values.size())));if(auto p=clvs_scalar_list(v))return p->read(idx(k,p->size()));}
     if(clvs_hash_enabled()&&v->type_id==LVSId::Tuple)if(auto p=clvs_native_tuple(v))return integer_small(p->native_values.get(idx(k,p->native_length)));
     if(v->type_id==LVSId::List||v->type_id==LVSId::Tuple||v->type_id==LVSId::Bytes){auto a=clvs_sequence(v);return a.at(idx(k,a.size()));}
     if(v->type_id==LVSId::String){
@@ -689,6 +689,12 @@ V check(V v,string t){
                 return gc_make<LVSCompactTypedIntTuple>(items);
             }
         }
+        if(kind=="lst"&&clvs_hash_enabled()&&(element=="float"||element=="bool")){
+            if(auto p=clvs_scalar_list(v);p&&p->element_type==element)return v;
+            // Avoid losing any previously shared/escaped scalar wrappers. Start
+            // packed only from a new empty list. Existing boxed lists stay boxed.
+            if(!dynamic_cast<const LVSTypedList*>(v.get())&&clvs_collection_size(v)==0)return gc_make<LVSCompactScalarList>(element);
+        }
         V result;
         if(kind=="lst"){
             auto typed=dynamic_cast<const LVSTypedList*>(v.get());
@@ -722,8 +728,13 @@ inline V list_element(V list,V value){
     }
     return value;
 }
+inline bool clvs_scalar_append(const V& list,const V& item){
+    if((item->type_id==LVSId::Float||item->type_id==LVSId::Bool)&&clvs_hash_enabled()&&item.use_count()==1)if(auto p=clvs_scalar_list(list);p&&p->accepts(item)){p->append(item);return true;}
+    return false;
+}
 inline void clvs_list_append(const V& list,V value){
     auto item=list_element(list,std::move(value));
+    if(clvs_scalar_append(list,item))return;
     if(clvs_hash_enabled()&&item->type_id==LVSId::SmallInt)
         if(auto p=clvs_native_list(list)){p->native_values.push_back(item->small_value());return;}
     list->a().push_back(std::move(item));
@@ -737,6 +748,7 @@ inline V clvs_boxed_pop(const V& v){
     auto value=std::move(items.back());items.pop_back();return value;
 }
 inline V clvs_list_pop(const V& v){
+    if(clvs_hash_enabled())if(auto p=clvs_scalar_list(v)){if(!p->size())throw Error("IndexError: index out of bounds");return p->erase_at(p->size()-1);}
     if(clvs_hash_enabled())if(auto p=clvs_native_list(v))return integer_small(p->native_values.pop_back());
     return clvs_boxed_pop(v);
 }

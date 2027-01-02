@@ -297,13 +297,17 @@ Both forms expand to the ordinary statements in left-to-right order, in the same
 - `lumino --inspect program.lmno` (also .lasm/.lmc): inspect bytecode blocks, instructions, operands, source markers and opcode counts without executing code.
 - VS Code debugger: inspect caller frames and bounded nested read-only variables. Normal runs do not enable profiling or debugging.
 
-## Execution modes (2.6.5-alpha20)
-- Normal: `lumino program.lmno` compiles eagerly. Source files below 128 KiB keep the in-memory strategy; at 128 KiB or more the runtime automatically uses a private temporary mapped LMC2 image when available. If disk preparation fails, compact in-memory execution is used instead. Unsupported compact images retain ordinary compilation. All source is validated before execution; runtime errors do not trigger retries.
+## Execution modes (2.6.5-alpha21)
+- Normal: `lumino program.lmno` compiles eagerly. Source files below 128 KiB keep the in-memory strategy; at 128 KiB or more the runtime automatically uses a private temporary mapped LMC2 image in `./#lumcache#/` (relative to the current working directory) when available. Temporary images are removed on exit; existing files are untouched. `LUMINO_DISK_TEMP_DIR` remains an explicit directory override. If disk preparation fails, compact in-memory execution is used instead. Unsupported compact images retain ordinary compilation. All source is validated before execution; runtime errors do not trigger retries.
 - `--disk-cache`: compile the complete source into a temporary mapped bytecode image.
 - `--progressive-run`: parse, compile and execute complete statements progressively; effects before a later syntax error are not rolled back.
-- `--low-memory`: reduce working memory; may be combined with either strategy. Source files of 64 KiB or more default to mapped bytecode in this mode.
+- `--low-memory`: reduce working memory; may be combined with either strategy. Source files of 64 KiB or more default to the same automatic local mapped bytecode in this mode, with compact RAM fallback if unavailable.
 - OLCompile AOT remains a separate native compiler.
 
 Disk and progressive strategies are mutually exclusive and apply to source files only. Removed run flags are rejected before execution. Profiling is a separate developer command, not an execution mode. OptVM, GenVM and TypVM remain unchanged.
 
 **LumVM** is the Lumino Virtual Machine (formerly LVM). Its three execution modes are **OptVM** (Optimized), **GenVM** (Generic), and **TypVM** (Typed). The rename does not change compiled `.lmc` files or existing runtime settings. The previous diagnostic flags `--lvm-opcodes` and `--lvm-disassemble` remain aliases.
+
+### Experimental compact typed collections (2.6.5-alpha21)
+
+Explicitly typed empty float and bool lists can use contiguous `vector<double>` or `vector<uint8_t>` storage. An escaped scalar uses its original boxed reference; a bounded sparse weak-reference index preserves live aliases. Unsupported operations and dense aliasing promote to the legacy representation. Existing integer compact storage and native SDK layouts remain unchanged. This is not a global typed-value-pool migration.

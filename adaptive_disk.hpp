@@ -6,9 +6,16 @@
 #include <sys/mman.h>
 #endif
 namespace adaptive_disk {
-inline fs::path temp_root(){
+inline fs::path temp_root(bool local_cache=false){
     if(auto p=adaptive_cache::environment_path("LUMINO_DISK_TEMP_DIR"))return fs::absolute(*p);
-    return fs::temp_directory_path();
+    if(!local_cache)return fs::temp_directory_path();
+    // Automatic runs prefer a cache directory in the invocation directory.
+    // Refuse existing non-directories (including symlinks); never delete or
+    // overwrite anything belonging to a previous run or the user.
+    auto root=fs::current_path()/"#lumcache#";
+    error_code ec;fs::create_directory(root,ec);
+    if(ec||!fs::is_directory(fs::symlink_status(root,ec))||ec)throw Error("disk-cache: cannot create local #lumcache# directory");
+    return root;
 }
 struct MappedFile{
     const char* data=nullptr;size_t length=0;
@@ -27,9 +34,9 @@ struct MappedFile{
         if(data)munmap(const_cast<char*>(data),length);if(fd>=0)close(fd);
 #endif
     }
-    void open(string_view bytes){
+    void open(string_view bytes,bool local_cache=false){
         if(bytes.empty()||data)throw Error("disk-run: invalid temporary image");
-        auto root=temp_root();length=bytes.size();
+        auto root=temp_root(local_cache);length=bytes.size();
 #ifdef _WIN32
         // CREATE_NEW prevents races and DELETE_ON_CLOSE handles exceptions
         // and process termination without depending on a cleanup callback.

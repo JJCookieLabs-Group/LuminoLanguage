@@ -61,6 +61,27 @@ pkgExtension.defin("main",(args:(lst)),return:(int)):{
         run("--mdl", "nativecli", *payload, expected=len(payload),
             output="".join("["+value+"]\n" for value in payload))
         run("--mdl", "nativecli", output="")
+        write(root / "native_scalar_aliases.lmno", '''addm //Console//
+Console.init()
+list floats:(float)=[]
+list bools:(bool)=[]
+for(var i:(int)=0,i<12000,i++):{floats.append(i*0.25) bools.append(i%2==0)}
+var first:(float)=floats[0]
+var second:(float)=floats[1]
+var firstFlag:(bool)=bools[0]
+var secondFlag:(bool)=bools[1]
+assert(floats[0]==first AND floats[1]==second AND bools[0]==firstFlag)
+addm //nativecli//
+nativecli.init()
+assert(nativecli.touch_scalars(floats,bools)==24000)
+assert(first==9.5 AND firstFlag==FALSE)
+assert(second==0.25 AND secondFlag==FALSE)
+Console.println(42)
+''')
+        for vm,local in (("1","1"),("0","1"),("1","0")):
+            env.update(LUMINO_VM=vm,LUMINO_LVM_LOCAL=local)
+            run("native_scalar_aliases.lmno",output="42\n")
+
 
     # Source module in current directory, with distinct plain function "main":
     write(root / "localcli.lmno", '''addm //pkgExtension//

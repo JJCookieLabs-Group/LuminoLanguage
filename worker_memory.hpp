@@ -51,7 +51,7 @@ struct MemoryEstimate {
             break;
         }
         case LVSId::BigInt:{auto& x=static_cast<const LVSBigInt&>(*v).value_;array(x.backend().size(),sizeof(*x.backend().limbs()));break;}
-        case LVSId::List:{auto& x=static_cast<const LVSList&>(*v);array(x.a_.capacity(),sizeof(V));flat(x.flat);if(auto p=clvs_native_list(v))integer_buffer(p->native_values);break;}
+        case LVSId::List:{auto& x=static_cast<const LVSList&>(*v);array(x.a_.capacity(),sizeof(V));flat(x.flat);if(auto p=clvs_native_list(v))integer_buffer(p->native_values);if(auto p=clvs_scalar_list(v))charge(p->bytes());break;}
         case LVSId::Tuple:{auto& x=static_cast<const LVSTuple&>(*v);array(x.a_.capacity(),sizeof(V));if(auto p=clvs_native_tuple(v))integer_buffer(p->native_values);else if(auto p=dynamic_cast<const CLVSFixedTupleStorage*>(v.get()))if(!p->legacy)array(p->length,sizeof(V));break;}
         case LVSId::Set:{auto& x=static_cast<const LVSSet&>(*v);array(x.a_.capacity(),sizeof(V));flat(x.flat);if(auto p=dynamic_cast<const LVSIndexedSet*>(v.get()))hash(p->index);break;}
         case LVSId::Dict:{auto& x=static_cast<const LVSDict&>(*v);array(x.dict_.capacity(),sizeof(pair<V,V>));flat(x.flat);if(auto p=dynamic_cast<const LVSIndexedDict*>(v.get()))hash(p->index);break;}

@@ -70,6 +70,7 @@ struct Snapshot {
             case LVSId::List:case LVSId::Tuple:case LVSId::Set:case LVSId::Bytes:case LVSId::Dict:{
                 
                 if(auto p=clvs_native_list(v))sequence(p->native_values.size(),[&](size_t i){return integer_small(p->native_values.get(i));});
+                else if(auto p=clvs_scalar_list(v))sequence(p->size(),[&](size_t i){return p->box(i);});
                 else if(auto p=clvs_native_tuple(v))sequence(p->native_length,[&](size_t i){return integer_small(p->native_values.get(i));});
                 else if(auto p=clvs_native_bytes(v))sequence(p->size(),[&](size_t i){return integer_small((*p)[i]);});
                 else if(auto p=clvs_native_table(v)){

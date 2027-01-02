@@ -1,0 +1,49 @@
+addm //Console, multitasks//
+#[Console, multitasks]#.init()
+list floats:(float)=[]
+list bools:(bool)=[]
+for(var i:(int)=0,i<1000,i++):{floats.append(i*0.25) bools.append(i%2==0)}
+assert(floats.len()==1000 AND bools.len()==1000)
+assert(floats.pop()==249.75 AND bools.pop()==FALSE)
+assert(floats.pop(0)==0.0 AND bools.pop(0)==TRUE)
+var alias:(lst)=floats
+alias.append(1.25)
+assert(alias.len()==999 AND floats.len()==999)
+var cp:(lst)=floats.copy()
+cp.append(999.5)
+assert(floats.len()==999 AND cp.len()==1000)
+floats.reverse()
+assert(floats.pop()==0.25)
+floats[0]=42.5
+assert(alias[0]==42.5)
+assert(bools[0]==FALSE)
+bools[0]=TRUE
+assert(bools[0]==TRUE)
+floats.sort()
+assert(floats[0]==0.5)
+list empty:(float)=[]
+var caught:(bool)=FALSE
+try:{empty.pop()}except():{caught=TRUE}
+assert(caught)
+list guarded:(float)=[]
+guarded.append(1.25)
+var rejected:(bool)=FALSE
+try:{guarded.append("x")}except():{rejected=TRUE}
+assert(rejected AND guarded.len()==1)
+var shared:(float)=5.25
+guarded.append(shared)
+assert(guarded[1]==shared)
+list copied:(bool)=[]
+for(var i:(int)=0,i<10,i++):{copied.append(i%2==0)}
+var bcopy:(lst)=copied.deepCopy()
+bcopy.clear()
+assert(bcopy.len()==0 AND copied.len()==10)
+function snapshot(list v:(float);return:(float)):{v.append(2.5) return v.pop()}
+list workerData:(float)=[]
+for(var k:(int)=0,k<100,k++):{workerData.append(k*0.25)}
+var id:(int)=multitasks.thread("snapshot",(workerData,))
+multitasks.start(id)
+multitasks.join(id)
+assert(multitasks.result(id)==2.5 AND workerData.len()==100)
+multitasks.release(id)
+Console.println(42)

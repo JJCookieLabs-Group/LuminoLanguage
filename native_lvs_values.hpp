@@ -453,6 +453,69 @@ struct LVSCompactTypedIntList:LVSTypedList,CLVSNativeIntListStorage {
     A& a() override{materialize(a_);return LVSList::a();}
     V clone() const override{return gc_make<LVSCompactTypedIntList>(*this);}
 };
+// Experimental compact storage for explicitly typed numeric lists. The legacy
+// mutable vector interface remains authoritative after materialization. Values
+// returned to language/native callers are still boxed; no escaping raw refs.
+struct LVSCompactScalarList:LVSTypedList {
+    using Data=variant<vector<double>,vector<uint8_t>>;
+    Data values;
+    bool packed=true;
+    // One fast weak reference, and a sparse map only for escaping aliases.
+    // Weak boxes do not own language objects. Bound the number of retained
+    // control blocks; dense outward aliases promote to ordinary LVS storage.
+    size_t last=SIZE_MAX;
+    weak_ptr<Value> last_value;
+    unordered_map<size_t,weak_ptr<Value>> aliases;
+    size_t prune_at=64;
+    explicit LVSCompactScalarList(const string& type):LVSTypedList(type){if(type=="bool")values=vector<uint8_t>{};}
+    size_t size() const{return visit([](const auto& a){return a.size();},values);}
+    size_t bytes() const{return visit([](const auto& a){return a.capacity()*sizeof(typename decay_t<decltype(a)>::value_type);},values)+aliases.size()*64+aliases.bucket_count()*sizeof(void*);}
+    bool accepts(const V& v)const{return element_type=="float"?v->type_id==LVSId::Float:v->type_id==LVSId::Bool;}
+    V existing(size_t i)const{if(last==i)if(auto v=last_value.lock())return v;if(!aliases.empty())if(auto a=aliases.find(i);a!=aliases.end())return a->second.lock();return {};}
+    V box(size_t i)const{
+        if(auto v=existing(i))return v;
+        if(auto a=get_if<vector<double>>(&values)){auto v=profiled_make_value<LVSFloat>();v->d_=a->at(i);return v;}
+        auto v=profiled_make_value<LVSBool>();v->b_=get<vector<uint8_t>>(values).at(i)!=0;return v;
+    }
+    void forget(size_t i){if(last==i){last=SIZE_MAX;last_value.reset();}if(!aliases.empty())aliases.erase(i);}
+    void clear_aliases(){last=SIZE_MAX;last_value.reset();unordered_map<size_t,weak_ptr<Value>>().swap(aliases);prune_at=64;}
+    bool live_aliases()const{if(!last_value.expired())return true;for(const auto& [i,v]:aliases)if(!v.expired())return true;return false;}
+    V read(size_t i){
+        if(auto v=existing(i))return v;
+        if(last!=SIZE_MAX&&!last_value.expired()){
+            if(aliases.size()>=prune_at){
+                std::erase_if(aliases,[](const auto& entry){return entry.second.expired();});
+                if(aliases.size()>=4096)return a().at(i);
+                prune_at=max<size_t>(64,2*aliases.size()+1);
+            }
+            multitasks_impl::memory_preflight(64);aliases.insert_or_assign(last,last_value);
+        }
+        auto v=box(i);if(!aliases.empty())aliases.erase(i);last=i;last_value=v;return v;
+    }
+    void append(const V& v){
+        if(auto a=get_if<vector<double>>(&values)){if(a->size()==a->capacity())multitasks_impl::memory_preflight(a->size()+1,sizeof(double)*2);a->push_back(v->d());}
+        else{auto& b=get<vector<uint8_t>>(values);if(b.size()==b.capacity())multitasks_impl::memory_preflight(b.size()+1,2);b.push_back(v->b());}
+    }
+    void set(size_t i,const V& v){if(auto a=get_if<vector<double>>(&values))a->at(i)=v->d();else get<vector<uint8_t>>(values).at(i)=v->b();forget(i);}
+    V erase_at(size_t i){
+        if(i+1==size()){auto v=box(i);visit([](auto& a){a.pop_back();},values);forget(i);return v;}
+        if(live_aliases()){auto& a=this->a();auto v=a.at(i);a.erase(a.begin()+i);return v;}
+        clear_aliases();auto v=box(i);visit([&](auto& a){a.erase(a.begin()+i);},values);return v;
+    }
+    void clear(){visit([](auto& a){a.clear();},values);clear_aliases();}
+    void reverse(){if(live_aliases()){auto& a=this->a();std::reverse(a.begin(),a.end());return;}clear_aliases();visit([](auto& a){std::reverse(a.begin(),a.end());},values);}
+    A& a() override{
+        if(packed){multitasks_impl::memory_preflight(size(),sizeof(V)); A local;local.reserve(size());
+            for(size_t i=0;i<size();++i)local.push_back(box(i));
+            a_=std::move(local);values=vector<double>{};clear_aliases();packed=false;}
+        return LVSList::a();
+    }
+    V clone() const override{
+        if(packed&&!live_aliases()){multitasks_impl::memory_preflight(bytes());auto r=gc_make<LVSCompactScalarList>(element_type);r->values=values;return r;}
+        if(packed)const_cast<LVSCompactScalarList*>(this)->a();return LVSTypedList::clone();
+    }
+};
+inline LVSCompactScalarList* clvs_scalar_list(const V& v){if(!v||v->type_id!=LVSId::List)return nullptr;auto p=dynamic_cast<LVSCompactScalarList*>(v.get());return p&&p->packed?p:nullptr;}
 struct LVSTuple:LVSObject<LVSTuple,LVSId::Tuple> {
     A a_={};
     A& a() override {return a_;}
@@ -794,7 +857,7 @@ inline const CLVSFlatPayload* clvs_frozen_flat(const V& v){
 inline size_t clvs_collection_size(const V& v){
     if(v->type_id==LVSId::Bytes)if(auto p=clvs_native_bytes(v))return p->size();
     if(auto p=clvs_frozen_flat(v))return p->atoms.size()/(v->type_id==LVSId::Dict?2:1);
-    if(v->type_id==LVSId::List)if(auto p=clvs_native_list(v))return p->native_values.size();
+    if(v->type_id==LVSId::List){if(auto p=clvs_native_list(v))return p->native_values.size();if(auto p=clvs_scalar_list(v))return p->size();}
     if(v->type_id==LVSId::Tuple)if(auto p=clvs_native_tuple(v))return p->native_length;
     if(v->type_id==LVSId::Dict){if(auto p=dynamic_cast<LVSCompactIntDict*>(v.get());p&&p->packed)return p->count();return v->dict().size();}
     if(v->type_id==LVSId::Set){if(auto p=dynamic_cast<LVSCompactIntSet*>(v.get());p&&p->packed)return p->count();if(auto p=dynamic_cast<LVSCompactTypedIntSet*>(v.get());p&&p->packed)return p->count();}

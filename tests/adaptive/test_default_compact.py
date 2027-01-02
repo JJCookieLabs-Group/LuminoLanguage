@@ -44,6 +44,20 @@ with tempfile.TemporaryDirectory(prefix='lm-default-compact-') as td:
     p.write_text(''.join(f'function f{i}(x:(int);return:(int)):{{return x+{i}}}\n' for i in range(5000))+'from #Console# use {println(f4999(1))}\n')
     storage(p,'disk','mapped-disk','5000')
     storage(p,'normal','compact-memory','5000',extra=badtemp)
+    # Automatic cache has a literal project-local folder when no override is set.
+    work=root/'project';work.mkdir();cache=work/'#lumcache#';source=work/'script.lmno'
+    no_override=dict(env);no_override.pop('LUMINO_DISK_TEMP_DIR',None)
+    def local_run(*opts):
+        q=subprocess.run([str(engine),'profile','--json',str(source),*opts],cwd=work,env=no_override,capture_output=True,encoding='utf-8',errors='replace',timeout=60)
+        stats=json.loads(q.stderr.splitlines()[-1]);return q,stats
+    source.write_bytes(code);q,stats=local_run();assert q.returncode==0 and stats['mode']=='normal' and not cache.exists(),(q,stats)
+    source.write_bytes(b'^'+b'x'*140000+b'^\n'+code)
+    q,stats=local_run();assert q.returncode==0 and stats['mode']=='disk' and cache.is_dir() and not list(cache.iterdir()),(q,stats)
+    marker=cache/'keep.txt';marker.write_text('keep');q,stats=local_run();assert q.returncode==0 and stats['mode']=='disk' and list(cache.iterdir())==[marker] and marker.read_text()=='keep'
+    marker.unlink();cache.rmdir();cache.write_text('not a directory')
+    q,stats=local_run();assert q.returncode==0 and q.stdout.strip()=='42' and stats['mode']=='normal' and stats['bytecode_storage']=='compact-memory' and cache.read_text()=='not a directory'
+    q,stats=local_run('--low-memory');assert q.returncode==0 and stats['mode']=='normal' and cache.read_text()=='not a directory'
+    print('PASS default #lumcache# location, cleanup, existing file protection, low-memory fallback')
     print('PASS size boundaries, automatic disk, unavailable-disk fallback, eager errors and single execution')
     directory=root/'fixtures';shutil.copytree(repo/'tests/native',directory)
     names=('core','tuples','relaxed_function_args','explicit_control_defaults','declaration_shortcuts','collection_shortcuts','clvs_collections','fixed_tuples','compact_lce','conversions','smanip','smanip_encode','vm','lvs','lvs_unified','lvm2','full_lvm','lvm_arithmetic','lvm_optimizations','lvm_specialized_calls','lvm_tight','adt_dict','qma','beta2_arithmetic','rc1_optimizations','rc2_optimizations','rc4_optimizations','generic_phase1_values','generic_phase2_frames','generic_phase3_calls','generic_phase4_counted','generic_phase4_generic','generic_phase5_flow','generic_phase5_return','generic_phase6_accumulate','generic_phase6_count_set','generic_phase6_frame','generic_phase6_frame_search','generic_phase6_pipeline','generic_phase6_remainder','generic_phase6_search','generic_phase7_class','generic_phase7_class_args','generic_phase7_rank','multitasks')
