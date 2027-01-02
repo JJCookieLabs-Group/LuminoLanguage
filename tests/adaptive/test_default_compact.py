@@ -55,8 +55,11 @@ with tempfile.TemporaryDirectory(prefix='lm-default-compact-') as td:
     q,stats=local_run();assert q.returncode==0 and stats['mode']=='disk' and cache.is_dir() and not list(cache.iterdir()),(q,stats)
     marker=cache/'keep.txt';marker.write_text('keep')
     for _ in range(3):
-        q,stats=local_run();entries=list(cache.iterdir())
-        assert q.returncode==0 and q.stdout.strip()=='42' and stats['mode']=='disk' and entries==[marker] and marker.read_text()=='keep',(q,stats,entries)
+        q,stats=local_run();entries=sorted(os.listdir(cache))
+        # MSYS2 pathlib can preserve mixed separators in iterdir() paths;
+        # compare physical filenames, not WindowsPath spelling. Still require
+        # precisely the original file, its original content and mapped mode.
+        assert q.returncode==0 and q.stdout.strip()=='42' and stats['mode']=='disk' and entries==['keep.txt'] and marker.read_text()=='keep',(q,stats,entries)
     marker.unlink();cache.rmdir();cache.write_text('not a directory')
     q,stats=local_run();assert q.returncode==0 and q.stdout.strip()=='42' and stats['mode']=='normal' and stats['bytecode_storage']=='compact-memory' and cache.read_text()=='not a directory'
     q,stats=local_run('--low-memory');assert q.returncode==0 and stats['mode']=='normal' and cache.read_text()=='not a directory'
